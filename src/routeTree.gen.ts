@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as BarcodeRouteImport } from './routes/barcode'
 import { Route as CsvExcelRouteImport } from './routes/csv-excel'
+import { Route as JsonCsvRouteImport } from './routes/json-csv'
 import { Route as QrCodeRouteImport } from './routes/qr-code'
 import { Route as ExcelToPdfRouteImport } from './routes/excel/to-pdf'
 import { Route as ImageBatchCompressRouteImport } from './routes/image/batch-compress'
@@ -59,6 +60,11 @@ const BarcodeRoute = BarcodeRouteImport.update({
 const CsvExcelRoute = CsvExcelRouteImport.update({
   id: '/csv-excel',
   path: '/csv-excel',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const JsonCsvRoute = JsonCsvRouteImport.update({
+  id: '/json-csv',
+  path: '/json-csv',
   getParentRoute: () => rootRouteImport,
 } as any)
 const QrCodeRoute = QrCodeRouteImport.update({
@@ -231,6 +237,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/barcode': typeof BarcodeRoute
   '/csv-excel': typeof CsvExcelRoute
+  '/json-csv': typeof JsonCsvRoute
   '/qr-code': typeof QrCodeRoute
   '/excel/to-pdf': typeof ExcelToPdfRoute
   '/image/batch-compress': typeof ImageBatchCompressRoute
@@ -269,6 +276,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/barcode': typeof BarcodeRoute
   '/csv-excel': typeof CsvExcelRoute
+  '/json-csv': typeof JsonCsvRoute
   '/qr-code': typeof QrCodeRoute
   '/excel/to-pdf': typeof ExcelToPdfRoute
   '/image/batch-compress': typeof ImageBatchCompressRoute
@@ -308,6 +316,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/barcode': typeof BarcodeRoute
   '/csv-excel': typeof CsvExcelRoute
+  '/json-csv': typeof JsonCsvRoute
   '/qr-code': typeof QrCodeRoute
   '/excel/to-pdf': typeof ExcelToPdfRoute
   '/image/batch-compress': typeof ImageBatchCompressRoute
@@ -348,6 +357,7 @@ export interface FileRouteTypes {
     | '/'
     | '/barcode'
     | '/csv-excel'
+    | '/json-csv'
     | '/qr-code'
     | '/excel/to-pdf'
     | '/image/batch-compress'
@@ -386,6 +396,7 @@ export interface FileRouteTypes {
     | '/'
     | '/barcode'
     | '/csv-excel'
+    | '/json-csv'
     | '/qr-code'
     | '/excel/to-pdf'
     | '/image/batch-compress'
@@ -424,6 +435,7 @@ export interface FileRouteTypes {
     | '/'
     | '/barcode'
     | '/csv-excel'
+    | '/json-csv'
     | '/qr-code'
     | '/excel/to-pdf'
     | '/image/batch-compress'
@@ -463,6 +475,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   BarcodeRoute: typeof BarcodeRoute
   CsvExcelRoute: typeof CsvExcelRoute
+  JsonCsvRoute: typeof JsonCsvRoute
   QrCodeRoute: typeof QrCodeRoute
   ExcelToPdfRoute: typeof ExcelToPdfRoute
   ImageBatchCompressRoute: typeof ImageBatchCompressRoute
@@ -519,6 +532,13 @@ declare module '@tanstack/react-router' {
       path: '/csv-excel'
       fullPath: '/csv-excel'
       preLoaderRoute: typeof CsvExcelRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/json-csv': {
+      id: '/json-csv'
+      path: '/json-csv'
+      fullPath: '/json-csv'
+      preLoaderRoute: typeof JsonCsvRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/qr-code': {
@@ -759,6 +779,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   BarcodeRoute: BarcodeRoute,
   CsvExcelRoute: CsvExcelRoute,
+  JsonCsvRoute: JsonCsvRoute,
   QrCodeRoute: QrCodeRoute,
   ExcelToPdfRoute: ExcelToPdfRoute,
   ImageBatchCompressRoute: ImageBatchCompressRoute,

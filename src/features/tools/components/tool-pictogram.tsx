@@ -216,6 +216,41 @@ const pictograms: Record<string, ReactNode> = {
       />
     </>
   ),
+  "json-csv": (
+    <>
+      <g className={shiftLeft}>
+        <path
+          d="M31 15c-8 0-8 8-8 12v7c0 4-4 6-7 6 3 0 7 2 7 6v7c0 4 0 12 8 12"
+          fill="none"
+          stroke={ink}
+          strokeWidth="3"
+          strokeLinecap="round"
+        />
+        <path
+          d="M37 15c8 0 8 8 8 12v7c0 4 4 6 7 6-3 0-7 2-7 6v7c0 4 0 12-8 12"
+          fill="none"
+          stroke={ink}
+          strokeWidth="3"
+          strokeLinecap="round"
+        />
+        <path d="M32 33h14M32 45h9M32 57h12" stroke={sage} strokeWidth="3" strokeLinecap="round" />
+      </g>
+      <g className="pictogram-part pic-convert-output">
+        <rect x="50" y="30" width="32" height="40" fill={sand} />
+        <path d="M56 40h20M56 48h20M56 56h13M50 35h32M62 30v40" stroke={ink} strokeWidth="2" />
+        <g className="pic-reveal">
+          <path d="M56 64h14" stroke={ink} strokeWidth="2" />
+        </g>
+      </g>
+      <path
+        d="M45 27h23m-6-6 6 6-6 6"
+        fill="none"
+        stroke={ink}
+        strokeWidth="3"
+        className={transfer}
+      />
+    </>
+  ),
   "image-watermark": (
     <>
       <rect x="12" y="14" width="72" height="68" fill={sage} />

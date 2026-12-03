@@ -41,6 +41,7 @@ export interface ToolDefinition {
     | "/pdf/to-markdown"
     | "/powerpoint/to-pdf"
     | "/csv-excel"
+    | "/json-csv"
     | "/media/video-to-mp3"
     | "/media/video-to-gif"
     | "/media/social-downloader"
@@ -233,6 +234,13 @@ export const TOOLS: ReadonlyArray<ToolDefinition> = [
     description: "Convert CSV to XLSX, or export one worksheet as CSV.",
     category: "document",
     to: "/csv-excel",
+  },
+  {
+    id: "json-csv",
+    title: "JSON ↔ CSV",
+    description: "Convert a JSON array of objects to CSV, or turn CSV rows into JSON.",
+    category: "document",
+    to: "/json-csv",
   },
   {
     id: "word-to-pdf",

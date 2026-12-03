@@ -214,6 +214,14 @@ const CONTENT: Record<
       "Choose CSV to Excel to turn a comma-separated file into a workbook, or Excel to CSV to export one worksheet. The first CSV row becomes the header row. Excel-to-CSV output uses UTF-8 with a BOM so Excel opens it correctly.",
     related: ["/excel/to-pdf", "/pdf/to-excel"],
   },
+  "/json-csv": {
+    title: "JSON to CSV Converter — Convert JSON to CSV or CSV to JSON",
+    description:
+      "Convert a JSON array of objects into CSV, or turn a CSV table into a JSON array. Quoted commas, newlines, and escaped quotes are supported locally.",
+    guide:
+      "Choose JSON to CSV when your file is an array of objects; keys become columns and nested values are stored as JSON text. Choose CSV to JSON to use the first row as the header and emit an array of string-valued objects. The file stays in your browser.",
+    related: ["/csv-excel", "/excel/to-pdf"],
+  },
   "/word/to-pdf": {
     title: "Word to PDF Converter — Convert DOCX to PDF",
     description:

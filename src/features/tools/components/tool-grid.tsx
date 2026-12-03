@@ -36,7 +36,7 @@ const SECTIONS: ReadonlyArray<{
     label: "Document",
     japanese: "文書",
     description:
-      "Convert Markdown, Word documents, spreadsheets, and presentations to other formats.",
+      "Convert Markdown, Word, spreadsheets, JSON, CSV, and presentations to other formats.",
   },
   {
     id: "media",
@@ -83,6 +83,7 @@ const JAPANESE_TITLES: Record<string, string> = {
   "pdf-annotate": "ページ番号と透かし",
   "excel-to-pdf": "ExcelからPDFへ",
   "csv-excel": "CSVとExcelの変換",
+  "json-csv": "JSONとCSVの変換",
   "word-to-pdf": "WordからPDFへ",
   "powerpoint-to-pdf": "PowerPointからPDFへ",
   "markdown-to-word": "MarkdownからWordへ",
