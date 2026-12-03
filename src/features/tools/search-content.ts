@@ -55,7 +55,7 @@ const CONTENT: Record<
     related: ["/image/compress", "/image/convert"],
   },
   "/image/resize": {
-    title: "Resize and Crop Images Online — Change Pixel Dimensions",
+    title: "Resize, Rotate and Crop Images Online",
     description:
       "Resize images by pixel dimensions, crop with a preview, or rotate and flip a photo. Edit and download the result in your browser.",
     guide:

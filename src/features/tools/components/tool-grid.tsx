@@ -1,11 +1,11 @@
 import { Link } from "@tanstack/react-router"
-import { ArrowUpRightIcon, SearchIcon } from "lucide-react"
+import { ArrowUpRightIcon } from "lucide-react"
 import { useState } from "react"
 
-import { Input } from "@/components/ui/input"
 import { cn } from "@/libs/utils/cn"
 import { isIsolatedOcrPath, TOOLS, type ToolCategory, type ToolDefinition } from "../registry"
 import { ToolPictogram } from "./tool-pictogram"
+import { ToolSearch } from "./tool-search"
 
 const SECTIONS: ReadonlyArray<{
   readonly id: ToolCategory
@@ -20,7 +20,7 @@ const SECTIONS: ReadonlyArray<{
     label: "Image",
     japanese: "画像",
     description:
-      "Convert, compress, resize, watermark, clean metadata, create icons, rasterize SVG, and turn images into PDFs.",
+      "Convert, compress, resize, rotate, watermark, clean metadata, create icons, rasterize SVG, and turn images into PDFs.",
   },
   {
     id: "pdf",
@@ -64,7 +64,7 @@ const JAPANESE_TITLES: Record<string, string> = {
   "svg-to-image": "SVGから画像へ",
   "image-compress": "画像の圧縮",
   "image-batch-compress": "画像の一括圧縮",
-  "image-resize": "画像のリサイズ",
+  "image-resize": "画像のリサイズ・回転",
   "favicon-generator": "ファビコン作成",
   "image-watermark": "画像の透かし",
   "image-metadata-cleaner": "メタデータ削除",
@@ -156,17 +156,7 @@ function ToolCard({
 }
 
 export function ToolGrid() {
-  const [query, setQuery] = useState("")
   const [category, setCategory] = useState<ToolCategory | "all">("all")
-  const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
-  const matches = TOOLS.filter((tool) => {
-    const text = `${tool.title} ${tool.description} ${tool.category}`.toLowerCase()
-
-    return (
-      (category === "all" || tool.category === category) &&
-      terms.every((term) => text.includes(term))
-    )
-  })
 
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col gap-8">
@@ -253,20 +243,7 @@ export function ToolGrid() {
           className="absolute inset-x-0 bottom-0 border-t border-outline-variant"
         />
       </div>
-      <div className="relative">
-        <SearchIcon
-          aria-hidden="true"
-          className="pointer-events-none absolute top-1/2 left-4 size-5 -translate-y-1/2 text-muted-foreground"
-        />
-        <Input
-          type="search"
-          aria-label="Search tools"
-          placeholder="Search tools"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          className="rounded-md bg-surface-container-low pl-12"
-        />
-      </div>
+      <ToolSearch />
       <nav
         aria-label="Tool categories"
         className="flex flex-wrap items-start gap-x-8 gap-y-4 border-t border-outline-variant pt-4 sm:justify-between sm:gap-x-6"
@@ -305,13 +282,10 @@ export function ToolGrid() {
           )
         })}
       </nav>
-      {matches.length === 0 && (
-        <output className="text-sm text-muted-foreground">
-          No tools found. Try a different search.
-        </output>
-      )}
       {SECTIONS.map((section, sectionIndex) => {
-        const tools = matches.filter((tool) => tool.category === section.id)
+        if (category !== "all" && category !== section.id) return null
+
+        const tools = TOOLS.filter((tool) => tool.category === section.id)
 
         if (tools.length === 0) return null
 

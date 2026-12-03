@@ -97,7 +97,7 @@ export const TOOLS: ReadonlyArray<ToolDefinition> = [
   },
   {
     id: "image-resize",
-    title: "Resize image",
+    title: "Resize & rotate image",
     description: "Change dimensions, crop, rotate, or flip an image without losing quality.",
     category: "image",
     to: "/image/resize",

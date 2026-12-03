@@ -233,8 +233,8 @@ export function ResizePage() {
 
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
-      <ToolPageHeader id="image-resize" japanese="画像のリサイズ">
-        <h1 className="text-3xl font-normal tracking-tight">Resize image</h1>
+      <ToolPageHeader id="image-resize" japanese="画像のリサイズ・回転">
+        <h1 className="text-3xl font-normal tracking-tight">Resize &amp; rotate image</h1>
         <p className="text-muted-foreground">
           Change dimensions, crop, rotate, or flip an image. Everything runs in your browser.
         </p>
@@ -589,7 +589,7 @@ export function ResizePage() {
             <div className="flex justify-end">
               <Button type="submit" disabled={resize.isPending || prepare.isPending || tooLarge}>
                 {resize.isPending && <Loader2Icon className="animate-spin" />}
-                {resize.isPending ? "Resizing…" : "Resize image"}
+                {resize.isPending ? "Applying edits…" : "Apply edits"}
               </Button>
             </div>
           </form>
