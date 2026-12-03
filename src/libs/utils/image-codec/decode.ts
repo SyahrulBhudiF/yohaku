@@ -107,14 +107,20 @@ const decodeHeicFallback = async (buffer: ArrayBuffer): Promise<ImageData | null
   const bytes = new Uint8Array(buffer)
 
   try {
-    const { decodeHeic: decode } = await import("@stacksjs/ts-heic")
+    const { decodeHeic: decode, getHeicInfo, parseISOBMFF } = await import("@stacksjs/ts-heic")
 
-    return toImageData(decode(bytes))
+    // ts-heic 0.0.2 flips the opposite imir axis from libheif/heif-js.
+    // A mirror on the wrong axis looks like a 180° turn from the intended image.
+    if (getHeicInfo(bytes, parseISOBMFF(bytes)).mirror === null) {
+      return toImageData(decode(bytes))
+    }
   } catch {
-    const { decode } = await import("heif-js/heic")
-
-    return toImageData(decode(bytes))
+    // Fall through when ts-heic cannot parse or decode the file.
   }
+
+  const { decode } = await import("heif-js/heic")
+
+  return toImageData(decode(bytes))
 }
 
 /** Repoints pitm at the embedded thumbnail item so heif-js decodes only that item. */

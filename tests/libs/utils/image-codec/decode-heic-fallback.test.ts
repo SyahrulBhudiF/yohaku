@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs"
 
 import { describe, expect, it, vi } from "vitest"
 
-vi.mock("@stacksjs/ts-heic", () => ({
+vi.mock(import("@stacksjs/ts-heic"), async (importOriginal) => ({
+  ...(await importOriginal()),
   decodeHeic: () => {
     throw new Error("Unsupported HEIC profile")
   },
