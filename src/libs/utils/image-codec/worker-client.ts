@@ -1,16 +1,12 @@
 import { ImageProcessingError } from "@/infrastructure/errors/image"
-import type { ImageFormat } from "@/libs/schemas/image"
+import type { ImageFormat, VectorPreset } from "@/libs/schemas/image"
 import type { ResizeOptions } from "@/libs/utils/image-resize"
 import type {
-  EncodeRequest,
   EncodeResponse,
-  FaviconRequest,
   FaviconResponse,
-  MeasureRequest,
   MeasureResponse,
-  ResizeRequest,
   ResizeResponse,
-  TranscodeRequest,
+  TraceResponse,
   TranscodeResponse,
   WorkerRequest,
   WorkerResponse,
@@ -18,7 +14,7 @@ import type {
 
 type Resolve = (response: WorkerResponse) => void
 type Reject = (error: Error) => void
-type JobRequest = TranscodeRequest | EncodeRequest | ResizeRequest | MeasureRequest | FaviconRequest
+type JobRequest = Exclude<WorkerRequest, { type: "preload" }>
 
 interface QueuedJob {
   readonly request: JobRequest
@@ -319,6 +315,22 @@ export const faviconsInWorker = (
               message: "The image codec worker returned an unexpected response.",
             }),
           )
+        }
+      },
+      reject,
+    )
+  })
+
+export const traceInWorker = (file: File, preset: VectorPreset): Promise<TraceResponse> =>
+  new Promise((resolve, reject) => {
+    post(
+      { type: "trace", id: nextId++, file, preset },
+      [],
+      (response) => {
+        if (response.type === "trace") {
+          resolve(response)
+        } else {
+          reject(new ImageProcessingError({ message: "Unexpected SVG tracing response." }))
         }
       },
       reject,

@@ -28,19 +28,23 @@ function Thumbnail({ entry }: { readonly entry: BatchImageEntry }) {
   )
 }
 
-function resultLabel(result: BatchCompressResult | null, id: string) {
+function resultLabel(result: BatchCompressResult | null, id: string, mode: "compress" | "convert") {
   if (!result) {
     return null
   }
 
   if (result.failures.some((failure) => failure.id === id)) {
-    return { text: "Could not compress", tone: "text-error" }
+    return { text: `Could not ${mode}`, tone: "text-error" }
   }
 
   const item = result.items.find((entry) => entry.id === id)
 
   if (!item) {
     return null
+  }
+
+  if (mode === "convert") {
+    return { text: formatBytes(item.outputBytes), tone: "text-primary" }
   }
 
   const saved = Math.round((1 - item.outputBytes / item.inputBytes) * 100)
@@ -57,18 +61,20 @@ function resultLabel(result: BatchCompressResult | null, id: string) {
 export function BatchImageGrid({
   files,
   result,
+  mode = "compress",
   disabled,
   onRemove,
 }: {
   readonly files: ReadonlyArray<BatchImageEntry>
   readonly result: BatchCompressResult | null
+  readonly mode?: "compress" | "convert"
   readonly disabled: boolean
   readonly onRemove: (id: string) => void
 }) {
   return (
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
       {files.map((entry) => {
-        const status = resultLabel(result, entry.id)
+        const status = resultLabel(result, entry.id, mode)
 
         return (
           <div

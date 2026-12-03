@@ -6,15 +6,17 @@ import { imageWorkerLimit } from "@/libs/utils/image-codec"
 import { createZipWriter } from "@/libs/utils/zip"
 import {
   BatchCompressInputSchema,
+  BatchConvertInputSchema,
   MAX_IMAGE_FILES,
   MAX_IMAGE_TOTAL_BYTES,
   type BatchCompressInput,
+  type BatchConvertInput,
   type BatchCompressOutput,
   type BatchCompressedFailure,
   type BatchCompressedItem,
   type BatchImageInputFile,
 } from "@/libs/schemas/image"
-import { processImageEffect, type ProcessImageOutput } from "./process"
+import { processImageToolEffect, type ImageToolMode, type ProcessImageOutput } from "./process"
 
 const uniqueName = (name: string, used: Set<string>) => {
   if (!used.has(name)) {
@@ -39,7 +41,7 @@ const uniqueName = (name: string, used: Set<string>) => {
   return next
 }
 
-const program = (input: BatchCompressInput) =>
+const program = (mode: ImageToolMode, input: BatchConvertInput) =>
   Effect.gen(function* () {
     if (input.files.length === 0) {
       return yield* new BatchImageError({ message: "Add at least one image." })
@@ -47,14 +49,18 @@ const program = (input: BatchCompressInput) =>
 
     if (input.files.length > MAX_IMAGE_FILES) {
       return yield* new BatchImageError({
-        message: `You can compress at most ${MAX_IMAGE_FILES} images at once.`,
+        message: `You can ${mode} at most ${MAX_IMAGE_FILES} images at once.`,
       })
     }
 
-    const decoded = yield* Schema.decodeEffect(BatchCompressInputSchema)(input).pipe(
+    const decoded = yield* (
+      mode === "convert"
+        ? Schema.decodeEffect(BatchConvertInputSchema)(input)
+        : Schema.decodeUnknownEffect(BatchCompressInputSchema)(input)
+    ).pipe(
       Effect.mapError(() => new BatchImageError({ message: "The batch settings are not valid." })),
     )
-    const totalBytes = decoded.files.reduce((total, entry) => total + entry.size, 0)
+    const totalBytes = decoded.files.reduce((total, entry) => total + entry.file.size, 0)
 
     if (totalBytes > MAX_IMAGE_TOTAL_BYTES) {
       return yield* new BatchImageError({
@@ -67,17 +73,17 @@ const program = (input: BatchCompressInput) =>
       (entry) =>
         Effect.map(
           Effect.result(
-            processImageEffect({
-              mode: "compress",
+            processImageToolEffect({
+              mode,
               file: entry.file,
-              format: decoded.format === "original" ? undefined : decoded.format,
+              format: decoded.format,
               quality: decoded.quality,
             }),
           ),
           (result) => ({ entry, result }),
         ),
-      // Each codec worker handles one request at a time; separate workers
-      // encode in parallel up to the browser's hardware limit.
+      // The bounded pool overlaps independent conversions without loading the
+      // whole batch's decoded pixels into memory at once.
       { concurrency: imageWorkerLimit() },
     )
     const items: Array<BatchCompressedItem> = []
@@ -98,7 +104,7 @@ const program = (input: BatchCompressInput) =>
 
     if (successes.length === 0) {
       return yield* new BatchImageError({
-        message: failures[0]?.message ?? "None of these images could be compressed.",
+        message: failures[0]?.message ?? `Could not ${mode} any of these images.`,
       })
     }
 
@@ -114,7 +120,7 @@ const program = (input: BatchCompressInput) =>
           catch: () => new BatchImageError({ message: `Could not read ${output.fileName}.` }),
         }),
       )
-      const fileName = uniqueName(output.fileName, used)
+      const fileName = uniqueName(output.fileName.replaceAll(/[/\\:]/g, "_"), used)
 
       writer.add(fileName, bytes)
       outputBytes += output.resultBytes
@@ -136,7 +142,7 @@ const program = (input: BatchCompressInput) =>
 
     return {
       blob,
-      fileName: "compressed-images.zip",
+      fileName: mode === "convert" ? "converted-images.zip" : "compressed-images.zip",
       inputBytes: totalBytes,
       outputBytes,
       zipBytes: blob.size,
@@ -146,4 +152,17 @@ const program = (input: BatchCompressInput) =>
   })
 
 export const compressImages = (input: BatchCompressInput): Promise<BatchCompressOutput> =>
-  runEffect(program(input))
+  runEffect(program("compress", input))
+
+export const processImageSelection = (
+  mode: ImageToolMode,
+  input: BatchConvertInput,
+): Promise<ProcessImageOutput | BatchCompressOutput> => {
+  const file = input.files[0]?.file
+
+  return file && input.files.length === 1
+    ? runEffect(
+        processImageToolEffect({ mode, file, format: input.format, quality: input.quality }),
+      )
+    : runEffect(program(mode, input))
+}

@@ -7,7 +7,12 @@ import { ImageProcessor } from "@/infrastructure/services/image-processor"
 import { PdfProcessor } from "@/infrastructure/services/pdf-processor"
 import { removeBackground } from "@/libs/utils/background-removal"
 import { readFileHeader, readImageSize } from "@/libs/utils/image-decode"
-import { detectImageFormat, detectImageInputFormat } from "@/libs/utils/image-codec"
+import {
+  detectImageFormat,
+  detectImageInputFormat,
+  preloadImageCodec,
+} from "@/libs/utils/image-codec"
+import { traceInWorker } from "@/libs/utils/image-codec/worker-client"
 import { vectorizeImage } from "@/libs/utils/image-vectorizer"
 import { createZipWriter } from "@/libs/utils/zip"
 import type { PdfImageInput } from "@/libs/utils/pdf/images-to-pdf"
@@ -197,8 +202,6 @@ const program = (input: ProcessImageInput) =>
     }
   })
 
-export const processImageEffect = (input: ProcessImageInput) => program(input)
-
 export const processImage = (input: ProcessImageInput): Promise<ProcessImageOutput> =>
   runEffect(program(input))
 
@@ -231,16 +234,16 @@ export interface ProcessImageToolInput {
   readonly quality: number
 }
 
-const processImageToolProgram = (input: ProcessImageToolInput) => {
+export const preloadImageToolFormat = (format: ImageToolFormValues["format"]) => {
+  if (format !== "original" && format !== "svg") {
+    preloadImageCodec(format)
+  }
+}
+
+export const processImageToolEffect = (input: ProcessImageToolInput) => {
   if (input.format === "svg") {
     return Effect.gen(function* () {
-      const output = yield* Effect.tryPromise({
-        try: () => vectorizeImageToSvg({ file: input.file, preset: "high" }),
-        catch: (cause) =>
-          cause instanceof ImageProcessingError
-            ? cause
-            : new ImageProcessingError({ message: "Could not convert this image to SVG." }),
-      })
+      const output = yield* vectorizeImageProgram({ file: input.file, preset: "high" })
 
       return {
         blob: output.blob,
@@ -259,10 +262,6 @@ const processImageToolProgram = (input: ProcessImageToolInput) => {
     quality: input.quality,
   })
 }
-
-/** Keeps the SVG branch out of the view while preserving the image contract. */
-export const processImageTool = (input: ProcessImageToolInput): Promise<ProcessImageOutput> =>
-  runEffect(processImageToolProgram(input))
 
 export interface ImageToPdfInput {
   readonly files: ReadonlyArray<ImagePdfFileEntry>
@@ -500,40 +499,57 @@ export interface VectorizeImageOutput {
   readonly height: number
 }
 
-export const vectorizeImageToSvg = (input: VectorizeImageInput): Promise<VectorizeImageOutput> =>
-  runEffect(
-    Effect.gen(function* () {
-      if (input.file.size > MAX_IMAGE_BYTES) {
-        return yield* new ImageProcessingError({
-          message: `Images can be at most ${MAX_IMAGE_BYTES / 1024 / 1024} MB.`,
-        })
-      }
+const vectorizeImageProgram = (input: VectorizeImageInput) =>
+  Effect.gen(function* () {
+    if (input.file.size > MAX_IMAGE_BYTES) {
+      return yield* new ImageProcessingError({
+        message: `Images can be at most ${MAX_IMAGE_BYTES / 1024 / 1024} MB.`,
+      })
+    }
 
-      const size = yield* Effect.tryPromise({
-        try: () => readImageSize(input.file),
-        catch: () =>
-          new ImageProcessingError({
-            message: "Could not read this image. Try a PNG, JPEG, or WebP.",
-          }),
+    const size = yield* Effect.tryPromise({
+      try: () => readImageSize(input.file),
+      catch: () =>
+        new ImageProcessingError({
+          message: "Could not read this image. Try a PNG, JPEG, or WebP.",
+        }),
+    })
+
+    if (size.width * size.height > MAX_IMAGE_PIXELS) {
+      return yield* new ImageProcessingError({
+        message: "Use an image under 24 megapixels for SVG tracing.",
+      })
+    }
+
+    let traced
+
+    if (typeof Worker !== "undefined" && typeof OffscreenCanvas !== "undefined") {
+      const response = yield* Effect.tryPromise({
+        try: () => traceInWorker(input.file, input.preset),
+        catch: () => new ImageProcessingError({ message: "Could not reach the SVG worker." }),
       })
 
-      if (size.width * size.height > MAX_IMAGE_PIXELS) {
-        return yield* new ImageProcessingError({
-          message: "Use an image under 24 megapixels for SVG tracing.",
-        })
+      if (!response.ok) {
+        return yield* new ImageProcessingError({ message: response.message })
       }
 
-      const traced = yield* vectorizeImage(input.file, input.preset)
-      const blob = new Blob([traced.svg], { type: "image/svg+xml" })
+      traced = response.image
+    } else {
+      traced = yield* vectorizeImage(input.file, input.preset)
+    }
 
-      return {
-        blob,
-        fileName: `${fileBaseName(input.file.name)}.svg`,
-        mimeType: "image/svg+xml",
-        bytes: blob.size,
-        inputBytes: input.file.size,
-        width: traced.width,
-        height: traced.height,
-      }
-    }),
-  )
+    const blob = new Blob([traced.svg], { type: "image/svg+xml" })
+
+    return {
+      blob,
+      fileName: `${fileBaseName(input.file.name)}.svg`,
+      mimeType: "image/svg+xml",
+      bytes: blob.size,
+      inputBytes: input.file.size,
+      width: traced.width,
+      height: traced.height,
+    }
+  })
+
+export const vectorizeImageToSvg = (input: VectorizeImageInput): Promise<VectorizeImageOutput> =>
+  runEffect(vectorizeImageProgram(input))

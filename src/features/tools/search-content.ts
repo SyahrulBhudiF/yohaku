@@ -27,7 +27,7 @@ const CONTENT: Record<
     description:
       "Convert HEIC and HEIF photos to JPG, or change images between JPG, PNG, WebP, AVIF, GIF and TIFF. Trace an image to SVG. Files stay in your browser.",
     guide:
-      "Choose a HEIC, HEIF or other supported image, select JPG or another output format, and download the converted file. Use JPG for photos, PNG when you need transparency, or WebP for web delivery. The SVG option traces shapes and works best with simple artwork.",
+      "Choose one or more HEIC, HEIF or other supported images and select JPG or another output format. Download one converted image directly or download a ZIP for multiple images. Use JPG for photos, PNG for transparency, or WebP for web delivery. SVG tracing works best with simple artwork.",
     related: ["/image/compress", "/image/resize"],
   },
   "/image/svg-to-image": {

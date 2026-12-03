@@ -65,17 +65,23 @@ export const BatchCompressedFailureSchema = Schema.Struct({
 
 export type BatchCompressedFailure = typeof BatchCompressedFailureSchema.Type
 
-export const BatchCompressInputSchema = Schema.Struct({
-  files: Schema.Array(BatchImageInputFileSchema).check(Schema.isMaxLength(MAX_IMAGE_FILES)),
-  format: BatchImageFormatSchema,
-  quality: QualitySchema,
-})
+const batchFiles = Schema.Array(BatchImageInputFileSchema).check(
+  Schema.isMaxLength(MAX_IMAGE_FILES),
+)
 
-export type BatchCompressInput = {
-  readonly files: ReadonlyArray<BatchImageInputFile>
-  readonly format: BatchImageFormValues["format"]
-  readonly quality: number
-}
+export const BatchCompressInputSchema = BatchImageFormSchema.mapFields((fields) => ({
+  ...fields,
+  files: batchFiles,
+}))
+
+export type BatchCompressInput = typeof BatchCompressInputSchema.Type
+
+export const BatchConvertInputSchema = ImageToolFormSchema.mapFields((fields) => ({
+  ...fields,
+  files: batchFiles,
+}))
+
+export type BatchConvertInput = typeof BatchConvertInputSchema.Type
 
 export const BatchCompressOutputSchema = Schema.Struct({
   blob: Schema.instanceOf(Blob),

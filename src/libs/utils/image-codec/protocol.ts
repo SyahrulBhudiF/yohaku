@@ -1,5 +1,6 @@
-import type { ImageFormat } from "@/libs/schemas/image"
+import type { ImageFormat, VectorPreset } from "@/libs/schemas/image"
 import type { ResizeOptions } from "@/libs/utils/image-resize"
+import type { VectorizedImage } from "@/libs/utils/image-vectorizer"
 
 export interface TranscodeRequest {
   readonly type: "transcode"
@@ -48,12 +49,20 @@ export interface FaviconRequest {
   readonly sizes: ReadonlyArray<number>
 }
 
+export interface TraceRequest {
+  readonly type: "trace"
+  readonly id: number
+  readonly file: File
+  readonly preset: VectorPreset
+}
+
 export type WorkerRequest =
   | TranscodeRequest
   | EncodeRequest
   | ResizeRequest
   | MeasureRequest
   | FaviconRequest
+  | TraceRequest
   | PreloadRequest
 
 export type TranscodeResponse =
@@ -135,9 +144,15 @@ export type FaviconResponse =
       readonly message: string
     }
 
+export type TraceResponse = { readonly type: "trace"; readonly id: number } & (
+  | { readonly ok: true; readonly image: VectorizedImage }
+  | { readonly ok: false; readonly message: string }
+)
+
 export type WorkerResponse =
   | TranscodeResponse
   | EncodeResponse
   | ResizeResponse
   | MeasureResponse
   | FaviconResponse
+  | TraceResponse

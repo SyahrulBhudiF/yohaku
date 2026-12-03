@@ -1,3 +1,5 @@
+import { Effect } from "effect"
+
 import type { ImageFormat } from "@/libs/schemas/image"
 import type { AnimatedFormat } from "./animation"
 import { animationErrorMessage } from "./animation"
@@ -16,6 +18,7 @@ import type {
   MeasureResponse,
   ResizeRequest,
   ResizeResponse,
+  TraceResponse,
   TranscodeRequest,
   TranscodeResponse,
   WorkerRequest,
@@ -24,6 +27,7 @@ import type {
 import { isAnimatedWebp, transcodeWebpAnimation } from "./webp-animation"
 import { fitImageOnSquare } from "@/libs/utils/favicon"
 import { fitImageDataWithin, flattenOnWhite, resizeImageData } from "@/libs/utils/image-resize"
+import { vectorizeImage } from "@/libs/utils/image-vectorizer"
 
 interface WorkerScope {
   onmessage: ((event: MessageEvent<WorkerRequest>) => void) | null
@@ -358,6 +362,24 @@ scope.onmessage = (event) => {
 
   if (request.type === "measure") {
     void measure(request).then((response) => scope.postMessage(response))
+
+    return
+  }
+
+  if (request.type === "trace") {
+    void Effect.runPromise(
+      vectorizeImage(request.file, request.preset).pipe(
+        Effect.match({
+          onSuccess: (image): TraceResponse => ({ type: "trace", id: request.id, ok: true, image }),
+          onFailure: ({ message }): TraceResponse => ({
+            type: "trace",
+            id: request.id,
+            ok: false,
+            message,
+          }),
+        }),
+      ),
+    ).then((response) => scope.postMessage(response))
 
     return
   }

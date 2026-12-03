@@ -1,4 +1,4 @@
-import { useCompressStore } from "../store"
+import { useCompressStore } from "../batch-store"
 import { ImageTool } from "./image-tool"
 
 export function CompressPage() {
