@@ -1,4 +1,4 @@
-// Bounded policy model, not a model of byte parsing. Three well-formed
+// Bounded policy model of src/libs/utils/image-metadata.ts, not byte parsing. Three well-formed
 // pre-terminal JPEG segments or PNG chunks are processed in input order.
 // Signature and JPEG SOS/EOI tail or PNG IEND are assumed retained unchanged.
 // Sizes 1, 2, 3 are abstract positive whole-unit sizes, including headers.
@@ -34,8 +34,9 @@ module image_metadata {
     }
   }
 
-  action step = if (cursor < 3) {
-    val drop = remove(format, input.nth(cursor))
+  action advance(stripIcc: bool): bool = if (cursor < 3) {
+    val kind = input.nth(cursor)
+    val drop = remove(format, kind) or (stripIcc and format == "jpeg" and kind == "APP2ICC")
     all {
       format' = format,
       input' = input,
@@ -51,12 +52,19 @@ module image_metadata {
     removedBytes' = removedBytes,
   }
 
-  // Independent specification over the processed prefix: exact ordered
-  // retained parts, and the sum of the sizes of exactly the removed parts.
+  action step = advance(false)
+  // Negative control: remove a JPEG color profile as though it were private metadata.
+  action brokenStep = advance(true)
+
+  // Retention policy is independent of the step's removal classifier.
+  def retained(kind: str): bool = if (format == "jpeg")
+    Set("APP0", "APP14", "APP2ICC", "other").contains(kind)
+    else Set("IHDR", "IDAT", "other").contains(kind)
+
   val exactOutput = output == positions.foldl(List(), (acc, i) =>
-    if (i < cursor and not(remove(format, input.nth(i)))) acc.append(i) else acc)
+    if (i < cursor and retained(input.nth(i))) acc.append(i) else acc)
   val exactRemovedBytes = removedBytes == positions.foldl(0, (sum, i) =>
-    if (i < cursor and remove(format, input.nth(i))) sum + i + 1 else sum)
+    if (i < cursor and not(retained(input.nth(i)))) sum + i + 1 else sum)
   val cursorBounded = cursor >= 0 and cursor <= 3
 
   // Deliberately false: use as a negative control, not a desired property.

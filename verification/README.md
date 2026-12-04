@@ -6,6 +6,21 @@ explicit properties below, not complete features. They verify the **models**,
 not the TypeScript code. See [coverage.md](coverage.md) for the feature-by-feature
 inventory and current gaps.
 
+## Reviewing a model
+
+- Link the production path and document the input domain, transition bound,
+  assumptions, and exclusions. Keep states that can affect the property; do
+  not replace identity with counts when the property depends on identity.
+- Specify the expected property separately from the modeled action. Run a
+  negative control that removes a guard or changes an outcome, and confirm
+  the counterexample reaches the intended state. A passing conditional
+  invariant alone does not show its trigger is reachable.
+- Test important outcomes against the real implementation separately. A
+  model is not a runtime test, and bounded safety is not a liveness proof.
+- Update [coverage.md](coverage.md) and register the model in `verify:models`.
+  `pnpm test:run` checks that public tool IDs, documented models, files, and
+  the CI model suite stay in sync.
+
 ## Media proxy redirects
 
 `media-redirect.qnt` abstracts `fetchAllowedTarget` in
@@ -28,15 +43,15 @@ four-redirect limit; those examples are not exhaustive model-based tests.
 `image-batch.qnt` abstracts the Effect worker scheduling in
 `src/features/image-tools/batch-process.ts`. For three items and a worker limit
 of two, it checks all modeled interleavings of start, success, and failure:
-the number of running items never exceeds the limit, and the sum of queued,
-running, successful, and failed counts remains equal to the batch size. Six steps
-cover starting and finishing every item. A terminal state stutters thereafter.
+the number of running items never exceeds the limit, and each input position
+belongs to exactly one of the queued, running, successful, and failed sets.
+Six steps cover starting and finishing every item. A terminal state stutters.
+Using `--step brokenStep` with the `allItemsAccountedFor` invariant gives a
+counterexample even though the total number of entries is unchanged.
 
-This count-based model assumes Effect schedules each item once and that each
-started item finishes once. It does not identify individual items or model
-cancellation, defects, codecs, ZIP creation, filenames, result order, or actual
-worker pool behavior. Other batch sizes and worker limits are not verified by
-this instance. Existing implementation tests in
+The model does not cover cancellation, defects, codecs, ZIP creation, filenames,
+result order, or the actual Effect worker pool. Other batch sizes and worker
+limits are not verified by this instance. Existing implementation tests in
 `tests/features/image-tools/batch-compress.test.ts` cover mixed successes and
 failures, ZIP output, and duplicate filenames, but do not prove the scheduler.
 
@@ -75,10 +90,12 @@ It does not model the separate Image to Text feature.
   invocation. It assumes closing works and excludes cancellation, concurrent
   invocations, image dimensions, pixel limits and recognition accuracy. An
   implementation test checks bitmap cleanup after a simulated recognition failure.
-- `image-metadata.qnt` checks the retained part order and removed-byte count for
-  three abstract JPEG segments or PNG chunks. Its classifier is shared by the
-  model and its specification; byte parsing and classification correctness are
-  not proved.
+- `image-metadata.qnt` checks retained part order and removed-byte count for
+  three abstract JPEG segments or PNG chunks. The retention specification is
+  separate from the removal classifier; `--step brokenStep` catches stripping
+  a JPEG ICC profile. A byte-level implementation test checks that an ICC
+  segment stays intact while an unrelated APP2 segment is stripped. The model
+  still assumes parts were parsed and classified into their abstract kinds.
 - `background-mask.qnt` checks border-connected flood fill on a 3×3 grid; RGB
   sampling, threshold calculation, feathering and Rust execution are excluded.
 - `csv-excel.qnt` checks abstract validation and sheet selection for small
@@ -118,6 +135,12 @@ It does not model the separate Image to Text feature.
 - `pdf-sign.qnt` checks idealized signature rectangle containment for four
   rotations, assuming positive page boxes and pdf-lib rotation semantics. It
   excludes floating point, PDF parsing, multiple placements and rendering.
+- `pdf-annotate.qnt` checks the display-space transform shared by page numbers
+  and watermarks for all integer points on a 4×7 origin-zero page and four page
+  rotations. `negativeNoDisplayTransform` detects omitting the transform. It
+  excludes arbitrary page boxes, glyph metrics, watermark pattern and rotation,
+  and rendered pixels. A separate test opens the actual annotated PDF with
+  PDF.js and checks the number's baseline and placement for all four rotations.
 - `svg-raster.qnt` checks abstract file, parsing and reference-scan gates. It
   assumes the scan's classifications are correct; it does not prove the
   sanitizer detects every unsafe reference or that SVG rendering is safe.

@@ -77,6 +77,10 @@ describe("batch image conversion", () => {
     assert.strictEqual((await decodeImage(zip["photo-2.jpg"]!, "jpeg"))?.width, 91)
     assert.ok("failures" in result)
     assert.deepEqual(
+      result.items.map(({ id }) => id),
+      ["a", "b"],
+    )
+    assert.deepEqual(
       result.failures.map(({ id }) => id),
       ["bad"],
     )

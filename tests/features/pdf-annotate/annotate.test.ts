@@ -1,3 +1,4 @@
+import { ok } from "node:assert/strict"
 import { PDFDocument, degrees } from "pdf-lib"
 import { describe, expect, it } from "vitest"
 
@@ -51,23 +52,47 @@ describe("pdf annotation core", () => {
     expect(pages[1]).toContain("2 / 2")
   })
 
-  it("keeps page rotation while annotating rotated pages", async () => {
+  it("keeps the number upright in the same display corner for every page rotation", async () => {
+    const { getDocument, Util } = await import("pdfjs-dist/legacy/build/pdf.mjs")
     const source = await PDFDocument.create()
+    const rotations = [0, 90, 180, 270]
 
-    for (const rotation of [0, 90, 180, 270]) {
+    for (const rotation of rotations) {
       const page = source.addPage([400, 500])
 
       page.setRotation(degrees(rotation))
     }
 
     const bytes = await source.save()
-    const output = await annotatePdf(bytes.slice().buffer, baseOptions({ pages: [1, 2, 3, 4] }))
-    const annotated = await PDFDocument.load(output)
-    const pages = await extractPdfText(output)
+    const output = await annotatePdf(
+      bytes.slice().buffer,
+      baseOptions({
+        pages: [1, 2, 3, 4],
+        number: { ...baseOptions({}).number, position: "bottom-left" },
+      }),
+    )
+    const task = getDocument({ data: output, useWorkerFetch: false })
 
-    expect(annotated.getPages().map((page) => page.getRotation().angle)).toEqual([0, 90, 180, 270])
-    expect(pages[0]).toContain("1")
-    expect(pages[3]).toContain("4")
+    try {
+      const annotated = await task.promise
+
+      for (const [index, rotation] of rotations.entries()) {
+        const page = await annotated.getPage(index + 1)
+        const viewport = page.getViewport({ scale: 1 })
+        const { items } = await page.getTextContent()
+        const number = items.find((item) => "str" in item && item.str === String(index + 1))
+
+        expect(page.rotate).toBe(rotation)
+        ok(number && "transform" in number, `Missing page number ${index + 1}`)
+
+        const matrix = Util.transform(viewport.transform, number.transform)
+        const expectedY = rotation === 0 || rotation === 180 ? 476 : 376
+
+        expect(matrix.map((value) => value + 0)).toEqual([12, 0, 0, -12, 24, expectedY])
+      }
+    } finally {
+      await task.destroy()
+    }
   })
 
   it("adds a text watermark only to the selected page", async () => {

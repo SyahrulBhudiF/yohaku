@@ -1,54 +1,63 @@
-// Abstracts image batch scheduling and per-item outcomes, not codec behavior.
+// Models input positions (not caller-provided IDs) for one three-image batch.
+// Assumes finishing jobs can succeed or return a typed failure. No cancellation,
+// codec defects, elapsed-time guarantees or archive output are modeled.
 module image_batch {
-  pure val total = 3
+  pure val inputs = Set(0, 1, 2)
   pure val limit = 2
 
-  var queued: int
-  var running: int
-  var succeeded: int
-  var failed: int
+  var queued: Set[int]
+  var running: Set[int]
+  var succeeded: Set[int]
+  var failed: Set[int]
 
   action init = all {
-    queued' = total,
-    running' = 0,
-    succeeded' = 0,
-    failed' = 0,
+    queued' = inputs,
+    running' = Set(),
+    succeeded' = Set(),
+    failed' = Set(),
   }
 
-  action start = all {
-    queued > 0,
-    running < limit,
-    queued' = queued - 1,
-    running' = running + 1,
-    succeeded' = succeeded,
-    failed' = failed,
-  }
-
-  action finish = {
-    nondet success = Set(true, false).oneOf()
+  action start = {
+    nondet job = queued.oneOf()
     all {
-      running > 0,
-      queued' = queued,
-      running' = running - 1,
-      succeeded' = if (success) succeeded + 1 else succeeded,
-      failed' = if (success) failed else failed + 1,
+      running.size() < limit,
+      queued' = queued.exclude(Set(job)),
+      running' = running.union(Set(job)),
+      succeeded' = succeeded,
+      failed' = failed,
     }
   }
 
-  action step = any {
+  action finishAs(job: int, reported: int, success: bool): bool = all {
+    queued' = queued,
+    running' = running.exclude(Set(job)),
+    succeeded' = if (success) succeeded.union(Set(reported)) else succeeded,
+    failed' = if (success) failed else failed.union(Set(reported)),
+  }
+
+  action finish = {
+    nondet job = running.oneOf()
+    nondet success = Set(true, false).oneOf()
+    finishAs(job, job, success)
+  }
+
+  action done = all {
+    queued == Set() and running == Set(),
+    queued' = queued, running' = running, succeeded' = succeeded, failed' = failed,
+  }
+
+  action step = any { start, finish, done }
+
+  // Negative control: completing one job while recording another one's outcome.
+  action brokenStep = any {
     start,
     finish,
-    all {
-      queued == 0 and running == 0,
-      queued' = queued,
-      running' = running,
-      succeeded' = succeeded,
-      failed' = failed,
-    },
+    done,
+    all { running.contains(0), queued.contains(1), finishAs(0, 1, true) },
   }
 
   val allItemsAccountedFor =
-    queued >= 0 and running >= 0 and succeeded >= 0 and failed >= 0 and
-    queued + running + succeeded + failed == total
-  val concurrencyBounded = running <= limit
+    queued.union(running).union(succeeded).union(failed) == inputs and
+    queued.size() + running.size() + succeeded.size() + failed.size() == inputs.size()
+  val concurrencyBounded = running.size() <= limit
 }

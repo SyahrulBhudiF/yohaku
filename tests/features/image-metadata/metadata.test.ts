@@ -127,6 +127,23 @@ describe("stripImageMetadata", () => {
     assert.notInclude(new TextDecoder().decode(result.data), "Exif")
   })
 
+  it("preserves a JPEG ICC profile byte for byte but removes an unrelated APP2 segment", () => {
+    const input = jpegWithExif()
+    const encoder = new TextEncoder()
+    const profile = encoder.encode("ICC_PROFILE\0\x01\x01profile")
+    const unknown = encoder.encode("Private APP2")
+    const icc = concat([new Uint8Array([0xff, 0xe2, 0, profile.length + 2]), profile])
+    const extra = concat([new Uint8Array([0xff, 0xe2, 0, unknown.length + 2]), unknown])
+    const exifLength = ((input[4]! << 8) | input[5]!) + 2
+    const start = input.subarray(0, 2)
+    const scan = input.subarray(2 + exifLength)
+    const result = stripImageMetadata(concat([start, icc, extra, input.subarray(2)]))
+
+    assert.ok(result)
+    assert.deepEqual(result.data, concat([start, icc, scan]))
+    assert.strictEqual(result.report.removedBytes, extra.length + exifLength)
+  })
+
   it("returns the original bytes when there is no metadata", () => {
     const input = png([])
     const result = stripImageMetadata(input)
