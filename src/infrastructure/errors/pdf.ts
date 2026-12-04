@@ -62,3 +62,10 @@ export class PdfAnnotateError extends Schema.TaggedError<
 >()("PdfAnnotateError", {
   message: Schema.String,
 }) {}
+
+export class PdfFormFillError extends Schema.TaggedError<
+  PdfFormFillError,
+  { readonly brand: unique symbol }
+>()("PdfFormFillError", {
+  message: Schema.String,
+}) {}

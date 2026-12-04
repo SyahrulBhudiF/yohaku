@@ -81,6 +81,7 @@ const JAPANESE_TITLES: Record<string, string> = {
   "pdf-to-excel": "PDFからExcelへ",
   "pdf-sign": "PDFに署名",
   "pdf-annotate": "ページ番号と透かし",
+  "pdf-form-fill": "PDFフォームに入力",
   "excel-to-pdf": "ExcelからPDFへ",
   "csv-excel": "CSVとExcelの変換",
   "json-csv": "JSONとCSVの変換",

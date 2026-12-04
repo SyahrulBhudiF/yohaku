@@ -198,6 +198,14 @@ const CONTENT: Record<
       "Open an unlocked PDF, select page numbering or watermarking and choose the pages to stamp. Set the number position or adjust the watermark placement and opacity. Rewriting a PDF can invalidate existing digital signatures.",
     related: ["/pdf/reorganize", "/pdf/protect"],
   },
+  "/pdf/form-fill": {
+    title: "Fill PDF Forms Online — Complete PDF Form Fields",
+    description:
+      "Fill standard PDF form fields, including text boxes, checkboxes, radio buttons, and dropdowns. The PDF stays in your browser and downloads as an editable PDF.",
+    guide:
+      "Choose a fillable PDF and enter its form values. Text fields, checkboxes, radio groups, and single-choice dropdowns are supported. Scanned pages without form fields and XFA forms are not supported. Existing digital signatures may be invalidated when the filled PDF is saved.",
+    related: ["/pdf/sign", "/pdf/annotate"],
+  },
   "/excel/to-pdf": {
     title: "Excel to PDF Converter — Turn XLSX Sheets into PDFs",
     description:

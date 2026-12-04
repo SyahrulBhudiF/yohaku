@@ -14,8 +14,51 @@ export const MAX_PDF_OCR_BATCH_PAGES = 4
 export const MAX_PDF_OCR_IMAGE_PIXELS = 8_000_000
 export const MAX_PDF_OCR_IMAGE_SIDE = 640
 export const MAX_PDF_OCR_SPEED_IMAGE_SIDE = 480
+export const MAX_PDF_FORM_FIELDS = 300
+export const MAX_PDF_FORM_FIELD_NAME_LENGTH = 512
+export const MAX_PDF_FORM_TEXT_LENGTH = 10_000
 export const MIN_PDF_PASSWORD_LENGTH = 8
 export const MAX_PDF_PASSWORD_LENGTH = 128
+
+const PdfFormFieldBaseSchema = {
+  name: Schema.String.check(Schema.isBetweenLength(1, MAX_PDF_FORM_FIELD_NAME_LENGTH)),
+  label: Schema.String,
+  value: Schema.String.check(Schema.isMaxLength(MAX_PDF_FORM_TEXT_LENGTH)),
+  required: Schema.Boolean,
+  readOnly: Schema.Boolean,
+}
+
+export const PdfFormFieldSchema = Schema.Union([
+  Schema.Struct({
+    ...PdfFormFieldBaseSchema,
+    kind: Schema.Literals(["text"]),
+    multiline: Schema.Boolean,
+    maxLength: Schema.optional(Schema.Int.check(Schema.isGreaterThan(0))),
+  }),
+  Schema.Struct({ ...PdfFormFieldBaseSchema, kind: Schema.Literals(["checkbox"]) }),
+  Schema.Struct({
+    ...PdfFormFieldBaseSchema,
+    kind: Schema.Literals(["radio", "select"]),
+    options: Schema.Array(Schema.String.check(Schema.isMaxLength(MAX_PDF_FORM_TEXT_LENGTH))),
+  }),
+])
+
+export type PdfFormField = typeof PdfFormFieldSchema.Type
+
+export const PdfFormInspectionSchema = Schema.Struct({
+  fields: Schema.Array(PdfFormFieldSchema).check(Schema.isMaxLength(MAX_PDF_FORM_FIELDS)),
+  unsupportedFields: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  pageCount: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: MAX_PDF_PAGES })),
+})
+
+export type PdfFormInspection = typeof PdfFormInspectionSchema.Type
+
+export const PdfFormValuesSchema = Schema.Record(
+  Schema.String.check(Schema.isMaxLength(MAX_PDF_FORM_FIELD_NAME_LENGTH)),
+  Schema.String.check(Schema.isMaxLength(MAX_PDF_FORM_TEXT_LENGTH)),
+).check(Schema.isMaxProperties(MAX_PDF_FORM_FIELDS))
+
+export type PdfFormValues = typeof PdfFormValuesSchema.Type
 
 export const PdfToMarkdownFormSchema = Schema.Struct({
   recognizeScannedPages: Schema.Boolean,

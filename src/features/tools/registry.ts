@@ -34,6 +34,7 @@ export interface ToolDefinition {
     | "/pdf/to-excel"
     | "/pdf/sign"
     | "/pdf/annotate"
+    | "/pdf/form-fill"
     | "/excel/to-pdf"
     | "/word/to-pdf"
     | "/markdown/to-word"
@@ -223,6 +224,14 @@ export const TOOLS: ReadonlyArray<ToolDefinition> = [
     description: "Stamp page numbers or a text or logo watermark on selected pages.",
     category: "pdf",
     to: "/pdf/annotate",
+  },
+  {
+    id: "pdf-form-fill",
+    title: "Fill PDF forms",
+    description: "Fill interactive PDF text fields, checkboxes, radio buttons, and dropdowns.",
+    keywords: ["fillable", "acroform", "form fields", "application", "fillable pdf"],
+    category: "pdf",
+    to: "/pdf/form-fill",
   },
   {
     id: "excel-to-pdf",

@@ -31,6 +31,7 @@ the separate, executable implementation contracts for every tool.
 | `pdf-to-excel`            | Column widths (`pdf-excel.qnt`)                                                                                               |
 | `pdf-sign`                | Idealized placement bounds (`pdf-sign.qnt`)                                                                                   |
 | `pdf-annotate`            | Page selection and rotated display-space placement shared by numbers and watermarks (`pdf-selection.qnt`, `pdf-annotate.qnt`) |
+| `pdf-form-fill`           | Required, length, and choice validation gates before saving field values (`pdf-form-fill.qnt`)                                |
 | `excel-to-pdf`            | Sheet pagination (`xlsx-pdf-layout.qnt`)                                                                                      |
 | `csv-excel`               | Validation and sheet choice (`csv-excel.qnt`)                                                                                 |
 | `json-csv`                | Bounded column and row handling in both directions (`json-csv.qnt`, `json-to-csv.qnt`)                                        |

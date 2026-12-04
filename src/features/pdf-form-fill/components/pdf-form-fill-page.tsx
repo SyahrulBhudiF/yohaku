@@ -1,0 +1,277 @@
+import { useForm } from "@tanstack/react-form"
+import { FileCheck2Icon, FileTextIcon, Loader2Icon, XIcon } from "lucide-react"
+import { Schema } from "effect"
+
+import { Button } from "@/components/ui/button"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Dropzone } from "@/components/dropzone"
+import { ConversionResult } from "@/features/tools/components/conversion-result"
+import { ToolPageHeader } from "@/features/tools/components/tool-page-header"
+import { MAX_PDF_BYTES, PdfFormValuesSchema, type PdfFormField } from "@/libs/schemas/pdf"
+import { formatBytes } from "@/libs/utils/format"
+import { createPdfFormDefaults, mapFormValuesToPdfFields } from "../form-values"
+import { usePdfFormFill } from "../use-pdf-form-fill"
+
+function FillableFields({
+  fileId,
+  file,
+  fields,
+  unsupportedFields,
+  model,
+}: {
+  readonly fileId: string
+  readonly file: File
+  readonly fields: ReadonlyArray<PdfFormField>
+  readonly unsupportedFields: number
+  readonly model: ReturnType<typeof usePdfFormFill>
+}) {
+  const defaults = createPdfFormDefaults(fields)
+  const form = useForm({
+    defaultValues: defaults,
+    validators: { onChange: Schema.toStandardSchemaV1(PdfFormValuesSchema) },
+    listeners: { onChange: model.clearResult },
+    onSubmit: ({ value }) => {
+      model.fill.mutate({
+        source: file,
+        values: mapFormValuesToPdfFields(fields, value),
+        id: fileId,
+      })
+    },
+  })
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Fill the form</CardTitle>
+        <CardDescription>
+          {fields.length} supported {fields.length === 1 ? "field" : "fields"}. Your PDF stays on
+          this device.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        {unsupportedFields > 0 && (
+          <p className="mb-5 rounded-lg bg-surface-container px-4 py-3 text-sm text-on-surface-variant">
+            {unsupportedFields} other {unsupportedFields === 1 ? "field is" : "fields are"} not
+            editable here. Text fields, checkboxes, radio groups, and single-choice lists are
+            supported.
+          </p>
+        )}
+        <form
+          className="flex flex-col gap-5"
+          onSubmit={(event) => {
+            event.preventDefault()
+            void form.handleSubmit()
+          }}
+        >
+          {fields.map((description, index) => (
+            <form.Field key={description.name} name={`field-${index}`}>
+              {(field) => {
+                const label = `${description.label}${description.required ? " *" : ""}`
+
+                if (description.kind === "checkbox") {
+                  return (
+                    <label className="flex items-center gap-3 text-sm font-medium">
+                      <input
+                        className="size-4 accent-primary"
+                        type="checkbox"
+                        name={field.name}
+                        checked={field.state.value === "true"}
+                        disabled={description.readOnly}
+                        required={description.required}
+                        onChange={(event) => field.handleChange(String(event.target.checked))}
+                      />
+                      {label}
+                    </label>
+                  )
+                }
+
+                if (description.kind === "radio") {
+                  return (
+                    <fieldset className="flex flex-col gap-2">
+                      <legend className="text-sm font-medium">{label}</legend>
+                      {description.options.map((option, index) => (
+                        <label
+                          key={`${option}-${index}`}
+                          className="flex items-center gap-3 text-sm"
+                        >
+                          <input
+                            className="size-4 accent-primary"
+                            type="radio"
+                            name={field.name}
+                            value={option}
+                            checked={field.state.value === option}
+                            disabled={description.readOnly}
+                            required={description.required && index === 0}
+                            onChange={() => field.handleChange(option)}
+                          />
+                          {option}
+                        </label>
+                      ))}
+                    </fieldset>
+                  )
+                }
+
+                if (description.kind === "select") {
+                  return (
+                    <label className="flex flex-col gap-2 text-sm font-medium">
+                      {label}
+                      <select
+                        className="h-12 rounded-xl border border-outline-variant bg-surface px-4 text-sm"
+                        name={field.name}
+                        value={field.state.value}
+                        disabled={description.readOnly}
+                        required={description.required}
+                        onChange={(event) => field.handleChange(event.target.value)}
+                      >
+                        <option value="">Choose an option</option>
+                        {description.options.map((option, index) => (
+                          <option key={`${option}-${index}`} value={option}>
+                            {option}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )
+                }
+
+                if (description.kind !== "text") return null
+
+                return (
+                  <label className="flex flex-col gap-2 text-sm font-medium">
+                    {label}
+                    {description.multiline ? (
+                      <textarea
+                        className="min-h-28 rounded-xl border border-outline-variant bg-surface px-4 py-3 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+                        name={field.name}
+                        value={field.state.value}
+                        maxLength={description.maxLength}
+                        required={description.required}
+                        readOnly={description.readOnly}
+                        onChange={(event) => field.handleChange(event.target.value)}
+                      />
+                    ) : (
+                      <input
+                        className="h-12 rounded-xl border border-outline-variant bg-surface px-4 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+                        name={field.name}
+                        value={field.state.value}
+                        maxLength={description.maxLength}
+                        required={description.required}
+                        readOnly={description.readOnly}
+                        onChange={(event) => field.handleChange(event.target.value)}
+                      />
+                    )}
+                    {description.maxLength !== undefined && (
+                      <span className="text-right text-xs text-muted-foreground">
+                        {field.state.value.length}/{description.maxLength}
+                      </span>
+                    )}
+                  </label>
+                )
+              }}
+            </form.Field>
+          ))}
+          <Button type="submit" disabled={model.fill.isPending} aria-busy={model.fill.isPending}>
+            {model.fill.isPending ? <Loader2Icon className="animate-spin" /> : <FileCheck2Icon />}
+            {model.fill.isPending ? "Filling PDF…" : "Fill and download PDF"}
+          </Button>
+        </form>
+      </CardContent>
+    </Card>
+  )
+}
+
+export function PdfFormFillPage() {
+  const model = usePdfFormFill()
+
+  return (
+    <main className="mx-auto flex w-full max-w-3xl flex-col gap-6">
+      <ToolPageHeader id="pdf-form-fill" japanese="PDFフォームに入力">
+        <h1 className="text-3xl font-normal tracking-tight">Fill PDF forms</h1>
+        <p className="text-muted-foreground">
+          Fill interactive PDF text fields, checkboxes, radio buttons, and dropdowns. Your document
+          is processed in your browser.
+        </p>
+      </ToolPageHeader>
+
+      {!model.file ? (
+        <Dropzone
+          accept="application/pdf,.pdf"
+          icon={FileTextIcon}
+          hint={`PDF · up to ${MAX_PDF_BYTES / 1024 / 1024} MB`}
+          label="Drop a fillable PDF here, or click to browse"
+          onFiles={(files) => model.selectFile(files[0])}
+        />
+      ) : (
+        <Card size="sm">
+          <CardContent className="flex items-center gap-3 p-3">
+            <FileTextIcon className="size-5 shrink-0 text-primary" />
+            <div className="min-w-0 flex-1">
+              <p className="truncate font-medium">{model.file.name}</p>
+              <p className="text-sm text-muted-foreground">
+                {formatBytes(model.file.size)}
+                {model.inspection.data ? ` · ${model.inspection.data.pageCount} pages` : ""}
+              </p>
+            </div>
+            <Button variant="ghost" size="icon" aria-label="Remove PDF" onClick={model.removeFile}>
+              <XIcon />
+            </Button>
+          </CardContent>
+        </Card>
+      )}
+
+      {model.error && (
+        <p
+          role="alert"
+          className="rounded-md bg-error-container px-4 py-3 text-sm text-on-error-container"
+        >
+          {model.error}
+        </p>
+      )}
+
+      {model.inspection.isFetching && (
+        <Card>
+          <CardContent className="flex items-center gap-3 py-6 text-sm text-muted-foreground">
+            <Loader2Icon className="size-4 animate-spin" />
+            Finding fillable fields…
+          </CardContent>
+        </Card>
+      )}
+
+      {model.file && model.inspection.data && (
+        <FillableFields
+          key={model.file.id}
+          fileId={model.file.id}
+          file={model.file.file}
+          fields={model.inspection.data.fields}
+          unsupportedFields={model.inspection.data.unsupportedFields}
+          model={model}
+        />
+      )}
+
+      {model.fill.error && (
+        <p
+          role="alert"
+          className="rounded-md bg-error-container px-4 py-3 text-sm text-on-error-container"
+        >
+          {model.fill.error.message}
+        </p>
+      )}
+
+      {model.result && (
+        <ConversionResult
+          url={model.result.url}
+          fileName={model.result.fileName}
+          inputBytes={model.result.inputBytes}
+          outputBytes={model.result.outputBytes}
+          detail="The filled form remains editable"
+        />
+      )}
+
+      <p className="text-xs text-muted-foreground">
+        Supports standard PDF AcroForms, not scanned forms or XFA. Editing rewrites the PDF and may
+        invalidate existing digital signatures. Text outside the standard PDF font encoding may not
+        be supported.
+      </p>
+    </main>
+  )
+}
