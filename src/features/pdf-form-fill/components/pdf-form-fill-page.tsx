@@ -4,6 +4,14 @@ import { Schema } from "effect"
 
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 import { Dropzone } from "@/components/dropzone"
 import { ConversionResult } from "@/features/tools/components/conversion-result"
 import { ToolPageHeader } from "@/features/tools/components/tool-page-header"
@@ -89,48 +97,62 @@ function FillableFields({
                   return (
                     <fieldset className="flex flex-col gap-2">
                       <legend className="text-sm font-medium">{label}</legend>
-                      {description.options.map((option, index) => (
-                        <label
-                          key={`${option}-${index}`}
-                          className="flex items-center gap-3 text-sm"
-                        >
-                          <input
-                            className="size-4 accent-primary"
-                            type="radio"
-                            name={field.name}
-                            value={option}
-                            checked={field.state.value === option}
-                            disabled={description.readOnly}
-                            required={description.required && index === 0}
-                            onChange={() => field.handleChange(option)}
-                          />
-                          {option}
-                        </label>
-                      ))}
+                      <RadioGroup
+                        name={field.name}
+                        value={field.state.value}
+                        disabled={description.readOnly}
+                        required={description.required}
+                        onValueChange={field.handleChange}
+                      >
+                        {description.options.map((option, index) => (
+                          <label
+                            key={`${option}-${index}`}
+                            className="flex items-center gap-3 text-sm"
+                          >
+                            <RadioGroupItem value={option} />
+                            {option}
+                          </label>
+                        ))}
+                      </RadioGroup>
                     </fieldset>
                   )
                 }
 
                 if (description.kind === "select") {
+                  const selectedIndex = description.options.indexOf(field.state.value)
+
                   return (
-                    <label className="flex flex-col gap-2 text-sm font-medium">
-                      {label}
-                      <select
-                        className="h-12 rounded-xl border border-outline-variant bg-surface px-4 text-sm"
-                        name={field.name}
-                        value={field.state.value}
+                    <div className="flex flex-col gap-2">
+                      <span id={`pdf-form-field-${index}`} className="text-sm font-medium">
+                        {label}
+                      </span>
+                      <Select
+                        value={selectedIndex < 0 ? null : String(selectedIndex)}
                         disabled={description.readOnly}
                         required={description.required}
-                        onChange={(event) => field.handleChange(event.target.value)}
+                        onValueChange={(value) => {
+                          const option = description.options[Number(value)]
+
+                          if (option !== undefined) field.handleChange(option)
+                        }}
                       >
-                        <option value="">Choose an option</option>
-                        {description.options.map((option, index) => (
-                          <option key={`${option}-${index}`} value={option}>
-                            {option}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
+                        <SelectTrigger
+                          className="w-full"
+                          aria-labelledby={`pdf-form-field-${index}`}
+                        >
+                          <SelectValue placeholder="Choose an option">
+                            {selectedIndex < 0 ? "Choose an option" : field.state.value}
+                          </SelectValue>
+                        </SelectTrigger>
+                        <SelectContent>
+                          {description.options.map((option, index) => (
+                            <SelectItem key={`${option}-${index}`} value={String(index)}>
+                              {option}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
                   )
                 }
 
