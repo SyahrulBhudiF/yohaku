@@ -305,6 +305,8 @@ not have one.
 - Make motion express what the control or tool does. For new or changed animations, follow the [Yohaku motion standard](.agents/ARCHITECTURE.md#motion-and-pictograms).
 - Ship each new public tool with its registry entry, pictogram, and themed
   share preview. Follow the [new tool checklist](.agents/ARCHITECTURE.md#when-adding-a-tool).
+- For user-facing copy and documentation, follow
+  [editing-prose](.agents/skills/editing-prose/SKILL.md) before finishing.
 
 ## Validation
 

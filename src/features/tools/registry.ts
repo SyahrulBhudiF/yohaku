@@ -35,6 +35,7 @@ export interface ToolDefinition {
     | "/pdf/sign"
     | "/pdf/annotate"
     | "/pdf/form-fill"
+    | "/pdf/flatten-forms"
     | "/excel/to-pdf"
     | "/word/to-pdf"
     | "/markdown/to-word"
@@ -232,6 +233,15 @@ export const TOOLS: ReadonlyArray<ToolDefinition> = [
     keywords: ["fillable", "acroform", "form fields", "application", "fillable pdf"],
     category: "pdf",
     to: "/pdf/form-fill",
+  },
+  {
+    id: "pdf-form-flatten",
+    title: "Flatten PDF forms",
+    description:
+      "Make standard PDF form values static page content so they can no longer be edited as fields.",
+    keywords: ["acroform", "flatten acroform", "lock form fields", "make form non-fillable"],
+    category: "pdf",
+    to: "/pdf/flatten-forms",
   },
   {
     id: "excel-to-pdf",

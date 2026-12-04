@@ -206,6 +206,14 @@ const CONTENT: Record<
       "Choose a fillable PDF and enter its form values. Text fields, checkboxes, radio groups, and single-choice dropdowns are supported. Scanned pages without form fields and XFA forms are not supported. Existing digital signatures may be invalidated when the filled PDF is saved.",
     related: ["/pdf/sign", "/pdf/annotate"],
   },
+  "/pdf/flatten-forms": {
+    title: "Flatten PDF Forms Online",
+    description:
+      "Flatten a standard PDF AcroForm in your browser. Field values stay visible as page content, but the fields can no longer be edited. Your file is not uploaded.",
+    guide:
+      "Choose a standard PDF with interactive form fields and flatten it. The output keeps visible field values as page content and removes the controls. You cannot undo this in the output. Flattening is not secure redaction. People can still copy visible values. Saving may invalidate digital signatures. Password-protected, XFA, scanned, or fieldless PDFs are not supported.",
+    related: ["/pdf/form-fill", "/pdf/annotate"],
+  },
   "/excel/to-pdf": {
     title: "Excel to PDF Converter — Turn XLSX Sheets into PDFs",
     description:

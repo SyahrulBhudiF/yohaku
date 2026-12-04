@@ -487,6 +487,30 @@ const pictograms: Record<string, ReactNode> = {
       />
     </>
   ),
+  "pdf-form-flatten": (
+    <>
+      <path d="M15 10h43l10 10v66H15Z" fill={sage} />
+      <path d="M58 10v12h10" fill="none" stroke={paper} strokeWidth="2" />
+      <g className="pictogram-part pic-imprint">
+        <path d="M25 34h8m5 0h23M25 45h8m5 0h23M25 56h8m5 0h23" stroke={paper} strokeWidth="2" />
+        <path
+          d="m25 34 2 2 4-5m-6 14 2 2 4-5m-6 14 2 2 4-5"
+          fill="none"
+          stroke={sand}
+          strokeWidth="2"
+        />
+      </g>
+      <path d="M25 70h35" stroke={paper} strokeWidth="3" />
+      <path
+        d="M65 64v13m-5-5 5 5 5-5"
+        fill="none"
+        stroke={sand}
+        strokeWidth="3"
+        className={shiftDown}
+      />
+      <rect x="74" y="62" width="10" height="18" fill={ink} className="pictogram-part pic-reveal" />
+    </>
+  ),
   "pdf-to-image": (
     <>
       <rect x="14" y="16" width="39" height="54" fill={ink} />

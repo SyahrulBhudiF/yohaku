@@ -34,6 +34,7 @@ import { Route as MediaVideoToMp3RouteImport } from './routes/media/video-to-mp3
 import { Route as PdfAnnotateRouteImport } from './routes/pdf/annotate'
 import { Route as PdfCompressRouteImport } from './routes/pdf/compress'
 import { Route as PdfExtractRouteImport } from './routes/pdf/extract'
+import { Route as PdfFlattenFormsRouteImport } from './routes/pdf/flatten-forms'
 import { Route as PdfFormFillRouteImport } from './routes/pdf/form-fill'
 import { Route as PdfMergeRouteImport } from './routes/pdf/merge'
 import { Route as PdfProtectRouteImport } from './routes/pdf/protect'
@@ -173,6 +174,11 @@ const PdfExtractRoute = PdfExtractRouteImport.update({
   path: '/pdf/extract',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PdfFlattenFormsRoute = PdfFlattenFormsRouteImport.update({
+  id: '/pdf/flatten-forms',
+  path: '/pdf/flatten-forms',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PdfFormFillRoute = PdfFormFillRouteImport.update({
   id: '/pdf/form-fill',
   path: '/pdf/form-fill',
@@ -265,6 +271,7 @@ export interface FileRoutesByFullPath {
   '/pdf/annotate': typeof PdfAnnotateRoute
   '/pdf/compress': typeof PdfCompressRoute
   '/pdf/extract': typeof PdfExtractRoute
+  '/pdf/flatten-forms': typeof PdfFlattenFormsRoute
   '/pdf/form-fill': typeof PdfFormFillRoute
   '/pdf/merge': typeof PdfMergeRoute
   '/pdf/protect': typeof PdfProtectRoute
@@ -305,6 +312,7 @@ export interface FileRoutesByTo {
   '/pdf/annotate': typeof PdfAnnotateRoute
   '/pdf/compress': typeof PdfCompressRoute
   '/pdf/extract': typeof PdfExtractRoute
+  '/pdf/flatten-forms': typeof PdfFlattenFormsRoute
   '/pdf/form-fill': typeof PdfFormFillRoute
   '/pdf/merge': typeof PdfMergeRoute
   '/pdf/protect': typeof PdfProtectRoute
@@ -346,6 +354,7 @@ export interface FileRoutesById {
   '/pdf/annotate': typeof PdfAnnotateRoute
   '/pdf/compress': typeof PdfCompressRoute
   '/pdf/extract': typeof PdfExtractRoute
+  '/pdf/flatten-forms': typeof PdfFlattenFormsRoute
   '/pdf/form-fill': typeof PdfFormFillRoute
   '/pdf/merge': typeof PdfMergeRoute
   '/pdf/protect': typeof PdfProtectRoute
@@ -388,6 +397,7 @@ export interface FileRouteTypes {
     | '/pdf/annotate'
     | '/pdf/compress'
     | '/pdf/extract'
+    | '/pdf/flatten-forms'
     | '/pdf/form-fill'
     | '/pdf/merge'
     | '/pdf/protect'
@@ -428,6 +438,7 @@ export interface FileRouteTypes {
     | '/pdf/annotate'
     | '/pdf/compress'
     | '/pdf/extract'
+    | '/pdf/flatten-forms'
     | '/pdf/form-fill'
     | '/pdf/merge'
     | '/pdf/protect'
@@ -468,6 +479,7 @@ export interface FileRouteTypes {
     | '/pdf/annotate'
     | '/pdf/compress'
     | '/pdf/extract'
+    | '/pdf/flatten-forms'
     | '/pdf/form-fill'
     | '/pdf/merge'
     | '/pdf/protect'
@@ -509,6 +521,7 @@ export interface RootRouteChildren {
   PdfAnnotateRoute: typeof PdfAnnotateRoute
   PdfCompressRoute: typeof PdfCompressRoute
   PdfExtractRoute: typeof PdfExtractRoute
+  PdfFlattenFormsRoute: typeof PdfFlattenFormsRoute
   PdfFormFillRoute: typeof PdfFormFillRoute
   PdfMergeRoute: typeof PdfMergeRoute
   PdfProtectRoute: typeof PdfProtectRoute
@@ -701,6 +714,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PdfExtractRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/pdf/flatten-forms': {
+      id: '/pdf/flatten-forms'
+      path: '/pdf/flatten-forms'
+      fullPath: '/pdf/flatten-forms'
+      preLoaderRoute: typeof PdfFlattenFormsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/pdf/form-fill': {
       id: '/pdf/form-fill'
       path: '/pdf/form-fill'
@@ -821,6 +841,7 @@ const rootRouteChildren: RootRouteChildren = {
   PdfAnnotateRoute: PdfAnnotateRoute,
   PdfCompressRoute: PdfCompressRoute,
   PdfExtractRoute: PdfExtractRoute,
+  PdfFlattenFormsRoute: PdfFlattenFormsRoute,
   PdfFormFillRoute: PdfFormFillRoute,
   PdfMergeRoute: PdfMergeRoute,
   PdfProtectRoute: PdfProtectRoute,

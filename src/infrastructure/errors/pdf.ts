@@ -69,3 +69,10 @@ export class PdfFormFillError extends Schema.TaggedError<
 >()("PdfFormFillError", {
   message: Schema.String,
 }) {}
+
+export class PdfFormFlattenError extends Schema.TaggedError<
+  PdfFormFlattenError,
+  { readonly brand: unique symbol }
+>()("PdfFormFlattenError", {
+  message: Schema.String,
+}) {}

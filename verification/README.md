@@ -79,6 +79,16 @@ changes the cached engine or quality. It abstracts extraction callbacks and
 does not cover OCR accuracy, cleanup, cancellation, progress, or liveness.
 It does not model the separate Image to Text feature.
 
+## PDF form flattening
+
+`pdf-form-flatten.qnt` abstracts the file, byte, encryption, XFA, page, and
+field-count gates in `src/features/pdf-form-flatten/form.ts`. For the accepted
+path it checks that completion removes the form fields and preserves the page
+count. The model uses boolean gate summaries and one to three pages; it does not
+model PDF structure, appearance streams, digital signatures, or pdf-lib. Those
+observable output properties are separately tested with a generated AcroForm
+and PDF.js in `tests/features/pdf-form-flatten/process.test.ts`.
+
 ## Additional bounded models
 
 - `barcode.qnt` checks EAN-13 and UPC-A checksum arithmetic for decimal base
