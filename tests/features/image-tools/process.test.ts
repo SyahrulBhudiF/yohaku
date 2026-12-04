@@ -1,10 +1,18 @@
 import { readFileSync } from "node:fs"
 
 import { assert, describe, it } from "@effect/vitest"
-import { beforeAll } from "vitest"
+import { afterEach, beforeAll, expect, vi } from "vitest"
 
-import { processImage, prepareImageFiles } from "@/features/image-tools/process"
+import {
+  processImage,
+  prepareImageFiles,
+  removeImageBackground,
+} from "@/features/image-tools/process"
+import { MAX_IMAGE_PIXELS } from "@/libs/schemas/image"
+import { decodeImage } from "@/libs/utils/image-codec"
+import initBackgroundRemoval from "@/libs/wasm/background-removal-core/background_removal_core.js"
 import { initImageCodecs, makePng } from "../../support/image-codecs"
+import { loadInlineWorker } from "../../support/inline-worker"
 
 beforeAll(initImageCodecs, 60_000)
 
@@ -84,5 +92,114 @@ describe("processImage", () => {
 
     assert.deepEqual(result.accepted, [file])
     assert.deepEqual(result.errors, [])
+  })
+})
+
+describe("removeImageBackground", () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it("exports a transparent PNG and preserves foreground disconnected from the border", async () => {
+    await initBackgroundRemoval({
+      module_or_path: readFileSync(
+        new URL(
+          "../../../src/libs/wasm/background-removal-core/background_removal_core_bg.wasm",
+          import.meta.url,
+        ),
+      ),
+    })
+    const Worker = await loadInlineWorker(() => import("@/libs/utils/background-removal-worker"))
+    const encode = (await import("@jsquash/png/encode")).default
+    const width = 21
+    const height = 21
+    const pixels = new Uint8ClampedArray(width * height * 4).fill(255)
+
+    for (let y = 7; y <= 13; y++) {
+      for (let x = 7; x <= 13; x++) {
+        if (x !== 10 || y !== 10) pixels.set([20, 40, 60, 255], (y * width + x) * 4)
+      }
+    }
+
+    const close = vi.fn<() => void>()
+
+    vi.stubGlobal("Worker", Worker)
+    vi.stubGlobal("createImageBitmap", async (blob: Blob) => {
+      const image = await decodeImage(new Uint8Array(await blob.arrayBuffer()), "png")
+
+      if (!image) throw new Error("PNG bitmap could not be decoded")
+
+      return { image, width: image.width, height: image.height, close }
+    })
+    vi.stubGlobal(
+      "OffscreenCanvas",
+      class {
+        private pixels: ImageData | undefined
+
+        getContext() {
+          return {
+            drawImage: (bitmap: { image: ImageData }) => {
+              this.pixels = bitmap.image
+            },
+            getImageData: () => this.pixels,
+            putImageData: (image: ImageData) => {
+              this.pixels = image
+            },
+          }
+        }
+
+        async convertToBlob({ type }: { type: string }) {
+          if (!this.pixels) throw new Error("Canvas is empty")
+
+          return new Blob([await encode(this.pixels)], { type })
+        }
+      },
+    )
+
+    const file = new File([await encode(new ImageData(pixels, width, height))], "studio.v2.png", {
+      type: "image/png",
+    })
+    const output = await removeImageBackground({ file })
+    const image = await decodeImage(new Uint8Array(await output.blob.arrayBuffer()), "png")
+
+    expect(output).toMatchObject({
+      fileName: "studio.v2-transparent.png",
+      mimeType: "image/png",
+      width,
+      height,
+      inputBytes: file.size,
+      bytes: output.blob.size,
+    })
+    expect(output.blob.type).toBe("image/png")
+    expect(image).toMatchObject({ width, height })
+
+    const pixel = (x: number, y: number) =>
+      Array.from(image!.data.slice((y * width + x) * 4, (y * width + x) * 4 + 4))
+
+    expect(pixel(0, 0)[3]).toBe(0)
+    expect(pixel(10, 10)).toEqual([255, 255, 255, 255])
+    expect(pixel(10, 9)).toEqual([20, 40, 60, 255])
+    expect(pixel(7, 10)[3]).toBeGreaterThan(0)
+    expect(pixel(7, 10)[3]).toBeLessThan(255)
+    expect(close).toHaveBeenCalledTimes(3)
+  })
+
+  it("rejects an over-limit bitmap before launching background removal", async () => {
+    const close = vi.fn<() => void>()
+    const worker = vi.fn<() => void>()
+
+    vi.stubGlobal("Worker", worker)
+    vi.stubGlobal("createImageBitmap", async () => ({
+      width: 6000,
+      height: MAX_IMAGE_PIXELS / 6000 + 1,
+      close,
+    }))
+
+    const file = new File([await makePng(1, 1)], "large.png", { type: "image/png" })
+
+    await expect(removeImageBackground({ file })).rejects.toMatchObject({
+      _tag: "ImageProcessingError",
+      message: "Use an image under 24 megapixels for background removal.",
+    })
+    expect(close).toHaveBeenCalledOnce()
+    expect(worker).not.toHaveBeenCalled()
   })
 })

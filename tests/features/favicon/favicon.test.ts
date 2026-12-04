@@ -1,8 +1,9 @@
 import { assert, describe, it } from "@effect/vitest"
 import { unzipSync } from "fflate"
-import { beforeAll } from "vitest"
+import { beforeAll, expect } from "vitest"
 
 import { generateFavicons } from "@/features/favicon/process"
+import { MAX_FAVICON_BYTES } from "@/libs/schemas/favicon"
 import { buildIco, buildWebManifest, fitImageOnSquare } from "@/libs/utils/favicon"
 import { initImageCodecs, makePng } from "../../support/image-codecs"
 
@@ -54,6 +55,19 @@ describe("favicon helpers", () => {
 })
 
 describe("generateFavicons", () => {
+  it("rejects unreadable artwork and enforces the input byte cap", async () => {
+    const invalid = new File(["not an image"], "logo.png", { type: "image/png" })
+    const tooLarge = new File([new Uint8Array(MAX_FAVICON_BYTES + 1)], "logo.png", {
+      type: "image/png",
+    })
+
+    await expect(generateFavicons(invalid)).rejects.toMatchObject({ _tag: "ImageProcessingError" })
+    await expect(generateFavicons(tooLarge)).rejects.toMatchObject({
+      _tag: "FileTooLargeError",
+      maxBytes: MAX_FAVICON_BYTES,
+    })
+  })
+
   it("creates the ICO, PNG sizes, manifest, snippet, and ZIP", async () => {
     const file = new File([await makePng(64, 48)], "logo.png", { type: "image/png" })
     const result = await generateFavicons(file)

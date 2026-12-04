@@ -1,10 +1,12 @@
 import { ok } from "node:assert/strict"
-import { PDFDocument, degrees } from "pdf-lib"
+import { PDFDict, PDFDocument, PDFName, degrees } from "pdf-lib"
 import { describe, expect, it } from "vitest"
 
 import { annotatePdf } from "@/features/pdf-annotate/annotate"
+import { processPdfAnnotate } from "@/features/pdf-annotate/process"
 import type { PdfAnnotateOptions } from "@/features/pdf-annotate/types"
-import { extractPdfText } from "../../support/pdf"
+import type { PdfAnnotateFormValues } from "@/libs/schemas/pdf"
+import { extractPdfText, fixtureBytes, fixtureFile } from "../../support/pdf"
 
 const blankPdf = async (pages: number) => {
   const document = await PDFDocument.create()
@@ -118,4 +120,52 @@ describe("pdf annotation core", () => {
     expect(pages[0]).not.toContain("CONFIDENTIAL")
     expect(pages[1]).toContain("CONFIDENTIAL")
   })
+})
+
+const logoOptions: PdfAnnotateFormValues = {
+  mode: "watermark",
+  pageSelection: "2",
+  numberStart: 1,
+  skipFirstPage: false,
+  numberFormat: "number",
+  numberPosition: "bottom-center",
+  numberFontSize: 12,
+  numberMargin: 24,
+  watermarkKind: "image",
+  watermarkText: "DRAFT",
+  watermarkPlacement: "single",
+  watermarkOpacity: 20,
+  watermarkRotation: -45,
+  watermarkFontSize: 32,
+  watermarkScale: 35,
+}
+
+it("embeds a PNG watermark only on the selected page in the downloaded PDF", async () => {
+  const file = new File([await blankPdf(2)], "report.pdf", { type: "application/pdf" })
+  const logo = new File([await fixtureBytes("palette.png")], "logo.png", { type: "image/png" })
+  const output = await processPdfAnnotate({ file, pageCount: 2, values: logoOptions, logo })
+  const annotated = await PDFDocument.load(await output.blob.arrayBuffer())
+  const imagesPerPage = annotated.getPages().map((page) => {
+    const objects = page.node.Resources()?.lookupMaybe(PDFName.of("XObject"), PDFDict)
+
+    return objects?.keys().length ?? 0
+  })
+
+  expect(output).toMatchObject({ fileName: "report-watermarked.pdf", pages: 1 })
+  expect(imagesPerPage).toEqual([0, 1])
+})
+
+it("rejects missing watermark logos and locked PDFs at the annotation boundary", async () => {
+  const values = { ...logoOptions, pageSelection: "1" }
+  const file = await fixtureFile("enc.pdf")
+
+  await expect(
+    processPdfAnnotate({ file, pageCount: 1, values, logo: null }),
+  ).rejects.toMatchObject({
+    _tag: "PdfAnnotateError",
+    message: "Choose a PNG or JPEG watermark image.",
+  })
+  await expect(
+    processPdfAnnotate({ file, pageCount: 1, values: { ...values, mode: "numbers" }, logo: null }),
+  ).rejects.toMatchObject({ _tag: "PdfAnnotateError", message: expect.stringMatching(/Unlock it/) })
 })

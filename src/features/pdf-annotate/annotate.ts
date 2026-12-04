@@ -172,16 +172,14 @@ export const annotatePdf = async (
   let document: PDFDocument
 
   try {
-    document = await PDFDocument.load(bytes, { updateMetadata: false })
-  } catch (cause) {
-    const name = typeof cause === "object" && cause !== null && "name" in cause ? cause.name : null
+    document = await PDFDocument.load(bytes, { updateMetadata: false, ignoreEncryption: true })
+  } catch {
+    throw new PdfAnnotateError({ message: "This PDF could not be read." })
+  }
 
-    throw new PdfAnnotateError({
-      message:
-        name === "EncryptedPDFError"
-          ? "This PDF is password-protected. Unlock it first."
-          : "This PDF could not be read.",
-    })
+  // pdf-lib's encrypted-file error has the generic Error name in its builds.
+  if (document.isEncrypted) {
+    throw new PdfAnnotateError({ message: "This PDF is password-protected. Unlock it first." })
   }
 
   const pages = document.getPages()

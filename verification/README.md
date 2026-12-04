@@ -4,7 +4,10 @@ Run `pnpm verify:models` with Java 21 or newer installed. Quint downloads the
 Apalache model checker on its first verification run. The checks cover only the
 explicit properties below, not complete features. They verify the **models**,
 not the TypeScript code. See [coverage.md](coverage.md) for the feature-by-feature
-inventory and current gaps.
+model inventory and [contracts.md](contracts.md) for implementation contracts
+and their Vitest evidence. CI checks both inventories against the public tool
+registry. It verifies that the test links resolve and runs the tests; it cannot
+determine whether a test's assertions justify the contract wording.
 
 ## Reviewing a model
 

@@ -1,8 +1,8 @@
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Layer } from "effect"
-import { afterEach, vi } from "vitest"
+import { afterEach, expect, vi } from "vitest"
 
-import { convertImageToTextProgram } from "@/features/image-to-text/process"
+import { convertImageToText, convertImageToTextProgram } from "@/features/image-to-text/process"
 import { PdfOcrError } from "@/infrastructure/errors/pdf"
 import { PdfOcr } from "@/infrastructure/services/pdf-ocr"
 import type { PdfOcrLine, PdfOcrQuality } from "@/libs/schemas/pdf"
@@ -22,6 +22,22 @@ afterEach(() => {
 })
 
 describe("image OCR process", () => {
+  it("rejects an empty file and a mislabeled non-image before decoding", async () => {
+    for (const [source, message] of [
+      [[], "This image is empty."],
+      [["not an image"], "Choose a PNG, JPEG, WebP, AVIF, or GIF image."],
+    ] as const) {
+      const file = new File([...source], "screenshot.png", { type: "image/png" })
+
+      await expect(
+        convertImageToText({ file, preferAccuracy: false, onProgress: () => {} }),
+      ).rejects.toMatchObject({
+        _tag: "ImageOcrError",
+        message,
+      })
+    }
+  })
+
   it.effect("extracts grouped text, reports progress, and releases the bitmap", () => {
     const close = vi.fn<() => void>()
     const prepare = vi.fn<(quality: PdfOcrQuality) => Effect.Effect<void, PdfOcrError>>(

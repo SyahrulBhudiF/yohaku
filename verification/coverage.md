@@ -2,7 +2,8 @@
 
 Every row names a public tool from `src/features/tools/registry.ts`. Coverage is
 **partial**: only the named abstract properties are checked, not the feature or
-its TypeScript implementation as a whole.
+its TypeScript implementation as a whole. See [contracts.md](contracts.md) for
+the separate, executable implementation contracts for every tool.
 
 | Registry ID               | Checked properties and models                                                                                                 |
 | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |

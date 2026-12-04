@@ -1,5 +1,7 @@
 import { assert, describe, it } from "@effect/vitest"
+import { expect } from "vitest"
 
+import { cleanImageMetadata } from "@/features/image-metadata/process"
 import { stripImageMetadata } from "@/libs/utils/image-metadata"
 
 const crcTable = (() => {
@@ -155,5 +157,29 @@ describe("stripImageMetadata", () => {
     assert.strictEqual(result.report.removedBytes, 0)
     assert.deepEqual(result.report.fields, [])
     assert.deepEqual(result.data, input)
+  })
+})
+
+describe("cleanImageMetadata", () => {
+  it("returns a lossless PNG download and reports exactly the removed bytes", async () => {
+    const metadata = chunk("tEXt", new TextEncoder().encode("Author\0Ada"))
+    const source = new File([png([metadata])], "photo.png", { type: "image/png" })
+    const result = await cleanImageMetadata(source)
+
+    assert.strictEqual(result.fileName, "photo-clean.png")
+    assert.strictEqual(result.blob.type, "image/png")
+    assert.strictEqual(result.inputBytes, source.size)
+    assert.strictEqual(result.outputBytes, source.size - metadata.length)
+    assert.strictEqual(result.removedBytes, metadata.length)
+    assert.deepEqual(new Uint8Array(await result.blob.arrayBuffer()), png([]))
+  })
+
+  it("rejects a truncated PNG instead of returning partially stripped data", async () => {
+    const source = new File([png([]).slice(0, -1)], "broken.png", { type: "image/png" })
+
+    await expect(cleanImageMetadata(source)).rejects.toMatchObject({
+      _tag: "ImageProcessingError",
+      message: "This image could not be read.",
+    })
   })
 })

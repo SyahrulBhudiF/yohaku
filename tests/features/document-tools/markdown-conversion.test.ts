@@ -1,9 +1,9 @@
-import { Packer } from "docx"
 import { zipSync, strToU8 } from "fflate"
 import { describe, expect, it } from "vitest"
 
-import { createMarkdownDocument } from "@/features/markdown-to-word/document"
+import { convertMarkdownToWord } from "@/features/markdown-to-word/process"
 import { extractMarkdownFromDocx } from "@/features/word-to-markdown/document"
+import { convertWordToMarkdown } from "@/features/word-to-markdown/process"
 import { markdownToPlainText, parseMarkdown } from "@/libs/utils/markdown"
 
 describe("Markdown document conversion", () => {
@@ -66,9 +66,13 @@ describe("Markdown document conversion", () => {
       "const value = 1",
       "```",
     ].join("\n")
-    const blob = await Packer.toBlob(createMarkdownDocument(source))
-    const markdown = extractMarkdownFromDocx(new Uint8Array(await blob.arrayBuffer()))
+    const word = await convertMarkdownToWord({ markdown: source })
+    const restored = await convertWordToMarkdown(new File([word.blob], "notes.docx"))
+    const markdown = await restored.blob.text()
 
+    expect(word.fileName).toBe("document.docx")
+    expect(restored.fileName).toBe("notes.md")
+    expect(restored.text).toBe(markdown)
     expect(markdown).toContain("# Conversion notes")
     expect(markdown).toContain("**important**")
     expect(markdown).toContain("*small*")
@@ -76,6 +80,17 @@ describe("Markdown document conversion", () => {
     expect(markdown).toContain("- first item")
     expect(markdown).toContain("| Format | Result |")
     expect(markdown).toContain("const value = 1")
+  })
+
+  it("rejects blank Markdown and corrupt DOCX at the conversion boundaries", async () => {
+    await expect(convertMarkdownToWord({ markdown: " \n\t" })).rejects.toMatchObject({
+      _tag: "MarkdownToWordError",
+    })
+    await expect(
+      convertWordToMarkdown(new File(["not a ZIP"], "notes.docx")),
+    ).rejects.toMatchObject({
+      _tag: "WordToMarkdownError",
+    })
   })
 
   it("extracts the document XML without expanding unrelated package entries", () => {

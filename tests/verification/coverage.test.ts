@@ -1,15 +1,15 @@
-import { readdirSync, readFileSync } from "node:fs"
+import { readdirSync, readFileSync, statSync } from "node:fs"
 import { expect, it } from "vitest"
 
 import { TOOLS } from "@/features/tools/registry"
 import { scripts } from "../../package.json"
 
 const verification = new URL("../../verification/", import.meta.url)
+const publicIds = TOOLS.filter((tool) => tool.to !== null).map((tool) => tool.id)
 
 it("keeps public tools and CI model coverage in sync", () => {
   const inventory = readFileSync(new URL("coverage.md", verification), "utf8")
   const rows = [...inventory.matchAll(/^\| +`([^`]+)` +\| +(.+) \|$/gm)]
-  const publicIds = TOOLS.filter((tool) => tool.to !== null).map((tool) => tool.id)
 
   expect(rows).toHaveLength(publicIds.length)
   expect(new Set(rows.map(([, id]) => id))).toEqual(new Set(publicIds))
@@ -47,4 +47,26 @@ it("keeps public tools and CI model coverage in sync", () => {
   }
 
   expect(referenced).toEqual(models)
+})
+
+it("requires success and boundary contracts with Vitest evidence for every public tool", () => {
+  const contracts = readFileSync(new URL("contracts.md", verification), "utf8")
+  const rows = [...contracts.matchAll(/^\| +`([^`]+)` +\|([^|]*)\|([^|]*)\|([^|]*)\|$/gm)]
+
+  expect(rows).toHaveLength(publicIds.length)
+  expect(new Set(rows.map(([, id]) => id))).toEqual(new Set(publicIds))
+
+  for (const [, , success, boundary, evidence] of rows) {
+    expect(success?.trim()).toBeTruthy()
+    expect(boundary?.trim()).toBeTruthy()
+
+    const links = [...(evidence ?? "").matchAll(/\]\(([^)]+)\)/g)]
+
+    expect(links).not.toHaveLength(0)
+
+    for (const [, path = ""] of links) {
+      expect(path).toMatch(/^\.\.\/tests\/(?:[\w-]+\/)+[\w-]+\.test\.ts$/)
+      expect(statSync(new URL(path, verification)).isFile()).toBe(true)
+    }
+  }
 })
