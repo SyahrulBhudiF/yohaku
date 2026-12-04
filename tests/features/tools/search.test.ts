@@ -11,21 +11,74 @@ describe("tool search", () => {
     ["kompres img", "/image/compress"],
     ["putar foto", "/image/resize"],
     ["md to docx", "/markdown/to-word"],
-    ["pdf to doc", "/pdf/to-word"],
+    ["pdf to word", "/pdf/to-word"],
     ["pdf2img", "/pdf/to-image"],
     ["png to ico", "/image/favicon"],
+    ["png to icon", "/image/favicon"],
+    ["app icon generator", "/image/favicon"],
     ["csv to json", "/json-csv"],
+    ["xls to csv", "/csv-excel"],
+    ["xlsm to pdf", "/excel/to-pdf"],
     ["compres png", "/image/compress"],
+    ["compess png", "/image/compress"],
     ["pdf to imge", "/pdf/to-image"],
     ["resizee foto", "/image/resize"],
   ])("ranks %s for the relevant route", (query, route) => {
     expect(searchTools(query).matches[0]?.to).toBe(route)
   })
 
-  it.each(["jpg to heic", "heic to text", "svg to avif", "pdf to mp3"])(
-    "does not suggest unsupported conversion %s",
-    (query) => {
-      expect(searchTools(query)).toEqual({ matches: [], isConversion: true })
-    },
-  )
+  it.each([
+    "jpg to heic",
+    "heic to text",
+    "heic to ico",
+    "svg to avif",
+    "pdf to mp3",
+    "pdf to .doc",
+    ".ppt to pdf",
+    ".xls to pdf",
+    "csv to .xls",
+    "pdf to .xlsxz",
+  ])("does not suggest unsupported conversion %s", (query) => {
+    expect(searchTools(query)).toEqual({ matches: [], isConversion: true })
+  })
+
+  it("finds both scanners for a bare scan query", () => {
+    const routes = searchTools("scan").matches.map((tool) => tool.to)
+
+    expect(routes.slice(0, 2)).toEqual(["/qr-code", "/barcode"])
+  })
+
+  it.each([
+    ["scan barcode", "/barcode"],
+    ["scan qr code", "/qr-code"],
+    ["scan bar code", "/barcode"],
+    ["scan barcode png", "/barcode"],
+    ["scan qr jpg", "/qr-code"],
+    ["scanned pdf", "/pdf/to-markdown"],
+    ["pindai qr", "/qr-code"],
+    ["baca barcode", "/barcode"],
+  ])("ranks %s for the relevant scanner", (query, route) => {
+    expect(searchTools(query).matches[0]?.to).toBe(route)
+  })
+
+  it.each(["HEIC", ".heif"])("only includes tools that handle %s", (query) => {
+    expect(searchTools(query).matches.map((tool) => tool.to)).toEqual([
+      "/image/convert",
+      "/image/compress",
+      "/image/batch-compress",
+      "/image/resize",
+      "/image/to-pdf",
+    ])
+  })
+
+  it.each([
+    "scan heic",
+    "scan barcode heic",
+    "scann heic",
+    "watermark gif",
+    "ocr tiff",
+    "metadata webp",
+  ])("does not suggest a tool for %s when the input is unsupported", (query) => {
+    expect(searchTools(query).matches).toEqual([])
+  })
 })

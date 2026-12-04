@@ -10,6 +10,7 @@ export interface ToolDefinition {
   readonly id: string
   readonly title: string
   readonly description: string
+  readonly keywords?: readonly string[]
   readonly category: ToolCategory
   readonly to:
     | "/image/convert"
@@ -57,6 +58,7 @@ export const TOOLS: ReadonlyArray<ToolDefinition> = [
     id: "qr-code",
     title: "QR code generator & reader",
     description: "Create downloadable QR codes or read a QR code from an image.",
+    keywords: ["scan", "scanner", "pindai", "baca", "read"],
     category: "image",
     to: "/qr-code",
   },
@@ -64,6 +66,7 @@ export const TOOLS: ReadonlyArray<ToolDefinition> = [
     id: "barcode",
     title: "Barcode generator & reader",
     description: "Create Code 128, EAN-13 or UPC-A barcodes, or read one from an image.",
+    keywords: ["scan", "scanner", "pindai", "baca", "read"],
     category: "image",
     to: "/barcode",
   },
