@@ -16,6 +16,22 @@ describe("tool search", () => {
     ["png to ico", "/image/favicon"],
     ["png to icon", "/image/favicon"],
     ["app icon generator", "/image/favicon"],
+    ["wo", "/pdf/to-word"],
+    ["wor", "/pdf/to-word"],
+    ["word", "/pdf/to-word"],
+    ["ex", "/pdf/to-excel"],
+    ["po", "/powerpoint/to-pdf"],
+    ["wo to pdf", "/word/to-pdf"],
+    ["ex to pdf", "/excel/to-pdf"],
+    ["jp", "/image/convert"],
+    ["he", "/image/convert"],
+    ["hei", "/image/convert"],
+    ["pd", "/image/to-pdf"],
+    ["pn", "/image/svg-to-image"],
+    ["sc", "/qr-code"],
+    ["sca", "/qr-code"],
+    ["sv", "/image/svg-to-image"],
+    ["ti", "/image/convert"],
     ["csv to json", "/json-csv"],
     ["xls to csv", "/csv-excel"],
     ["xlsm to pdf", "/excel/to-pdf"],
@@ -61,7 +77,7 @@ describe("tool search", () => {
     expect(searchTools(query).matches[0]?.to).toBe(route)
   })
 
-  it.each(["HEIC", ".heif"])("only includes tools that handle %s", (query) => {
+  it.each(["HEIC", ".heif", "he", "hei"])("only includes tools that handle %s", (query) => {
     expect(searchTools(query).matches.map((tool) => tool.to)).toEqual([
       "/image/convert",
       "/image/compress",
@@ -80,5 +96,9 @@ describe("tool search", () => {
     "metadata webp",
   ])("does not suggest a tool for %s when the input is unsupported", (query) => {
     expect(searchTools(query).matches).toEqual([])
+  })
+
+  it("does not invent a match for an unknown short prefix", () => {
+    expect(searchTools("sd").matches).toEqual([])
   })
 })

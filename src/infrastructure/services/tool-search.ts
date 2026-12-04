@@ -89,6 +89,46 @@ const aliases = new Map(
   }),
 )
 
+// Only product and format names get prefix aliases. Action aliases such as
+// "kompres" would make short queries mean something the user did not type.
+const prefixAliasTargets = new Set([
+  "docx",
+  "xlsx",
+  "pptx",
+  "jpeg",
+  "heic",
+  "tiff",
+  "pdf",
+  "markdown",
+  "text",
+])
+
+const aliasPrefixes = (() => {
+  const prefixes = new Map<string, string>()
+  const ambiguous = new Set<string>()
+
+  for (const [alias, canonical] of aliases) {
+    if (!prefixAliasTargets.has(canonical) || alias.length < 3) continue
+
+    for (let length = 2; length <= alias.length; length++) {
+      const prefix = alias.slice(0, length)
+
+      if (ambiguous.has(prefix)) continue
+
+      const existing = prefixes.get(prefix)
+
+      if (existing !== undefined && existing !== canonical) {
+        prefixes.delete(prefix)
+        ambiguous.add(prefix)
+      } else {
+        prefixes.set(prefix, canonical)
+      }
+    }
+  }
+
+  return prefixes
+})()
+
 const filler = new Set([
   "a",
   "an",
@@ -402,9 +442,12 @@ function buildIndex(tools: readonly ToolDefinition[]): SearchIndex {
 type ScoredTool = { readonly index: number; readonly score: number }
 
 function fillPrefixRow(index: SearchIndex, prefix: string, row: Uint8Array) {
-  const { vocabulary, sortedTokenIds, baseRows, toolCount } = index
+  const { vocabulary, sortedTokenIds, baseRows, formatSupport, toolCount, imageConvertIndex } =
+    index
   let low = 0
   let high = sortedTokenIds.length
+  let hasTitlePrefix = false
+  let imageConvertFormatPrefix = false
 
   while (low < high) {
     const middle = (low + high) >>> 1
@@ -418,13 +461,35 @@ function fillPrefixRow(index: SearchIndex, prefix: string, row: Uint8Array) {
     const tokenId = sortedTokenIds[cursor] ?? 0
     const token = vocabulary[tokenId] ?? ""
 
-    if (!token.startsWith(prefix)) return
+    if (!token.startsWith(prefix)) break
 
     const base = tokenId * toolCount
 
-    for (let toolIndex = 0; toolIndex < toolCount; toolIndex++) {
-      if (baseRows[base + toolIndex] === 6) row[toolIndex] = 1
+    if (
+      imageConvertIndex >= 0 &&
+      concreteFormats.has(token) &&
+      formatSupport[base + imageConvertIndex] === 1
+    ) {
+      imageConvertFormatPrefix = true
     }
+
+    for (let toolIndex = 0; toolIndex < toolCount; toolIndex++) {
+      const points = baseRows[base + toolIndex] ?? 0
+
+      if (points === 6) {
+        row[toolIndex] = 4
+        hasTitlePrefix = true
+      } else if (
+        (points === 5 || formatSupport[base + toolIndex] === 1) &&
+        (row[toolIndex] ?? 0) < 3
+      ) {
+        row[toolIndex] = 3
+      }
+    }
+  }
+
+  if (!hasTitlePrefix && imageConvertFormatPrefix && imageConvertIndex >= 0) {
+    row[imageConvertIndex] = 4
   }
 }
 
@@ -520,7 +585,7 @@ function rank(index: SearchIndex, terms: readonly string[], allowTypo: boolean):
         points = 5
       }
 
-      if (usePrefix && points < 4 && prefixRow[toolIndex] === 1) points = 4
+      if (usePrefix && points < (prefixRow[toolIndex] ?? 0)) points = prefixRow[toolIndex] ?? 0
 
       if (points === 0 && useTypo) {
         points = typoTitleRow[toolIndex] === 1 ? 2 : typoBodyRow[toolIndex] === 1 ? 1 : 0
@@ -568,9 +633,9 @@ function rank(index: SearchIndex, terms: readonly string[], allowTypo: boolean):
 }
 
 function search(index: SearchIndex, query: string) {
-  const terms = words(
-    query.replace(/^\s*how to\b/i, "").replace(/([a-z])2([a-z])/gi, "$1 to $2"),
-  ).filter((word) => !filler.has(word))
+  const terms = words(query.replace(/^\s*how to\b/i, "").replace(/([a-z])2([a-z])/gi, "$1 to $2"))
+    .filter((word) => !filler.has(word))
+    .map((word) => aliasPrefixes.get(word) ?? word)
 
   if (terms.length === 0) return { matches: [], isConversion: false }
 
