@@ -25,3 +25,6 @@ repos
 
 # Rust build output
 packages/**/target
+
+# Quint model checker output
+_apalache-out/

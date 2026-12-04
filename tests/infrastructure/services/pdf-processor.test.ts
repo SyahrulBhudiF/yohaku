@@ -278,6 +278,39 @@ describe("PdfProcessor", () => {
     ),
   )
 
+  it.effect("splits overlapping and repeated ranges in request order", () =>
+    run(
+      Effect.gen(function* () {
+        const processor = yield* PdfProcessor
+        const file = yield* Effect.promise(() => fixtureFile("a.pdf"))
+        const outputs = yield* processor.split({
+          mode: "ranges",
+          file,
+          ranges: [
+            { start: 2, end: 3 },
+            { start: 1, end: 2 },
+            { start: 2, end: 3 },
+          ],
+          password: undefined,
+        })
+
+        assert.deepEqual(
+          outputs.map((output) => output.name),
+          ["pages-2-3.pdf", "pages-1-2.pdf", "pages-2-3-2.pdf"],
+        )
+        const pages = yield* Effect.promise(() =>
+          Promise.all(outputs.map((output) => extractPdfText(output.data))),
+        )
+
+        assert.deepEqual(pages, [
+          ["a page 2", "a page 3"],
+          ["a page 1", "a page 2"],
+          ["a page 2", "a page 3"],
+        ])
+      }),
+    ),
+  )
+
   it.effect("reads a password-protected PDF", () =>
     run(
       Effect.gen(function* () {

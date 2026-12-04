@@ -77,6 +77,40 @@ describe("PDF page ranges", () => {
     }
   })
 
+  it("matches the bounded page-selection contract for pairs of ranges", () => {
+    for (let total = 1; total <= 3; total += 1) {
+      for (let first = 0; first <= 4; first += 1) {
+        for (let last = 0; last <= 4; last += 1) {
+          for (let otherFirst = 0; otherFirst <= 4; otherFirst += 1) {
+            for (let otherLast = 0; otherLast <= 4; otherLast += 1) {
+              const ranges = [
+                { start: first, end: last },
+                { start: otherFirst, end: otherLast },
+              ]
+              const result = parsePageSelection(
+                `${first}-${last},${otherFirst}-${otherLast}`,
+                total,
+              )
+              const valid = ranges.every(
+                ({ start, end }) => start >= 1 && start <= end && end <= total,
+              )
+
+              assert.strictEqual(result.ok, valid)
+
+              if (result.ok) {
+                const expected = Array.from({ length: total }, (_, index) => index + 1).filter(
+                  (page) => ranges.some(({ start, end }) => start <= page && page <= end),
+                )
+
+                assert.deepEqual(result.pages, expected)
+              }
+            }
+          }
+        }
+      }
+    }
+  })
+
   it("rejects an out-of-bounds page selection", () => {
     const result = parsePageSelection("1-11", 10)
 

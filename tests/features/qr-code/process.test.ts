@@ -1,49 +1,24 @@
 import jsQR from "jsqr"
-import QRCode from "qrcode"
-import { describe, expect, it, vi } from "vitest"
+import { beforeAll, describe, expect, it, vi } from "vitest"
 
 import { scanQrCodeImage, generateQrCode } from "@/features/qr-code/process"
 import { MAX_QR_TEXT_BYTES } from "@/libs/schemas/qr"
+import { decodeImage } from "@/libs/utils/image-codec"
+import { initImageCodecs } from "../../support/image-codecs"
 
-const matrixToRgba = (matrix: ReturnType<typeof QRCode.create>) => {
-  const quietZone = 4
-  const width = matrix.modules.size + quietZone * 2
-  const pixels = new Uint8ClampedArray(width * width * 4)
-
-  for (let y = 0; y < width; y++) {
-    for (let x = 0; x < width; x++) {
-      const moduleX = x - quietZone
-      const moduleY = y - quietZone
-      const dark =
-        moduleX >= 0 &&
-        moduleY >= 0 &&
-        moduleX < matrix.modules.size &&
-        moduleY < matrix.modules.size &&
-        matrix.modules.get(moduleY, moduleX) === 1
-      const offset = (y * width + x) * 4
-      const color = dark ? 0 : 255
-
-      pixels[offset] = color
-      pixels[offset + 1] = color
-      pixels[offset + 2] = color
-      pixels[offset + 3] = 255
-    }
-  }
-
-  return { pixels, width }
-}
+beforeAll(initImageCodecs, 60_000)
 
 describe("QR code feature process", () => {
   it("generates a PNG QR code that jsqr can decode", async () => {
     const text = "https://example.com/qr?source=yohaku"
     const generated = await generateQrCode({ text, format: "png" })
-    const matrix = QRCode.create(text)
-    const image = matrixToRgba(matrix)
-    const decoded = jsQR(image.pixels, image.width, image.width)
+    const bytes = Uint8Array.from(Buffer.from(generated.dataUrl.split(",")[1]!, "base64"))
+    const image = await decodeImage(bytes, "png")
 
     expect(generated.dataUrl).toMatch(/^data:image\/png;base64,/)
     expect(generated.fileName).toBe("yohaku-qr-code.png")
-    expect(decoded?.data).toBe(text)
+    expect(image).not.toBeNull()
+    expect(image && jsQR(image.data, image.width, image.height)?.data).toBe(text)
   })
 
   it("generates an SVG image data URL", async () => {

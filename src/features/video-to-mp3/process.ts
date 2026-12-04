@@ -33,13 +33,16 @@ const pending = new Map<number, PendingRequest>()
 let worker: Worker | null = null
 let nextId = 1
 
-const failAll = () => {
+const failAll = (instance: Worker) => {
+  if (worker !== instance) return
+
   for (const request of pending.values()) {
     request.reject("worker")
   }
 
   pending.clear()
   worker = null
+  instance.terminate()
 }
 
 const getWorker = () => {
@@ -48,6 +51,8 @@ const getWorker = () => {
   const instance = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" })
 
   instance.onmessage = ({ data }: MessageEvent<WorkerResponse>) => {
+    if (worker !== instance) return
+
     const request = pending.get(data.id)
 
     if (!request) return
@@ -67,8 +72,8 @@ const getWorker = () => {
     }
   }
 
-  instance.onerror = () => failAll()
-  instance.onmessageerror = () => failAll()
+  instance.onerror = () => failAll(instance)
+  instance.onmessageerror = () => failAll(instance)
   worker = instance
 
   return instance
@@ -79,8 +84,9 @@ const convertInWorker = (file: File, onProgress: (progress: number) => void) =>
     const id = nextId
 
     nextId += 1
-    pending.set(id, { resolve, reject, onProgress })
+    // Worker responses are asynchronous; register only after a successful post.
     getWorker().postMessage({ id, file })
+    pending.set(id, { resolve, reject, onProgress })
   })
 
 const errorMessage = (code: WorkerErrorCode) => {

@@ -27,13 +27,16 @@ const pending = new Map<number, PendingRequest>()
 let worker: Worker | null = null
 let nextId = 1
 
-const failAll = (message: string) => {
+const failAll = (instance: Worker, message: string) => {
+  if (worker !== instance) return
+
   for (const request of pending.values()) {
     request.reject(message)
   }
 
   pending.clear()
   worker = null
+  instance.terminate()
 }
 
 const getWorker = () => {
@@ -44,6 +47,8 @@ const getWorker = () => {
   const instance = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" })
 
   instance.onmessage = ({ data }: MessageEvent<WorkerResponse>) => {
+    if (worker !== instance) return
+
     const request = pending.get(data.id)
 
     if (!request) {
@@ -60,8 +65,10 @@ const getWorker = () => {
   }
 
   instance.onerror = ({ message }) => {
-    failAll(message || "The Word-to-PDF worker could not start.")
+    failAll(instance, message || "The Word-to-PDF worker could not start.")
   }
+
+  instance.onmessageerror = () => failAll(instance, "The Word-to-PDF worker could not respond.")
 
   worker = instance
 
@@ -75,8 +82,9 @@ const convertInWorker = async (file: File) => {
     const id = nextId
 
     nextId += 1
-    pending.set(id, { resolve, reject })
+    // Worker responses are asynchronous; register only after a successful post.
     getWorker().postMessage({ id, bytes: buffer }, [buffer])
+    pending.set(id, { resolve, reject })
   })
 }
 

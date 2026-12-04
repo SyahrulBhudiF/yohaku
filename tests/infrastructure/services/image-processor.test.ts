@@ -67,6 +67,35 @@ const makeOrientedJpeg = async (width: number, height: number, orientation: numb
 }
 
 describe("ImageProcessor", () => {
+  it.effect("preserves RGBA pixels when encoding and optimizing PNG", () =>
+    run(
+      Effect.gen(function* () {
+        const processor = yield* ImageProcessor
+        const pixels = new Uint8ClampedArray([
+          255, 0, 20, 255, 10, 200, 30, 128, 5, 25, 240, 0, 70, 80, 90, 1, 11, 12, 13, 254, 255,
+          255, 255, 255,
+        ])
+        const encoded = yield* processor.encode(new ImageData(pixels, 3, 2), "png", 20)
+        const optimized = yield* processor.transcode(encoded, "png", 90)
+        const decode = (yield* Effect.promise(() => import("@jsquash/png/decode"))).default
+        const decoded = yield* Effect.promise(() => decode(encoded.buffer))
+        const decodedOptimized = yield* Effect.promise(() => decode(optimized.data.buffer))
+
+        assert.deepStrictEqual(
+          Array.from(encoded.slice(0, 8)),
+          [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
+        )
+        assert.strictEqual(optimized.format, "png")
+
+        for (const image of [decoded, decodedOptimized]) {
+          assert.strictEqual(image.width, 3)
+          assert.strictEqual(image.height, 2)
+          assert.deepStrictEqual(image.data, pixels)
+        }
+      }),
+    ),
+  )
+
   it.effect("measures dimensions without encoding", () =>
     run(
       Effect.gen(function* () {

@@ -64,4 +64,41 @@ describe("image OCR process", () => {
       assert.strictEqual(close.mock.calls.length, 1)
     }).pipe(Effect.provide(layer))
   })
+
+  it.effect("closes both bitmaps when recognition fails after resizing", () => {
+    const closeOriginal = vi.fn<() => void>()
+    const closeResized = vi.fn<() => void>()
+    const original = { width: 3200, height: 1600, close: closeOriginal }
+    const resized = { width: 1600, height: 800, close: closeResized }
+    const createBitmap = vi
+      .fn<() => Promise<typeof original>>()
+      .mockResolvedValueOnce(original)
+      .mockResolvedValueOnce(resized)
+    const prepare = vi.fn<(quality: PdfOcrQuality) => Effect.Effect<void, PdfOcrError>>(
+      () => Effect.void,
+    )
+    const recognizePages = vi.fn<
+      (
+        images: ReadonlyArray<ImageBitmap>,
+        quality: PdfOcrQuality,
+      ) => Effect.Effect<ReadonlyArray<ReadonlyArray<PdfOcrLine>>, PdfOcrError>
+    >(() => Effect.fail(new PdfOcrError({ message: "Recognition failed" })))
+    const layer = Layer.succeed(PdfOcr, PdfOcr.of({ prepare, recognizePages }))
+    const file = new File([fileBytes], "screenshot.png", { type: "image/png" })
+
+    vi.stubGlobal("createImageBitmap", createBitmap)
+
+    return Effect.gen(function* () {
+      const error = yield* Effect.flip(
+        convertImageToTextProgram({ file, preferAccuracy: true, onProgress: () => {} }),
+      )
+
+      assert.strictEqual(error.message, "Recognition failed")
+      assert.strictEqual(prepare.mock.calls[0]?.[0], "accuracy")
+      assert.strictEqual(recognizePages.mock.calls[0]?.[1], "accuracy")
+      assert.strictEqual(createBitmap.mock.calls.length, 2)
+      assert.strictEqual(closeOriginal.mock.calls.length, 1)
+      assert.strictEqual(closeResized.mock.calls.length, 1)
+    }).pipe(Effect.provide(layer))
+  })
 })

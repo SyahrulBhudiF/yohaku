@@ -172,6 +172,28 @@ describe("social media proxy", () => {
     expect(fetcher).toHaveBeenCalledTimes(1)
   })
 
+  it("allows four validated redirects but never follows a fifth", async () => {
+    for (const redirectCount of [4, 5]) {
+      let calls = 0
+      const fetcher = vi.fn<() => Promise<Response>>(async () => {
+        calls += 1
+
+        return calls <= redirectCount
+          ? new Response(null, { status: 302, headers: { location: "/next" } })
+          : new Response("ok", { headers: { "content-type": "text/plain" } })
+      })
+      const request = new Request(
+        `${origin}/api/media/resolve-proxy?url=${encodeURIComponent("https://www.youtube.com/start")}`,
+        { headers: { origin } },
+      )
+
+      const response = await handleMediaResolveProxy(request, fetcher)
+
+      expect(response.status).toBe(redirectCount === 4 ? 200 : 502)
+      expect(fetcher).toHaveBeenCalledTimes(5)
+    }
+  })
+
   it("streams allowlisted media and sanitizes the download filename", async () => {
     const fetcher = async () =>
       new Response(new Uint8Array([1, 2, 3, 4]), {

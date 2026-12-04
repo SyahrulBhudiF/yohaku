@@ -101,6 +101,32 @@ describe("crop geometry", () => {
     })
   })
 
+  it("keeps crops inside the image over the bounded model inputs", () => {
+    const values = [-100, -1, 0, 1, 2, 50, 98, 99, 100, 101, 200]
+
+    for (const x of values) {
+      for (const y of values) {
+        for (const width of values) {
+          for (const height of values) {
+            const crop = clampCropRect({
+              x: x / 100,
+              y: y / 100,
+              width: width / 100,
+              height: height / 100,
+            })
+
+            expect(crop.width).toBeGreaterThanOrEqual(0.02)
+            expect(crop.height).toBeGreaterThanOrEqual(0.02)
+            expect(crop.x).toBeGreaterThanOrEqual(0)
+            expect(crop.y).toBeGreaterThanOrEqual(0)
+            expect(crop.x + crop.width).toBeLessThanOrEqual(1 + Number.EPSILON)
+            expect(crop.y + crop.height).toBeLessThanOrEqual(1 + Number.EPSILON)
+          }
+        }
+      }
+    }
+  })
+
   it("moves a crop without leaving the image", () => {
     expect(moveCropRect({ x: 0, y: 0, width: 0.5, height: 0.5 }, 1, 1)).toEqual({
       x: 0.5,

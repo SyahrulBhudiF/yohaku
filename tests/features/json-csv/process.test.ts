@@ -31,6 +31,28 @@ describe("JSON and CSV conversion", () => {
     )
   })
 
+  it("aligns values to the first-seen column order for different object shapes", async () => {
+    const shapes = [[], ["a"], ["b"], ["a", "b"], ["b", "a"]] as const
+
+    for (const first of shapes) {
+      for (const second of shapes) {
+        if (first.length === 0 && second.length === 0) continue
+
+        const objects = [first, second].map((keys, index) =>
+          Object.fromEntries(keys.map((key) => [key, `${key}${index}`])),
+        )
+        const columns = [...new Set([...first, ...second])]
+        const expected = [
+          columns.join(","),
+          ...objects.map((object) => columns.map((key) => object[key] ?? "").join(",")),
+        ].join("\r\n")
+        const output = await convertJsonCsv({ file: jsonFile(objects), mode: "json-to-csv" })
+
+        expect(await output.blob.text()).toBe(`${expected}\r\n`)
+      }
+    }
+  })
+
   it("rejects JSON that is not an array of objects", async () => {
     await expect(
       convertJsonCsv({ file: jsonFile({ name: "Ada" }), mode: "json-to-csv" }),

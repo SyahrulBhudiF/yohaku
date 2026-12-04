@@ -49,6 +49,18 @@ describe("batch image compression", () => {
 })
 
 describe("batch image conversion", () => {
+  it("avoids collisions with already numbered output names", async () => {
+    const files = [
+      await entry("a", "photo.png"),
+      await entry("b", "photo-2.png"),
+      await entry("c", "photo.png"),
+    ]
+    const result = await processImageSelection("convert", { files, format: "jpeg", quality: 75 })
+    const zip = unzipSync(new Uint8Array(await result.blob.arrayBuffer()))
+
+    assert.deepEqual(Object.keys(zip), ["photo.jpg", "photo-2.jpg", "photo-3.jpg"])
+  })
+
   it("archives distinct conversions in selection order despite a failed image and duplicate names", async () => {
     const bad = new File(["Unreadable"], "broken.png", { type: "image/png" })
     const files = [
