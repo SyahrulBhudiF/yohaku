@@ -1,85 +1,98 @@
 import { useForm } from "@tanstack/react-form"
 import { Schema } from "effect"
-import { DownloadIcon, FileDownIcon, XIcon } from "lucide-react"
+import { DownloadIcon, FileDownIcon } from "lucide-react"
 
+import { ProcessingErrorMessage } from "@/components/processing-error-message"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
-import { PdfDropzone } from "@/features/pdf-tools/components/pdf-dropzone"
+import { FileDropzone } from "@/features/document-tools/components/file-dropzone"
 import { ToolPageHeader } from "@/features/tools/components/tool-page-header"
 import { MAX_PDF_BYTES, PdfUnlockFormSchema, type PdfUnlockFormValues } from "@/libs/schemas/pdf"
+import { useLocale } from "@/libs/stores/locale"
 import { formatBytes } from "@/libs/utils/format"
+import { compressPdfBatch } from "../process"
 import { useCompressPdf } from "../use-compress-pdf"
 
 export function CompressPdfPage() {
+  const id = useLocale((state) => state.locale) === "id"
   const model = useCompressPdf()
-  const { file, result } = model
+  const { file, result, compress } = model
+  const passwordRequired = compress.error?._tag === "PdfPasswordError"
+  const passwordLabel = id ? "Kata sandi PDF" : "PDF password"
+  const action = id ? "Kompres PDF" : "Compress PDF"
+  const pending = id ? "Mengompres PDF…" : "Compressing PDF…"
   const passwordForm = useForm({
     defaultValues: { password: "" } as PdfUnlockFormValues,
     validators: { onChange: Schema.toStandardSchemaV1(PdfUnlockFormSchema) },
     onSubmit: ({ value }) => {
       if (file) {
-        model.compress.mutate({ file, password: value.password })
+        compress.mutate({ file, password: value.password })
       }
     },
   })
-  const selectFile = (selected: File | undefined) => {
-    passwordForm.reset()
-    model.selectFile(selected)
-  }
   const clear = () => {
     passwordForm.reset()
     model.clear()
   }
   const reduction = result ? result.inputBytes - result.outputBytes : 0
-  const reduced = reduction > 0
+  const download = id ? "Unduh PDF hasil kompresi" : "Download optimized PDF"
+  const maxMb = MAX_PDF_BYTES / 1024 / 1024
+  const selectionErrors = id
+    ? {
+        format: "Pilih file PDF.",
+        empty: "File PDF ini kosong.",
+        size: `Ukuran PDF maksimal ${maxMb} MB.`,
+      }
+    : {
+        format: "Choose a PDF file.",
+        empty: "This PDF is empty.",
+        size: `PDFs can be at most ${maxMb} MB.`,
+      }
 
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
       <ToolPageHeader id="pdf-compress" japanese="PDFを圧縮">
-        <h1 className="text-3xl font-normal tracking-tight">Compress PDF</h1>
+        <h1 className="text-3xl font-normal tracking-tight">{action}</h1>
         <p className="text-muted-foreground">
-          Reduce file size with lossless optimization. Everything runs in your browser.
+          {id
+            ? "Perkecil ukuran PDF tanpa mengurangi kualitas. Pilih beberapa PDF untuk mengunduh hasilnya dalam satu ZIP."
+            : "Reduce PDF size without losing quality. Select multiple PDFs to download the results in one ZIP."}
         </p>
       </ToolPageHeader>
-      {!file ? (
-        <>
-          <PdfDropzone
-            disabled={model.compress.isPending}
-            onFiles={(files) => selectFile(files[0])}
-            hint={`PDF only · up to ${MAX_PDF_BYTES / 1024 / 1024} MB`}
-          />
-          {model.error && (
-            <p role="alert" className="text-sm text-on-error-container">
-              {model.error}
-            </p>
-          )}
-        </>
-      ) : (
-        <Card size="sm">
-          <CardContent className="flex items-center gap-4 p-3">
-            <div className="flex size-12 shrink-0 items-center justify-center rounded-lg bg-primary-container text-on-primary-container">
-              <FileDownIcon />
-            </div>
-            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <span className="truncate font-medium">{file.name}</span>
-              <span className="text-sm text-muted-foreground">{formatBytes(file.size)}</span>
-            </div>
-            <Button variant="ghost" size="icon" onClick={clear} aria-label="Remove PDF">
-              <XIcon />
-            </Button>
-          </CardContent>
-        </Card>
-      )}
-      {(model.error || model.compress.error) && (
-        <div
-          role="alert"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-md bg-error-container p-3 text-on-error-container"
-        >
-          <span>{model.error ?? model.compress.error?.message}</span>
-          {model.compress.error?._tag === "PdfPasswordError" && (
+      <FileDropzone
+        accept="application/pdf,.pdf"
+        file={file}
+        icon={FileDownIcon}
+        helperText={id ? `PDF, maks. ${maxMb} MB per file` : `PDF, up to ${maxMb} MB per file`}
+        onSelect={model.selectFile}
+        onRemove={clear}
+        disabled={compress.isPending}
+        convertBatch={compressPdfBatch}
+        batchOptions={
+          <p className="text-sm text-muted-foreground">
+            {id
+              ? "Kompres PDF yang dilindungi kata sandi satu per satu."
+              : "Compress password-protected PDFs individually."}
+          </p>
+        }
+      />
+      <output className="sr-only">{compress.isPending ? pending : ""}</output>
+      {(model.error || compress.error) && (
+        <div className="flex flex-col gap-3 rounded-md bg-error-container p-3 text-on-error-container">
+          <p id="pdf-compress-error" role="alert">
+            {passwordRequired
+              ? id
+                ? "Masukkan kata sandi PDF yang benar untuk melanjutkan."
+                : "Enter the correct PDF password to continue."
+              : model.error
+                ? selectionErrors[model.error]
+                : compress.error && (
+                    <ProcessingErrorMessage>{compress.error.message}</ProcessingErrorMessage>
+                  )}
+          </p>
+          {passwordRequired && (
             <form
-              className="flex shrink-0 gap-2"
+              className="flex flex-wrap items-end gap-2"
               onSubmit={(event) => {
                 event.preventDefault()
                 void passwordForm.handleSubmit()
@@ -87,21 +100,26 @@ export function CompressPdfPage() {
             >
               <passwordForm.Field name="password">
                 {(field) => (
-                  <Input
-                    aria-label="PDF password"
-                    type="password"
-                    autoComplete="current-password"
-                    placeholder="PDF password"
-                    value={field.state.value}
-                    onChange={(event) => field.handleChange(event.target.value)}
-                    className="w-44 bg-surface text-foreground"
-                  />
+                  <label className="flex flex-col gap-1 text-sm">
+                    {passwordLabel}
+                    <Input
+                      ref={(node) => {
+                        if (node && document.activeElement === document.body) node.focus()
+                      }}
+                      aria-describedby="pdf-compress-error"
+                      type="password"
+                      autoComplete="current-password"
+                      value={field.state.value}
+                      onChange={(event) => field.handleChange(event.target.value)}
+                      className="w-44 bg-surface text-foreground"
+                    />
+                  </label>
                 )}
               </passwordForm.Field>
               <passwordForm.Subscribe selector={(state) => state.values.password}>
                 {(password) => (
-                  <Button type="submit" size="sm" disabled={!password || model.compress.isPending}>
-                    Unlock
+                  <Button type="submit" size="sm" disabled={!password || compress.isPending}>
+                    {id ? "Buka dan kompres" : "Unlock and compress"}
                   </Button>
                 )}
               </passwordForm.Subscribe>
@@ -109,35 +127,51 @@ export function CompressPdfPage() {
           )}
         </div>
       )}
-      {file && !result && model.compress.error?._tag !== "PdfPasswordError" && (
+      {file && !result && !passwordRequired && (
         <Button
+          ref={(node) => {
+            if (node && document.activeElement === document.body && !compress.isPending)
+              node.focus()
+          }}
           className="self-end"
-          disabled={model.compress.isPending}
-          onClick={() => model.compress.mutate({ file })}
+          disabled={compress.isPending}
+          onClick={() => compress.mutate({ file })}
         >
-          <FileDownIcon />
-          {model.compress.isPending ? "Optimizing PDF…" : "Compress PDF"}
+          <FileDownIcon aria-hidden="true" />
+          {compress.isPending ? pending : action}
         </Button>
       )}
       {result && (
         <div className="rounded-xl bg-tertiary-container p-4 text-on-tertiary-container">
-          <p className="font-medium">
-            {reduced ? `Reduced by ${formatBytes(reduction)}` : "Already optimized"}
-          </p>
+          <output className="block font-medium">
+            {reduction > 0
+              ? id
+                ? `Ukuran berkurang ${formatBytes(reduction)}`
+                : `Reduced by ${formatBytes(reduction)}`
+              : id
+                ? "PDF sudah optimal"
+                : "Already optimized"}
+          </output>
           <p className="mt-1 text-sm">
             {formatBytes(result.inputBytes)} → {formatBytes(result.outputBytes)} · {result.pages}{" "}
-            {result.pages === 1 ? "page" : "pages"}
-            {!reduced && " · No quality loss"}
+            {id ? "halaman" : result.pages === 1 ? "page" : "pages"}
           </p>
           <Button
             className="mt-3"
             render={
-              <a href={result.url} download={result.fileName} aria-label="Download optimized PDF" />
+              <a
+                href={result.url}
+                download={result.fileName}
+                aria-label={download}
+                ref={(node) => {
+                  if (node && document.activeElement === document.body) node.focus()
+                }}
+              />
             }
             nativeButton={false}
           >
-            <DownloadIcon />
-            Download optimized PDF
+            <DownloadIcon aria-hidden="true" />
+            {download}
           </Button>
         </div>
       )}

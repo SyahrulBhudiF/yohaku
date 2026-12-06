@@ -2,6 +2,7 @@ import { XIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
+import { useLocale } from "@/libs/stores/locale"
 import { formatBytes } from "@/libs/utils/format"
 import { PageThumbnail } from "./page-thumbnail"
 import type { PdfFileEntry } from "../store"
@@ -14,6 +15,8 @@ interface PdfFileCardProps {
 
 /** The selected PDF card shared by single-file PDF tools. */
 export function PdfFileCard({ file, onRemove, disabled = false }: PdfFileCardProps) {
+  const id = useLocale((state) => state.locale) === "id"
+
   return (
     <Card size="sm">
       <CardContent className="flex items-center gap-4 pt-4">
@@ -28,10 +31,13 @@ export function PdfFileCard({ file, onRemove, disabled = false }: PdfFileCardPro
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="truncate font-medium">{file.name}</span>
           <span className="text-sm text-muted-foreground">
-            {file.pageCount} {file.pageCount === 1 ? "page" : "pages"} · {formatBytes(file.size)}
+            {file.pageCount} {id ? "halaman" : file.pageCount === 1 ? "page" : "pages"} ·{" "}
+            {formatBytes(file.size)}
           </span>
           {file.password && (
-            <span className="text-xs text-muted-foreground">Password protected</span>
+            <span className="text-xs text-muted-foreground">
+              {id ? "Dilindungi kata sandi" : "Password protected"}
+            </span>
           )}
         </div>
         <Button
@@ -39,7 +45,7 @@ export function PdfFileCard({ file, onRemove, disabled = false }: PdfFileCardPro
           size="icon"
           onClick={onRemove}
           disabled={disabled}
-          aria-label={`Remove ${file.name}`}
+          aria-label={id ? `Hapus ${file.name}` : `Remove ${file.name}`}
         >
           <XIcon />
         </Button>

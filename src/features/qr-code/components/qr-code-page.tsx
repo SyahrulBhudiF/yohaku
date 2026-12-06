@@ -3,6 +3,7 @@ import { useMutation } from "@tanstack/react-query"
 import { Schema } from "effect"
 import { CheckIcon, CopyIcon, DownloadIcon, QrCodeIcon, ScanLineIcon } from "lucide-react"
 
+import { ProcessingErrorMessage } from "@/components/processing-error-message"
 import { Dropzone } from "@/components/dropzone"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -15,15 +16,19 @@ import {
   type QrCodeFormat,
   type QrCodeFormValues,
 } from "@/libs/schemas/qr"
+import { useLocale } from "@/libs/stores/locale"
 import { generateQrCode, scanQrCodeImage } from "../process"
 import { useCopyText } from "@/libs/utils/use-copy-text"
 
-const QR_FORMAT_LABEL: Record<QrCodeFormat, string> = {
-  png: "PNG image",
-  svg: "SVG image",
-}
-
 export function QrCodePage() {
+  const locale = useLocale((state) => state.locale)
+  const id = locale === "id"
+  const reading = id ? "Membaca gambar…" : "Reading image…"
+  const maxTextLength = MAX_QR_TEXT_CHARS.toLocaleString(id ? "id-ID" : "en-US")
+  const formatLabel: Record<QrCodeFormat, string> = {
+    png: id ? "Gambar PNG" : "PNG image",
+    svg: id ? "Gambar SVG" : "SVG image",
+  }
   const copy = useCopyText()
   const generate = useMutation({ mutationFn: generateQrCode })
   const scan = useMutation({
@@ -40,12 +45,15 @@ export function QrCodePage() {
   })
 
   return (
-    <main className="mx-auto flex w-full max-w-4xl flex-col gap-6">
+    <div lang={locale} className="mx-auto flex w-full max-w-4xl flex-col gap-6">
       <ToolPageHeader id="qr-code" japanese="QRコードを作成・読み取り">
-        <h1 className="text-3xl font-normal tracking-tight">QR code generator & reader</h1>
+        <h1 className="text-3xl font-normal tracking-tight">
+          {id ? "Buat dan baca kode QR" : "QR code generator & reader"}
+        </h1>
         <p className="text-muted-foreground">
-          Create a QR code from text or a URL, or read one from an image. Your content and images
-          stay on your device.
+          {id
+            ? "Buat kode QR dari teks atau URL, atau baca kode QR dari gambar. Teks dan gambar tetap di perangkat Anda."
+            : "Create a QR code from text or a URL, or read one from an image. Your content and images stay on your device."}
         </p>
       </ToolPageHeader>
 
@@ -54,10 +62,12 @@ export function QrCodePage() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <QrCodeIcon aria-hidden="true" className="size-5" />
-              Create a QR code
+              {id ? "Buat kode QR" : "Create a QR code"}
             </CardTitle>
             <CardDescription>
-              Enter up to {MAX_QR_TEXT_CHARS.toLocaleString("en-US")} characters of text or a URL.
+              {id
+                ? `Masukkan teks atau URL hingga ${maxTextLength} karakter.`
+                : `Enter up to ${maxTextLength} characters of text or a URL.`}
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -72,7 +82,7 @@ export function QrCodePage() {
                 {(field) => (
                   <div className="flex flex-col gap-2">
                     <label htmlFor={field.name} className="text-sm font-medium">
-                      Text or URL
+                      {id ? "Teks atau URL" : "Text or URL"}
                     </label>
                     <textarea
                       id={field.name}
@@ -81,17 +91,23 @@ export function QrCodePage() {
                       maxLength={MAX_QR_TEXT_CHARS}
                       rows={4}
                       aria-invalid={field.state.meta.errors.length > 0}
+                      aria-describedby={
+                        field.state.meta.errors.length > 0
+                          ? "qr-text-count qr-text-error"
+                          : "qr-text-count"
+                      }
                       className="w-full resize-y rounded-xl border border-outline-variant bg-surface px-4 py-3 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
                       placeholder="https://example.com"
                       onChange={(event) => field.handleChange(event.target.value)}
                     />
-                    <span className="text-right text-xs text-muted-foreground">
-                      {field.state.value.length}/{MAX_QR_TEXT_CHARS.toLocaleString("en-US")}{" "}
-                      characters
+                    <span id="qr-text-count" className="text-right text-xs text-muted-foreground">
+                      {field.state.value.length}/{maxTextLength} {id ? "karakter" : "characters"}
                     </span>
                     {field.state.meta.errors.length > 0 && (
-                      <p role="alert" className="text-sm text-error">
-                        Enter text (up to {MAX_QR_TEXT_CHARS.toLocaleString("en-US")} characters).
+                      <p id="qr-text-error" role="alert" className="text-sm text-error">
+                        {id
+                          ? `Masukkan teks, maksimal ${maxTextLength} karakter.`
+                          : `Enter text (up to ${maxTextLength} characters).`}
                       </p>
                     )}
                   </div>
@@ -102,7 +118,7 @@ export function QrCodePage() {
                 {(field) => (
                   <div className="flex flex-col gap-2">
                     <label htmlFor="qr-format" className="text-sm font-medium">
-                      Download format
+                      {id ? "Format unduhan" : "Download format"}
                     </label>
                     <select
                       id="qr-format"
@@ -114,7 +130,7 @@ export function QrCodePage() {
                     >
                       {QR_CODE_FORMATS.map((format) => (
                         <option key={format} value={format}>
-                          {QR_FORMAT_LABEL[format]}
+                          {formatLabel[format]}
                         </option>
                       ))}
                     </select>
@@ -124,14 +140,20 @@ export function QrCodePage() {
 
               <Button type="submit" disabled={generate.isPending} aria-busy={generate.isPending}>
                 <QrCodeIcon />
-                {generate.isPending ? "Creating…" : "Create QR code"}
+                {generate.isPending
+                  ? id
+                    ? "Membuat kode QR…"
+                    : "Creating…"
+                  : id
+                    ? "Buat kode QR"
+                    : "Create QR code"}
               </Button>
               {generate.error && (
                 <p
                   role="alert"
                   className="rounded-lg bg-error-container p-3 text-sm text-on-error-container"
                 >
-                  {generate.error.message}
+                  <ProcessingErrorMessage>{generate.error.message}</ProcessingErrorMessage>
                 </p>
               )}
             </form>
@@ -140,7 +162,7 @@ export function QrCodePage() {
               <div className="mt-5 flex flex-col items-center gap-4 rounded-xl bg-surface-container-low p-4">
                 <img
                   src={generate.data.dataUrl}
-                  alt={`QR code for ${form.state.values.text}`}
+                  alt={`${id ? "Kode QR untuk" : "QR code for"} ${form.state.values.text}`}
                   className="size-56 max-w-full rounded-lg bg-surface p-2 object-contain"
                 />
                 <a
@@ -149,7 +171,7 @@ export function QrCodePage() {
                   className="inline-flex h-10 items-center gap-2 rounded-full bg-primary px-5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
                 >
                   <DownloadIcon className="size-4" />
-                  Download {generate.data.format.toUpperCase()}
+                  {id ? "Unduh" : "Download"} {generate.data.format.toUpperCase()}
                 </a>
               </div>
             )}
@@ -160,18 +182,24 @@ export function QrCodePage() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <ScanLineIcon aria-hidden="true" className="size-5" />
-              Read a QR code
+              {id ? "Baca kode QR" : "Read a QR code"}
             </CardTitle>
             <CardDescription>
-              Select a PNG, JPEG, WebP, AVIF, or GIF image (up to 20 MB).
+              {id
+                ? "Pilih gambar PNG, JPEG, WebP, AVIF, atau GIF (maksimal 20 MB)."
+                : "Select a PNG, JPEG, WebP, AVIF, or GIF image (up to 20 MB)."}
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-4">
             <Dropzone
               accept="image/png,image/jpeg,image/webp,image/avif,image/gif,.png,.jpg,.jpeg,.webp,.avif,.gif"
               disabled={scan.isPending}
-              {...(scan.isPending ? { label: "Reading image…" } : {})}
-              hint={`PNG, JPEG, WebP, AVIF or GIF · up to ${MAX_QR_IMAGE_BYTES / 1024 / 1024} MB`}
+              {...(scan.isPending ? { label: reading } : {})}
+              hint={
+                id
+                  ? `PNG, JPEG, WebP, AVIF, atau GIF · maksimal ${MAX_QR_IMAGE_BYTES / 1024 / 1024} MB`
+                  : `PNG, JPEG, WebP, AVIF or GIF · up to ${MAX_QR_IMAGE_BYTES / 1024 / 1024} MB`
+              }
               onFiles={(files) => {
                 const file = files[0]
 
@@ -182,22 +210,22 @@ export function QrCodePage() {
               }}
             />
             <p className="text-xs text-muted-foreground">
-              Decoding happens locally in your browser. Images over 24 megapixels are rejected.
+              {id
+                ? "Kode QR dibaca langsung di browser. Resolusi gambar maksimal 24 megapiksel."
+                : "Decoding happens locally in your browser. Images over 24 megapixels are rejected."}
             </p>
-            {scan.isPending && (
-              <output className="text-sm text-muted-foreground">Reading image…</output>
-            )}
+            {scan.isPending && <output className="text-sm text-muted-foreground">{reading}</output>}
             {scan.error && (
               <p
                 role="alert"
                 className="rounded-lg bg-error-container p-3 text-sm text-on-error-container"
               >
-                {scan.error.message}
+                <ProcessingErrorMessage>{scan.error.message}</ProcessingErrorMessage>
               </p>
             )}
             {scan.data && (
               <div className="flex flex-col gap-3 rounded-xl bg-surface-container-low p-4">
-                <p className="text-sm font-medium">Decoded text</p>
+                <p className="text-sm font-medium">{id ? "Teks dalam kode QR" : "Decoded text"}</p>
                 <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-surface p-3 text-sm">
                   {scan.data}
                 </pre>
@@ -208,11 +236,19 @@ export function QrCodePage() {
                   onClick={() => copy.copy(scan.data)}
                 >
                   {copy.status === "copied" ? <CheckIcon /> : <CopyIcon />}
-                  {copy.status === "copied" ? "Copied" : "Copy decoded text"}
+                  {copy.status === "copied"
+                    ? id
+                      ? "Tersalin"
+                      : "Copied"
+                    : id
+                      ? "Salin teks kode QR"
+                      : "Copy decoded text"}
                 </Button>
                 {copy.status === "failed" && (
                   <p role="alert" className="text-sm text-error">
-                    Clipboard access failed. Select and copy the decoded text above.
+                    {id
+                      ? "Teks tidak bisa disalin otomatis. Pilih dan salin teks kode QR di atas."
+                      : "Clipboard access failed. Select and copy the decoded text above."}
                   </p>
                 )}
               </div>
@@ -220,6 +256,6 @@ export function QrCodePage() {
           </CardContent>
         </Card>
       </div>
-    </main>
+    </div>
   )
 }

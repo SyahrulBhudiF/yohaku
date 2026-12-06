@@ -3,6 +3,7 @@ import { FileTextIcon } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 
 import { cn } from "@/libs/utils/cn"
+import { useLocale } from "@/libs/stores/locale"
 import { getPdfThumbnail } from "../thumbnails"
 
 interface PageThumbnailProps {
@@ -20,6 +21,7 @@ export function PageThumbnail({
   password,
   rotation = 0,
 }: PageThumbnailProps) {
+  const id = useLocale((state) => state.locale) === "id"
   const container = useRef<HTMLDivElement>(null)
   const [visible, setVisible] = useState(
     () => typeof window !== "undefined" && typeof IntersectionObserver === "undefined",
@@ -67,7 +69,7 @@ export function PageThumbnail({
       {thumbnail.data ? (
         <img
           src={thumbnail.data}
-          alt={`Page ${pageNumber}`}
+          alt={`${id ? "Halaman" : "Page"} ${pageNumber}`}
           draggable={false}
           decoding="async"
           className={cn(

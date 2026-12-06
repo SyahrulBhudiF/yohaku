@@ -2,6 +2,7 @@ import { ImageIcon, XIcon } from "lucide-react"
 
 import { Dropzone } from "@/components/dropzone"
 import { Button } from "@/components/ui/button"
+import { useLocale } from "@/libs/stores/locale"
 
 interface LogoPickerProps {
   readonly logo: File | null
@@ -11,6 +12,8 @@ interface LogoPickerProps {
 }
 
 export function LogoPicker({ logo, previewUrl, onSelect, onRemove }: LogoPickerProps) {
+  const id = useLocale((state) => state.locale) === "id"
+
   if (logo && previewUrl) {
     return (
       <div className="flex items-center gap-3 rounded-lg bg-surface-container-low p-3">
@@ -21,14 +24,14 @@ export function LogoPicker({ logo, previewUrl, onSelect, onRemove }: LogoPickerP
         />
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-medium">{logo.name}</p>
-          <p className="text-xs text-muted-foreground">PNG or JPEG</p>
+          <p className="text-xs text-muted-foreground">{id ? "PNG atau JPEG" : "PNG or JPEG"}</p>
         </div>
         <Button
           type="button"
           variant="ghost"
           size="icon-sm"
           onClick={onRemove}
-          aria-label="Remove watermark image"
+          aria-label={id ? "Hapus gambar watermark" : "Remove watermark image"}
         >
           <XIcon />
         </Button>
@@ -41,8 +44,8 @@ export function LogoPicker({ logo, previewUrl, onSelect, onRemove }: LogoPickerP
       icon={ImageIcon}
       accept="image/png,image/jpeg,.png,.jpg,.jpeg"
       compact
-      label="Choose a logo"
-      hint="PNG or JPEG"
+      label={id ? "Pilih logo" : "Choose a logo"}
+      hint={id ? "PNG atau JPEG" : "PNG or JPEG"}
       onFiles={(files) => onSelect(files[0])}
     />
   )

@@ -3,6 +3,7 @@ import { CSS } from "@dnd-kit/utilities"
 import { FileTextIcon, GripVerticalIcon, RotateCwIcon, XIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
+import { useLocale } from "@/libs/stores/locale"
 import { cn } from "@/libs/utils/cn"
 import type { PdfFileEntry, PdfPageEntry } from "../store"
 import { PageThumbnail } from "./page-thumbnail"
@@ -24,10 +25,11 @@ export function PageCard({
   onRotate,
   canRemove = true,
 }: PageCardProps) {
+  const id = useLocale((state) => state.locale) === "id"
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: page.id,
     data: { type: "page" },
-    attributes: { roleDescription: `Page ${page.pageNumber}` },
+    attributes: { roleDescription: `${id ? "Halaman" : "Page"} ${page.pageNumber}` },
   })
 
   return (
@@ -52,7 +54,11 @@ export function PageCard({
             variant="ghost"
             size="icon-sm"
             onClick={() => onRotate(page.id)}
-            aria-label={`Rotate page ${page.pageNumber} 90 degrees clockwise`}
+            aria-label={
+              id
+                ? `Putar halaman ${page.pageNumber} 90 derajat searah jarum jam`
+                : `Rotate page ${page.pageNumber} 90 degrees clockwise`
+            }
             className="size-7 shrink-0 text-on-surface-variant"
           >
             <RotateCwIcon />
@@ -64,7 +70,11 @@ export function PageCard({
           size="icon-sm"
           {...attributes}
           {...listeners}
-          aria-label={`Drag page ${page.pageNumber} from ${file.name}`}
+          aria-label={
+            id
+              ? `Seret halaman ${page.pageNumber} dari ${file.name}`
+              : `Drag page ${page.pageNumber} from ${file.name}`
+          }
           className="shrink-0 cursor-grab touch-none text-on-surface-variant active:cursor-grabbing"
         >
           <GripVerticalIcon />
@@ -82,7 +92,9 @@ export function PageCard({
       <div className="flex items-center gap-1.5 border-t border-outline-variant px-2 py-1 text-xs text-muted-foreground">
         <FileTextIcon className="size-3 shrink-0" />
         <span className="min-w-0 truncate tabular-nums">
-          Page {page.pageNumber} of {file.pageCount}
+          {id
+            ? `Halaman ${page.pageNumber} dari ${file.pageCount}`
+            : `Page ${page.pageNumber} of ${file.pageCount}`}
         </span>
         {page.rotation ? <span className="shrink-0">{page.rotation}°</span> : null}
         <Button
@@ -91,7 +103,11 @@ export function PageCard({
           size="icon-sm"
           disabled={!canRemove}
           onClick={() => onRemove(page.id)}
-          aria-label={`Remove page ${page.pageNumber} from ${file.name}`}
+          aria-label={
+            id
+              ? `Hapus halaman ${page.pageNumber} dari ${file.name}`
+              : `Remove page ${page.pageNumber} from ${file.name}`
+          }
           className="ml-auto size-7 shrink-0 text-on-surface-variant hover:bg-error-container hover:text-on-error-container"
         >
           <XIcon />
@@ -108,6 +124,8 @@ interface PageCardPreviewProps {
 }
 
 export function PageCardPreview({ page, file, index }: PageCardPreviewProps) {
+  const id = useLocale((state) => state.locale) === "id"
+
   return (
     <div
       aria-hidden
@@ -131,7 +149,9 @@ export function PageCardPreview({ page, file, index }: PageCardPreviewProps) {
       <div className="flex items-center gap-1.5 border-t border-outline-variant px-2 py-1.5 text-xs text-muted-foreground">
         <FileTextIcon className="size-3 shrink-0" />
         <span className="tabular-nums">
-          Page {page.pageNumber} of {file.pageCount}
+          {id
+            ? `Halaman ${page.pageNumber} dari ${file.pageCount}`
+            : `Page ${page.pageNumber} of ${file.pageCount}`}
         </span>
       </div>
     </div>

@@ -2,6 +2,7 @@ import { FileUpIcon } from "lucide-react"
 
 import { Dropzone } from "@/components/dropzone"
 import { MAX_PDF_BYTES } from "@/libs/schemas/pdf"
+import { useLocale } from "@/libs/stores/locale"
 
 interface PdfDropzoneProps {
   readonly onFiles: (files: Array<File>) => void
@@ -20,6 +21,9 @@ export function PdfDropzone({
   label,
   hint,
 }: PdfDropzoneProps) {
+  const id = useLocale((state) => state.locale) === "id"
+  const limit = MAX_PDF_BYTES / 1024 / 1024
+
   return (
     <Dropzone
       icon={FileUpIcon}
@@ -29,9 +33,18 @@ export function PdfDropzone({
       disabled={disabled}
       label={
         label ??
-        (multiple ? "Drop PDFs here, or click to browse" : "Drop a PDF here, or click to browse")
+        (id
+          ? "Seret PDF ke sini atau klik untuk memilih"
+          : multiple
+            ? "Drop PDFs here, or click to browse"
+            : "Drop a PDF here, or click to browse")
       }
-      hint={hint ?? `PDF · up to ${MAX_PDF_BYTES / 1024 / 1024} MB${multiple ? " each" : ""}`}
+      hint={
+        hint ??
+        (id
+          ? `PDF · maks. ${limit} MB${multiple ? " per file" : ""}`
+          : `PDF · up to ${limit} MB${multiple ? " each" : ""}`)
+      }
       onFiles={(files) => onFiles([...files])}
     />
   )

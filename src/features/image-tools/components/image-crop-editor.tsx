@@ -1,52 +1,62 @@
 import { useRef, type KeyboardEvent, type PointerEvent } from "react"
 
 import type { CropRect } from "@/libs/schemas/image"
+import { useLocale } from "@/libs/stores/locale"
 import { moveCropRect, resizeCropRect, type CropHandle } from "@/libs/utils/image-resize"
 
 const handles: ReadonlyArray<{
   readonly handle: CropHandle
   readonly className: string
   readonly label: string
+  readonly labelId: string
 }> = [
   {
     handle: "nw",
     className: "left-0 top-0 -translate-x-1/2 -translate-y-1/2 cursor-nwse-resize",
     label: "top left",
+    labelId: "kiri atas",
   },
   {
     handle: "n",
     className: "left-1/2 top-0 -translate-x-1/2 -translate-y-1/2 cursor-ns-resize",
     label: "top",
+    labelId: "atas",
   },
   {
     handle: "ne",
     className: "left-full top-0 -translate-x-1/2 -translate-y-1/2 cursor-nesw-resize",
     label: "top right",
+    labelId: "kanan atas",
   },
   {
     handle: "e",
     className: "left-full top-1/2 -translate-x-1/2 -translate-y-1/2 cursor-ew-resize",
     label: "right",
+    labelId: "kanan",
   },
   {
     handle: "se",
     className: "left-full top-full -translate-x-1/2 -translate-y-1/2 cursor-nwse-resize",
     label: "bottom right",
+    labelId: "kanan bawah",
   },
   {
     handle: "s",
     className: "left-1/2 top-full -translate-x-1/2 -translate-y-1/2 cursor-ns-resize",
     label: "bottom",
+    labelId: "bawah",
   },
   {
     handle: "sw",
     className: "left-0 top-full -translate-x-1/2 -translate-y-1/2 cursor-nesw-resize",
     label: "bottom left",
+    labelId: "kiri bawah",
   },
   {
     handle: "w",
     className: "left-0 top-1/2 -translate-x-1/2 -translate-y-1/2 cursor-ew-resize",
     label: "left",
+    labelId: "kiri",
   },
 ]
 
@@ -81,6 +91,7 @@ export function ImageCropEditor({
   disabled = false,
   onChange,
 }: ImageCropEditorProps) {
+  const id = useLocale((state) => state.locale) === "id"
   const container = useRef<HTMLDivElement>(null)
   const gesture = useRef<Gesture | null>(null)
   const sourceAspect = sourceWidth / sourceHeight
@@ -133,7 +144,7 @@ export function ImageCropEditor({
     }
   }
 
-  const handleKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+  const handleKeyDown = (event: KeyboardEvent<HTMLElement>, mode: CropHandle | "move") => {
     const step = event.shiftKey ? 0.1 : 0.01
     let dx = 0
     let dy = 0
@@ -156,7 +167,11 @@ export function ImageCropEditor({
     }
 
     event.preventDefault()
-    onChange(moveCropRect(crop, dx, dy))
+    onChange(
+      mode === "move"
+        ? moveCropRect(crop, dx, dy)
+        : resizeCropRect(crop, mode, dx, dy, aspect, sourceAspect),
+    )
   }
 
   return (
@@ -170,7 +185,7 @@ export function ImageCropEditor({
     >
       <img
         src={src}
-        alt="Crop source"
+        alt={id ? "Gambar yang akan dipotong" : "Crop source"}
         className="absolute inset-0 size-full object-contain"
         draggable={false}
       />
@@ -191,20 +206,29 @@ export function ImageCropEditor({
         </div>
         <button
           type="button"
-          aria-label="Move crop area. Use arrow keys to move."
-          aria-disabled={disabled}
+          aria-label={
+            id
+              ? "Geser area potong dengan tombol panah."
+              : "Move crop area. Use arrow keys to move."
+          }
           disabled={disabled}
           className="absolute inset-0 cursor-move touch-none bg-transparent outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
           onPointerDown={(event) => start(event, "move")}
-          onKeyDown={handleKeyDown}
+          onKeyDown={(event) => handleKeyDown(event, "move")}
         />
-        {handles.map(({ handle, className, label }) => (
+        {handles.map(({ handle, className, label, labelId }) => (
           <button
             key={handle}
             type="button"
-            aria-label={`Resize crop from ${label}`}
-            className={`absolute size-3 rounded-full border-2 border-surface bg-primary shadow-elevation-1 ${className}`}
+            aria-label={
+              id
+                ? `Ubah ukuran area potong dari ${labelId} dengan tombol panah.`
+                : `Resize crop from ${label}. Use arrow keys to resize.`
+            }
+            disabled={disabled}
+            className={`absolute size-3 rounded-full border-2 border-surface bg-primary shadow-elevation-1 focus-visible:ring-3 focus-visible:ring-ring/50 ${className}`}
             onPointerDown={(event) => start(event, handle)}
+            onKeyDown={(event) => handleKeyDown(event, handle)}
           />
         ))}
       </div>

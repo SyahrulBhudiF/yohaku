@@ -4,11 +4,14 @@ import { ArrowUpRightIcon, SearchIcon } from "lucide-react"
 import { useState } from "react"
 
 import { Input } from "@/components/ui/input"
+import { useLocale } from "@/libs/stores/locale"
 import { isIsolatedOcrPath, TOOLS, type ToolDefinition } from "../registry"
 import { searchTools } from "../search"
 
 export function ToolSearch() {
   const navigate = useNavigate()
+  const locale = useLocale((state) => state.locale)
+  const id = locale === "id"
   const [query, setQuery] = useState("")
   const [open, setOpen] = useState(false)
   const { matches, isConversion } = searchTools(query)
@@ -36,22 +39,31 @@ export function ToolSearch() {
         />
         <Autocomplete.Input
           render={<Input className="rounded-md bg-surface-container-low pl-12" />}
-          aria-label="Search tools"
-          placeholder="Search tools, e.g. PDF to JPG"
+          lang={locale}
+          aria-label={id ? "Cari alat" : "Search tools"}
+          placeholder={id ? "Cari alat, misalnya PDF ke JPG" : "Search tools, e.g. PDF to JPG"}
         />
       </div>
       <Autocomplete.Portal>
         <Autocomplete.Positioner sideOffset={8} className="z-50 w-(--anchor-width)">
           <Autocomplete.Popup className="max-h-[min(26rem,var(--available-height))] overflow-y-auto rounded-md border border-outline-variant bg-popover p-1.5 text-popover-foreground shadow-md">
-            <Autocomplete.Empty className="px-3 py-2 text-sm text-muted-foreground empty:hidden">
+            <Autocomplete.Empty
+              lang={locale}
+              className="px-3 py-2 text-sm text-muted-foreground empty:hidden"
+            >
               {isConversion
-                ? "No tool converts in that direction. Try searching for one format instead."
-                : "No matching tools. Try a format or action, like HEIC or compress."}
+                ? id
+                  ? "Tidak ada konversi untuk arah itu. Coba cari satu format saja."
+                  : "No tool converts in that direction. Try searching for one format instead."
+                : id
+                  ? "Tidak ada alat yang cocok. Coba cari format atau tindakan, misalnya HEIC atau kompres."
+                  : "No matching tools. Try a format or action, like HEIC or compress."}
             </Autocomplete.Empty>
             <Autocomplete.List>
               {(tool: ToolDefinition) => (
                 <Autocomplete.Item
                   key={tool.id}
+                  lang="en"
                   value={tool}
                   onClick={() => {
                     if (!tool.to) return

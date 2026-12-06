@@ -1,11 +1,13 @@
 import { useVirtualizer } from "@tanstack/react-virtual"
 import { useEffect, useRef } from "react"
 
+import { useLocale } from "@/libs/stores/locale"
 import { useSignStore } from "../store"
 import type { useSignPdf } from "../use-sign-pdf"
 import { PdfSignPage } from "./pdf-sign-page"
 
 export function PdfSignPreview({ model }: { model: ReturnType<typeof useSignPdf> }) {
+  const id = useLocale((state) => state.locale) === "id"
   const scrollRef = useRef<HTMLElement>(null)
   // TanStack Virtual returns stable functions that React Compiler cannot memoize;
   // this component is not memoized, so the instance is safe to keep locally.
@@ -50,19 +52,20 @@ export function PdfSignPreview({ model }: { model: ReturnType<typeof useSignPdf>
   return (
     <div className="flex min-w-0 flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-base font-medium">Pages</h2>
+        <h2 className="text-base font-medium">{id ? "Halaman" : "Pages"}</h2>
         <span className="rounded-full bg-secondary px-3 py-1 text-xs font-medium text-secondary-foreground">
-          Adding to page {model.page}
+          {id ? `Menambahkan ke halaman ${model.page}` : `Adding to page ${model.page}`}
         </span>
       </div>
       <p className="text-xs text-muted-foreground">
-        Scroll to a page, then drag signatures to move or resize them. Hold Shift to keep
-        proportions.
+        {id
+          ? "Gulir ke halaman, lalu seret tanda tangan untuk memindahkan atau mengubah ukurannya. Tahan Shift agar proporsinya tetap."
+          : "Scroll to a page, then drag signatures to move or resize them. Hold Shift to keep proportions."}
       </p>
       <section
         ref={scrollRef}
         className="h-[70vh] overflow-auto rounded-xl bg-surface-container p-3"
-        aria-label="PDF pages"
+        aria-label={id ? "Halaman PDF" : "PDF pages"}
         // Keyboard users need focus on the scrollable page list to scroll it.
         // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex
         tabIndex={0}

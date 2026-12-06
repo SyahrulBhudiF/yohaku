@@ -20,28 +20,28 @@ type WorkerResponse =
       readonly message: string
     }
 
-const pending = new Map<number, PendingRequest>()
-let worker: Worker | null = null
+const slots: Array<{ worker: Worker; pending: Map<number, PendingRequest> } | undefined> = []
 let nextId = 1
 
-const failAll = (message: string) => {
-  for (const request of pending.values()) {
-    request.reject(message)
-  }
+const getSlot = (index: number) => {
+  const existing = slots[index]
 
-  pending.clear()
-  worker?.terminate()
-  worker = null
-}
-
-export const getXlsxPdfWorker = () => {
-  if (worker) {
-    return worker
-  }
+  if (existing) return existing
 
   const instance = new Worker(new URL("./xlsx-pdf-worker.ts", import.meta.url), {
     type: "module",
   })
+  const pending = new Map<number, PendingRequest>()
+  const slot = { worker: instance, pending }
+
+  const failAll = (message: string) => {
+    for (const request of pending.values()) request.reject(message)
+
+    pending.clear()
+    instance.terminate()
+
+    if (slots[index] === slot) slots[index] = undefined
+  }
 
   instance.onmessage = ({ data }: MessageEvent<WorkerResponse>) => {
     if (data.type === "ready") {
@@ -71,10 +71,12 @@ export const getXlsxPdfWorker = () => {
     failAll("The Excel-to-PDF worker returned an unreadable message.")
   }
 
-  worker = instance
+  slots[index] = slot
 
-  return instance
+  return slot
 }
+
+export const getXlsxPdfWorker = () => getSlot(0).worker
 
 export const convertXlsxInWorker = (
   bytes: Uint8Array,
@@ -88,16 +90,22 @@ export const convertXlsxInWorker = (
         ? (bytes as Uint8Array<ArrayBuffer>)
         : bytes.slice()
 
-    nextId += 1
-    pending.set(id, { resolve, reject })
-
     try {
-      getXlsxPdfWorker().postMessage(
-        { type: "convert", id, bytes: data.buffer, pageSize, orientation },
-        [data.buffer],
-      )
+      const slot = getSlot((slots[0]?.pending.size ?? 0) > (slots[1]?.pending.size ?? 0) ? 1 : 0)
+
+      nextId += 1
+      slot.pending.set(id, { resolve, reject })
+
+      try {
+        slot.worker.postMessage(
+          { type: "convert", id, bytes: data.buffer, pageSize, orientation },
+          [data.buffer],
+        )
+      } catch (cause) {
+        slot.pending.delete(id)
+        throw cause
+      }
     } catch (cause) {
-      pending.delete(id)
       reject(cause instanceof Error ? cause.message : "Could not start the Excel converter.")
     }
   })

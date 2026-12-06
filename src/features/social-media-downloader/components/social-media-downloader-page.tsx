@@ -10,6 +10,7 @@ import {
 } from "lucide-react"
 import { useState } from "react"
 
+import { ProcessingErrorMessage } from "@/components/processing-error-message"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
@@ -22,6 +23,7 @@ import {
   type SocialMediaPlatform,
   type SocialMediaUrlFormValues,
 } from "@/libs/schemas/social-media"
+import { useLocale } from "@/libs/stores/locale"
 import { formatBytes } from "@/libs/utils/format"
 import {
   formatDuration,
@@ -39,6 +41,8 @@ const PLATFORM_LABELS: Record<SocialMediaPlatform, string> = {
 }
 
 export function SocialMediaDownloaderPage() {
+  const locale = useLocale((state) => state.locale)
+  const id = locale === "id"
   const model = useSocialMediaDownloader()
   const [validationError, setValidationError] = useState<string | null>(null)
   const [mode, setMode] = useState<"video" | "mp3">("video")
@@ -83,21 +87,30 @@ export function SocialMediaDownloaderPage() {
   const duration = formatDuration(resolved?.info.duration ?? null)
   const progressLabel =
     model.progress.phase === "convert"
-      ? "Converting audio to MP3…"
+      ? id
+        ? "Mengonversi audio ke MP3…"
+        : "Converting audio to MP3…"
       : model.progress.phase === "merge"
-        ? "Combining video and audio…"
-        : "Downloading media…"
+        ? id
+          ? "Menggabungkan video dan audio…"
+          : "Combining video and audio…"
+        : id
+          ? "Mengunduh media…"
+          : "Downloading media…"
   const isPending = model.resolve.isPending || model.download.isPending
 
   return (
-    <main className="mx-auto flex w-full max-w-3xl flex-col gap-6">
+    <div lang={locale} className="mx-auto flex w-full max-w-3xl flex-col gap-6">
       <ToolPageHeader id="social-media-downloader" japanese="動画をダウンロード">
         <h1 className="text-3xl font-normal tracking-tight">
-          YouTube, Instagram &amp; Facebook downloader
+          {id
+            ? "Unduh video YouTube, Instagram, dan Facebook"
+            : "YouTube, Instagram & Facebook downloader"}
         </h1>
         <p className="text-muted-foreground">
-          Paste a public YouTube, Instagram, or Facebook link and save the video or extract an MP3.
-          Media is streamed through Yohaku and processed in your browser.
+          {id
+            ? "Tempel tautan publik dari YouTube, Instagram, atau Facebook untuk menyimpan video atau mengambil audionya sebagai MP3. Media diteruskan melalui Yohaku dan diproses di browser Anda."
+            : "Paste a public YouTube, Instagram, or Facebook link and save the video or extract an MP3. Media is streamed through Yohaku and processed in your browser."}
         </p>
       </ToolPageHeader>
 
@@ -116,7 +129,7 @@ export function SocialMediaDownloaderPage() {
                   htmlFor="social-media-url"
                   className="flex flex-col gap-2 text-sm font-medium"
                 >
-                  Video link
+                  {id ? "Tautan video" : "Video link"}
                   <Input
                     id="social-media-url"
                     type="url"
@@ -126,7 +139,10 @@ export function SocialMediaDownloaderPage() {
                     value={field.state.value}
                     onChange={(event) => field.handleChange(event.target.value)}
                     disabled={isPending}
-                    aria-invalid={Boolean(validationError)}
+                    aria-invalid={Boolean(validationError) || field.state.meta.errors.length > 0}
+                    aria-describedby={
+                      validationError || model.resolve.error ? "social-media-error" : undefined
+                    }
                   />
                 </label>
               )}
@@ -135,11 +151,21 @@ export function SocialMediaDownloaderPage() {
               <div className="flex items-center gap-2 text-sm text-muted-foreground">
                 <VideoIcon aria-hidden="true" className="size-4" />
                 <CameraIcon aria-hidden="true" className="size-4" />
-                <span>Public YouTube, Instagram and Facebook videos</span>
+                <span>
+                  {id
+                    ? "Video publik di YouTube, Instagram, dan Facebook"
+                    : "Public YouTube, Instagram and Facebook videos"}
+                </span>
               </div>
               <Button type="submit" disabled={isPending} aria-busy={isPending}>
                 <LinkIcon />
-                {model.resolve.isPending ? "Reading link…" : "Get video"}
+                {model.resolve.isPending
+                  ? id
+                    ? "Memeriksa tautan…"
+                    : "Reading link…"
+                  : id
+                    ? "Cari video"
+                    : "Get video"}
               </Button>
             </div>
           </form>
@@ -148,10 +174,11 @@ export function SocialMediaDownloaderPage() {
 
       {error && (
         <p
+          id="social-media-error"
           role="alert"
           className="rounded-lg bg-error-container p-3 text-sm text-on-error-container"
         >
-          {error}
+          <ProcessingErrorMessage>{error}</ProcessingErrorMessage>
         </p>
       )}
 
@@ -187,13 +214,15 @@ export function SocialMediaDownloaderPage() {
               >
                 <FileVideoIcon className="mt-0.5 size-5 shrink-0" />
                 <span className="flex flex-col gap-1">
-                  <span className="font-medium">Video file</span>
+                  <span className="font-medium">{id ? "File video" : "Video file"}</span>
                   <span className="text-xs text-muted-foreground">
                     {videoFormat
                       ? `${videoExtension(videoFormat.container, videoFormat.mime_type).toUpperCase()}${videoFormat.video?.height ? ` · ${videoFormat.video.height}p` : ""}${videoFormat.filesize ? ` · ${formatBytes(videoFormat.filesize)}` : ""}`
                       : mergedVideo
                         ? `${mergedVideo.container.toUpperCase()}${mergedVideo.video.video?.height ? ` · ${mergedVideo.video.video.height}p` : ""} · video + audio`
-                        : "No video stream is available"}
+                        : id
+                          ? "Video tidak tersedia"
+                          : "No video stream is available"}
                   </span>
                 </span>
               </button>
@@ -206,11 +235,13 @@ export function SocialMediaDownloaderPage() {
               >
                 <AudioLinesIcon className="mt-0.5 size-5 shrink-0" />
                 <span className="flex flex-col gap-1">
-                  <span className="font-medium">MP3 audio</span>
+                  <span className="font-medium">{id ? "Audio MP3" : "MP3 audio"}</span>
                   <span className="text-xs text-muted-foreground">
                     {audioFormat
-                      ? `192 kbps${audioFormat.audio?.bitrate ? ` · source ${Math.round(audioFormat.audio.bitrate / 1000)} kbps` : ""}`
-                      : "No audio stream is available"}
+                      ? `192 kbps${audioFormat.audio?.bitrate ? ` · ${id ? "sumber" : "source"} ${Math.round(audioFormat.audio.bitrate / 1000)} kbps` : ""}`
+                      : id
+                        ? "Audio tidak tersedia"
+                        : "No audio stream is available"}
                   </span>
                 </span>
               </button>
@@ -219,11 +250,15 @@ export function SocialMediaDownloaderPage() {
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-xs text-muted-foreground">
                 {mode === "mp3" &&
-                  `MP3 conversion uses up to ${MAX_SOCIAL_MEDIA_AUDIO_BYTES / 1024 / 1024} MB of source media.`}
+                  (id
+                    ? `Konversi ke MP3 mendukung media sumber hingga ${MAX_SOCIAL_MEDIA_AUDIO_BYTES / 1024 / 1024} MB.`
+                    : `MP3 conversion uses up to ${MAX_SOCIAL_MEDIA_AUDIO_BYTES / 1024 / 1024} MB of source media.`)}
                 {mode === "video" &&
                   !videoFormat &&
                   mergedVideo &&
-                  "Separate video and audio streams are combined in your browser."}
+                  (id
+                    ? "Video dan audio yang terpisah digabungkan di browser Anda."
+                    : "Separate video and audio streams are combined in your browser.")}
               </p>
               <Button
                 disabled={!selectedVideo || model.download.isPending}
@@ -235,13 +270,23 @@ export function SocialMediaDownloaderPage() {
                 <DownloadIcon />
                 {model.download.isPending
                   ? model.progress.phase === "convert"
-                    ? "Converting…"
+                    ? id
+                      ? "Mengonversi…"
+                      : "Converting…"
                     : model.progress.phase === "merge"
-                      ? "Combining…"
-                      : "Downloading…"
+                      ? id
+                        ? "Menggabungkan…"
+                        : "Combining…"
+                      : id
+                        ? "Mengunduh…"
+                        : "Downloading…"
                   : mode === "mp3"
-                    ? "Download MP3"
-                    : "Download video"}
+                    ? id
+                      ? "Unduh MP3"
+                      : "Download MP3"
+                    : id
+                      ? "Unduh video"
+                      : "Download video"}
               </Button>
             </div>
           </CardContent>
@@ -262,7 +307,7 @@ export function SocialMediaDownloaderPage() {
       {result?.kind === "saved" && (
         <Card className="bg-tertiary-container text-on-tertiary-container">
           <CardContent className="pt-4">
-            <p className="font-medium">Video saved</p>
+            <p className="font-medium">{id ? "Video tersimpan" : "Video saved"}</p>
             <p className="mt-1 text-sm">
               {result.fileName} · {formatBytes(result.outputBytes)}
             </p>
@@ -276,15 +321,21 @@ export function SocialMediaDownloaderPage() {
           fileName={fileResult.fileName}
           inputBytes={fileResult.inputBytes}
           outputBytes={fileResult.outputBytes}
-          detail={fileResult.fileName.endsWith(".mp3") ? "MP3 · 192 kbps" : "video file"}
+          detail={
+            fileResult.fileName.endsWith(".mp3")
+              ? "MP3 · 192 kbps"
+              : id
+                ? "File video"
+                : "video file"
+          }
         />
       )}
 
       <p className="rounded-xl bg-surface-container-low p-4 text-xs leading-relaxed text-muted-foreground">
-        Only public posts are supported; private, age-restricted, or region-blocked media will not
-        work. Download only content you own or are allowed to use. MP3 conversion is limited to{" "}
-        {MAX_SOCIAL_MEDIA_AUDIO_BYTES / 1024 / 1024} MB of source media.
+        {id
+          ? `Hanya unggahan publik yang didukung. Media pribadi, dengan batasan usia, atau yang diblokir di wilayah Anda tidak bisa diunduh. Unduh hanya konten milik Anda atau konten yang boleh Anda gunakan. Ukuran media sumber untuk konversi ke MP3 maksimal ${MAX_SOCIAL_MEDIA_AUDIO_BYTES / 1024 / 1024} MB.`
+          : `Only public posts are supported; private, age-restricted, or region-blocked media will not work. Download only content you own or are allowed to use. MP3 conversion is limited to ${MAX_SOCIAL_MEDIA_AUDIO_BYTES / 1024 / 1024} MB of source media.`}
       </p>
-    </main>
+    </div>
   )
 }

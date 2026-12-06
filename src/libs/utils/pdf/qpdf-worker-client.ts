@@ -71,7 +71,7 @@ const serializeInputs = (value: unknown): unknown => {
   return value
 }
 
-export const createQpdfWorkerClient = (): PdfQpdf => {
+export const createQpdfWorkerClient = (): PdfQpdf & { readonly close: () => void } => {
   let worker: Worker | null = null
   let nextId = 1
   const pending = new Map<number, PendingRequest>()
@@ -164,6 +164,7 @@ export const createQpdfWorkerClient = (): PdfQpdf => {
   }
 
   return {
+    close: () => failAll({ message: "The PDF processing worker was closed." }),
     compress: (input, options) =>
       call("compress", [input, serializableOptions(options)], options?.onProgress) as ReturnType<
         PdfQpdf["compress"]

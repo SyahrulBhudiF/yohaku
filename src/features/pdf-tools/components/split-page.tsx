@@ -4,6 +4,7 @@ import { Schema } from "effect"
 import { Loader2Icon, PlusIcon, ScissorsIcon, XIcon } from "lucide-react"
 import { useState } from "react"
 
+import { ProcessingErrorMessage } from "@/components/processing-error-message"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { ConversionResult } from "@/features/tools/components/conversion-result"
@@ -25,6 +26,7 @@ import {
   type PdfSplitMode,
   type PdfSplitRange,
 } from "@/libs/schemas/pdf"
+import { useLocale } from "@/libs/stores/locale"
 import { validatePageRanges, type PageRangesResult } from "@/libs/utils/pdf/ranges"
 import { splitPdf } from "../process"
 import { newPdfId, useSplitStore } from "../store"
@@ -33,10 +35,13 @@ import { PasswordPrompt } from "./password-prompt"
 import { PdfDropzone } from "./pdf-dropzone"
 import { PdfFileCard } from "./pdf-file-card"
 
-const SPLIT_MODE_LABEL: Record<PdfSplitMode, string> = {
-  every: "Every page",
-  chunks: "Every N pages",
-  ranges: "Custom ranges",
+const SPLIT_MODE_LABEL = {
+  en: { every: "Every page", chunks: "Every N pages", ranges: "Custom ranges" },
+  id: {
+    every: "Satu halaman per file",
+    chunks: "Beberapa halaman per file",
+    ranges: "Rentang pilihan",
+  },
 }
 
 const buildRanges = (rows: ReadonlyArray<PdfSplitRange>, pageCount: number): PageRangesResult => {
@@ -49,6 +54,9 @@ const buildRanges = (rows: ReadonlyArray<PdfSplitRange>, pageCount: number): Pag
 }
 
 export function SplitPage() {
+  const locale = useLocale((state) => state.locale)
+  const id = locale === "id"
+  const modeLabel = SPLIT_MODE_LABEL[locale]
   const { file, result, setFile, setResult, clearResult, reset } = useSplitStore()
   const split = useMutation({
     mutationFn: splitPdf,
@@ -152,9 +160,11 @@ export function SplitPage() {
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
       <ToolPageHeader id="pdf-split" japanese="PDFを分割">
-        <h1 className="text-3xl font-normal tracking-tight">Split PDF</h1>
+        <h1 className="text-3xl font-normal tracking-tight">{id ? "Pisahkan PDF" : "Split PDF"}</h1>
         <p className="text-muted-foreground">
-          Split a PDF by page ranges. Multiple results download together as a ZIP.
+          {id
+            ? "Pisahkan PDF berdasarkan rentang halaman. Jika hasilnya lebih dari satu file, unduh semuanya sebagai ZIP."
+            : "Split a PDF by page ranges. Multiple results download together as a ZIP."}
         </p>
       </ToolPageHeader>
 
@@ -162,8 +172,8 @@ export function SplitPage() {
         <PdfDropzone
           disabled={pdf.isReading}
           onFiles={(incoming) => void pdf.select(incoming)}
-          hint={`PDF only · up to ${MAX_PDF_BYTES / 1024 / 1024} MB`}
-          label={pdf.isReading ? "Reading PDF…" : undefined}
+          hint={`${id ? "PDF · maks." : "PDF only · up to"} ${MAX_PDF_BYTES / 1024 / 1024} MB`}
+          label={pdf.isReading ? (id ? "Membaca PDF…" : "Reading PDF…") : undefined}
         />
       )}
 
@@ -176,6 +186,12 @@ export function SplitPage() {
           onUnlock={(password) => void pdf.unlock(password)}
           onRemove={pdf.remove}
         />
+      )}
+
+      {!file && !pdf.pending && pdf.error && (
+        <InlineError>
+          <ProcessingErrorMessage>{pdf.error}</ProcessingErrorMessage>
+        </InlineError>
       )}
 
       {file && (
@@ -193,18 +209,20 @@ export function SplitPage() {
             <form.Field name="mode">
               {(field) => (
                 <div className="flex flex-col gap-2">
-                  <span className="text-sm font-medium">Split mode</span>
+                  <span id="pdf-split-mode-label" className="text-sm font-medium">
+                    {id ? "Cara memisahkan" : "Split mode"}
+                  </span>
                   <Select
                     value={field.state.value}
                     onValueChange={(value) => field.handleChange(value as PdfSplitMode)}
                   >
-                    <SelectTrigger className="w-full" aria-label="Split mode">
-                      <SelectValue>{SPLIT_MODE_LABEL[field.state.value]}</SelectValue>
+                    <SelectTrigger className="w-full" aria-labelledby="pdf-split-mode-label">
+                      <SelectValue>{modeLabel[field.state.value]}</SelectValue>
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="every">Every page</SelectItem>
-                      <SelectItem value="chunks">Every N pages</SelectItem>
-                      <SelectItem value="ranges">Custom ranges</SelectItem>
+                      <SelectItem value="every">{modeLabel.every}</SelectItem>
+                      <SelectItem value="chunks">{modeLabel.chunks}</SelectItem>
+                      <SelectItem value="ranges">{modeLabel.ranges}</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
@@ -216,7 +234,7 @@ export function SplitPage() {
                 {(field) => (
                   <div className="flex flex-col gap-2">
                     <label htmlFor="pages-per-file" className="text-sm font-medium">
-                      Pages per file
+                      {id ? "Halaman per file" : "Pages per file"}
                     </label>
                     <Input
                       id="pages-per-file"
@@ -224,16 +242,25 @@ export function SplitPage() {
                       min={1}
                       max={file.pageCount}
                       value={field.state.value}
+                      aria-invalid={field.state.meta.errors.length > 0}
+                      aria-describedby={
+                        field.state.meta.errors.length > 0
+                          ? "pages-per-file-summary pages-per-file-error"
+                          : "pages-per-file-summary"
+                      }
                       onChange={(event) => field.handleChange(Number(event.target.value))}
                       className="w-40"
                     />
-                    <p className="text-xs text-muted-foreground">
-                      Creates {Math.ceil(file.pageCount / pagesPerFile)}{" "}
-                      {Math.ceil(file.pageCount / pagesPerFile) === 1 ? "PDF" : "PDFs"}.
+                    <p id="pages-per-file-summary" className="text-xs text-muted-foreground">
+                      {id
+                        ? `Menghasilkan ${outputCount} PDF.`
+                        : `Creates ${outputCount} ${outputCount === 1 ? "PDF" : "PDFs"}.`}
                     </p>
                     {field.state.meta.errors.length > 0 && (
-                      <p role="alert" className="text-sm text-error">
-                        Pages per file must be between 1 and {file.pageCount}.
+                      <p id="pages-per-file-error" role="alert" className="text-sm text-error">
+                        {id
+                          ? `Masukkan jumlah halaman antara 1 dan ${file.pageCount}.`
+                          : `Pages per file must be between 1 and ${file.pageCount}.`}
                       </p>
                     )}
                   </div>
@@ -254,17 +281,23 @@ export function SplitPage() {
 
                   return (
                     <div className="flex flex-col gap-3">
-                      <span className="text-sm font-medium">Page ranges</span>
+                      <span className="text-sm font-medium">
+                        {id ? "Rentang halaman" : "Page ranges"}
+                      </span>
                       {rows.map((row, index) => (
                         <div key={row.id} className="flex items-end gap-2">
-                          <span className="flex flex-1 flex-col gap-1 text-xs text-muted-foreground">
-                            From
+                          <label className="flex flex-1 flex-col gap-1 text-xs text-muted-foreground">
+                            {id ? "Dari" : "From"}
                             <Input
                               type="number"
                               min={1}
                               max={file.pageCount}
                               value={row.start}
-                              aria-label={`Range ${index + 1} start page`}
+                              aria-label={
+                                id
+                                  ? `Halaman awal rentang ${index + 1}`
+                                  : `Range ${index + 1} start page`
+                              }
                               onChange={(event) =>
                                 field.handleChange(
                                   rows.map((entry) =>
@@ -275,15 +308,19 @@ export function SplitPage() {
                                 )
                               }
                             />
-                          </span>
-                          <span className="flex flex-1 flex-col gap-1 text-xs text-muted-foreground">
-                            To
+                          </label>
+                          <label className="flex flex-1 flex-col gap-1 text-xs text-muted-foreground">
+                            {id ? "Sampai" : "To"}
                             <Input
                               type="number"
                               min={1}
                               max={file.pageCount}
                               value={row.end}
-                              aria-label={`Range ${index + 1} end page`}
+                              aria-label={
+                                id
+                                  ? `Halaman akhir rentang ${index + 1}`
+                                  : `Range ${index + 1} end page`
+                              }
                               onChange={(event) =>
                                 field.handleChange(
                                   rows.map((entry) =>
@@ -294,7 +331,7 @@ export function SplitPage() {
                                 )
                               }
                             />
-                          </span>
+                          </label>
                           <Button
                             type="button"
                             variant="ghost"
@@ -302,7 +339,9 @@ export function SplitPage() {
                             onClick={() =>
                               field.handleChange(rows.filter((entry) => entry.id !== row.id))
                             }
-                            aria-label={`Remove range ${index + 1}`}
+                            aria-label={
+                              id ? `Hapus rentang ${index + 1}` : `Remove range ${index + 1}`
+                            }
                           >
                             <XIcon />
                           </Button>
@@ -323,7 +362,7 @@ export function SplitPage() {
                           ])
                         }
                       >
-                        <PlusIcon /> Add range
+                        <PlusIcon /> {id ? "Tambah rentang" : "Add range"}
                       </Button>
                     </div>
                   )
@@ -335,20 +374,32 @@ export function SplitPage() {
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-surface-container-low px-4 py-3 text-sm">
             <span className="flex items-center gap-2 font-medium">
               <ScissorsIcon className="size-4" />
-              {outputCount} {outputCount === 1 ? "PDF" : "PDFs"}
+              {outputCount} {id || outputCount === 1 ? "PDF" : "PDFs"}
             </span>
             <span className="text-xs text-muted-foreground">
-              {outputCount > 1 ? "Downloads as a ZIP" : "Downloads as a PDF"}
+              {outputCount > 1
+                ? id
+                  ? "Diunduh sebagai ZIP"
+                  : "Downloads as a ZIP"
+                : id
+                  ? "Diunduh sebagai PDF"
+                  : "Downloads as a PDF"}
             </span>
           </div>
 
           {outputCount > 1 && (
             <p className="text-xs text-muted-foreground">
-              Each output is a standalone PDF, so pages that share images can make the total larger.
+              {id
+                ? "Setiap hasil adalah PDF terpisah. Jika gambar yang sama muncul di beberapa file, ukuran total bisa lebih besar."
+                : "Each output is a standalone PDF, so pages that share images can make the total larger."}
             </p>
           )}
 
-          <InlineError>{errorMessage}</InlineError>
+          {errorMessage && (
+            <InlineError>
+              <ProcessingErrorMessage>{errorMessage}</ProcessingErrorMessage>
+            </InlineError>
+          )}
 
           {result && (
             <ConversionResult
@@ -356,19 +407,23 @@ export function SplitPage() {
               fileName={result.fileName}
               inputBytes={result.inputBytes}
               outputBytes={result.bytes}
-              detail={`${result.outputs ?? 1} ${(result.outputs ?? 1) === 1 ? "PDF" : "PDFs"}`}
+              detail={`${result.outputs ?? 1} ${id || (result.outputs ?? 1) === 1 ? "PDF" : "PDFs"}`}
             />
           )}
 
           <div className="flex justify-end gap-2">
             <Button variant="ghost" onClick={pdf.remove} disabled={split.isPending}>
-              <XIcon /> Remove PDF
+              <XIcon /> {id ? "Hapus PDF" : "Remove PDF"}
             </Button>
             <Button type="submit" form="split-form" disabled={split.isPending}>
               {split.isPending && <Loader2Icon className="animate-spin" />}
               {split.isPending
-                ? "Splitting…"
-                : `Split into ${outputCount} ${outputCount === 1 ? "PDF" : "PDFs"}`}
+                ? id
+                  ? "Memisahkan PDF…"
+                  : "Splitting…"
+                : id
+                  ? `Pisahkan menjadi ${outputCount} PDF`
+                  : `Split into ${outputCount} ${outputCount === 1 ? "PDF" : "PDFs"}`}
             </Button>
           </div>
         </>

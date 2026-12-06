@@ -23,6 +23,7 @@ import { useMemo, useState } from "react"
 import { createPortal } from "react-dom"
 
 import { Button } from "@/components/ui/button"
+import { useLocale } from "@/libs/stores/locale"
 import { cn } from "@/libs/utils/cn"
 import { formatBytes } from "@/libs/utils/format"
 import { useImagePreview } from "../use-image-preview"
@@ -58,10 +59,11 @@ interface ImageCardProps {
 }
 
 function ImageCard({ entry, index, onRemove, disabled }: ImageCardProps) {
+  const id = useLocale((state) => state.locale) === "id"
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: entry.id,
     data: { type: "image" },
-    attributes: { roleDescription: `Image ${index + 1}` },
+    attributes: { roleDescription: `${id ? "Gambar" : "Image"} ${index + 1}` },
     disabled,
   })
 
@@ -88,7 +90,7 @@ function ImageCard({ entry, index, onRemove, disabled }: ImageCardProps) {
           {...attributes}
           {...listeners}
           disabled={disabled}
-          aria-label={`Drag ${entry.name}`}
+          aria-label={`${id ? "Geser" : "Drag"} ${entry.name}`}
           className="shrink-0 cursor-grab touch-none text-on-surface-variant active:cursor-grabbing"
         >
           <GripVerticalIcon />
@@ -105,7 +107,7 @@ function ImageCard({ entry, index, onRemove, disabled }: ImageCardProps) {
           size="icon-sm"
           onClick={() => onRemove(entry.id)}
           disabled={disabled}
-          aria-label={`Remove ${entry.name}`}
+          aria-label={`${id ? "Hapus" : "Remove"} ${entry.name}`}
           className="ml-auto size-7 shrink-0 text-on-surface-variant hover:bg-error-container hover:text-on-error-container"
         >
           <XIcon />
@@ -151,6 +153,7 @@ interface ImageGridProps {
 }
 
 export function ImageGrid({ files, onReorder, onRemove, disabled = false }: ImageGridProps) {
+  const id = useLocale((state) => state.locale) === "id"
   const [activeId, setActiveId] = useState<string | null>(null)
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -165,7 +168,9 @@ export function ImageGrid({ files, onReorder, onRemove, disabled = false }: Imag
 
       return index < 0
         ? undefined
-        : `Picked up ${files[index]!.name} at position ${index + 1} of ${files.length}.`
+        : id
+          ? `${files[index]!.name} diangkat dari posisi ${index + 1} dari ${files.length}.`
+          : `Picked up ${files[index]!.name} at position ${index + 1} of ${files.length}.`
     },
     onDragOver({ active, over }) {
       if (!over) {
@@ -176,7 +181,9 @@ export function ImageGrid({ files, onReorder, onRemove, disabled = false }: Imag
       const overIndex = files.findIndex((item) => item.id === over.id)
 
       return file && overIndex >= 0
-        ? `${file.name} is over position ${overIndex + 1} of ${files.length}.`
+        ? id
+          ? `${file.name} berada di posisi ${overIndex + 1} dari ${files.length}.`
+          : `${file.name} is over position ${overIndex + 1} of ${files.length}.`
         : undefined
     },
     onDragEnd({ active, over }) {
@@ -185,14 +192,22 @@ export function ImageGrid({ files, onReorder, onRemove, disabled = false }: Imag
 
       return file
         ? overIndex < 0
-          ? `${file.name} dropped.`
-          : `${file.name} moved to position ${overIndex + 1} of ${files.length}.`
+          ? id
+            ? `${file.name} dilepas.`
+            : `${file.name} dropped.`
+          : id
+            ? `${file.name} dipindahkan ke posisi ${overIndex + 1} dari ${files.length}.`
+            : `${file.name} moved to position ${overIndex + 1} of ${files.length}.`
         : undefined
     },
     onDragCancel({ active }) {
       const file = files.find((item) => item.id === active.id)
 
-      return file ? `Moving ${file.name} cancelled.` : "Moving image cancelled."
+      return id
+        ? `Pemindahan ${file?.name ?? "gambar"} dibatalkan.`
+        : file
+          ? `Moving ${file.name} cancelled.`
+          : "Moving image cancelled."
     },
   }
 
@@ -223,7 +238,17 @@ export function ImageGrid({ files, onReorder, onRemove, disabled = false }: Imag
     <DndContext
       sensors={sensors}
       collisionDetection={closestCenter}
-      accessibility={{ announcements }}
+      accessibility={{
+        announcements,
+        ...(id
+          ? {
+              screenReaderInstructions: {
+                draggable:
+                  "Tekan Spasi untuk mengangkat gambar. Gunakan tombol panah untuk menggeser, tekan Spasi untuk meletakkan, atau Escape untuk membatalkan.",
+              },
+            }
+          : {}),
+      }}
       onDragStart={handleDragStart}
       onDragEnd={handleDragEnd}
       onDragCancel={() => setActiveId(null)}

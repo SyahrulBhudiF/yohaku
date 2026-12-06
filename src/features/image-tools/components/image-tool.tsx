@@ -4,6 +4,7 @@ import { Schema } from "effect"
 import { ArrowRightIcon, DownloadIcon, Loader2Icon, XIcon } from "lucide-react"
 import { useState } from "react"
 
+import { ProcessingErrorMessage } from "@/components/processing-error-message"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import {
@@ -23,6 +24,7 @@ import {
   type BatchConvertInput,
   type ImageToolFormValues,
 } from "@/libs/schemas/image"
+import { useLocale } from "@/libs/stores/locale"
 import { formatBytes } from "@/libs/utils/format"
 import { isPreviewableImageMime } from "@/libs/utils/image-preview"
 import { processImageSelection } from "../batch-process"
@@ -44,9 +46,6 @@ interface ImageToolProps {
 
 const isImageFormat = Schema.is(Schema.Literals(IMAGE_FORMATS))
 
-const formatLabel = (format: ImageToolFormValues["format"]) =>
-  format === "original" ? "Keep original" : format === "svg" ? "SVG" : format.toUpperCase()
-
 const toChoice = (value: string | null): ImageToolFormValues["format"] | null => {
   if (value === "original" || value === "svg") {
     return value
@@ -64,14 +63,19 @@ function ResultPreview({
   readonly mimeType: string
   readonly fileName: string
 }) {
+  const id = useLocale((state) => state.locale) === "id"
   const [failed, setFailed] = useState(false)
 
   if (!isPreviewableImageMime(mimeType) || failed) {
     return (
       <p className="text-sm">
-        {failed
-          ? "This result could not be previewed in your browser. Download it to view the file."
-          : "This format has no browser preview. Download the file to view it."}
+        {id
+          ? failed
+            ? "Browser tidak dapat menampilkan pratinjau hasil ini. Unduh file untuk membukanya."
+            : "Pratinjau tidak tersedia untuk format ini. Unduh file untuk membukanya."
+          : failed
+            ? "This result could not be previewed in your browser. Download it to view the file."
+            : "This format has no browser preview. Download the file to view it."}
       </p>
     )
   }
@@ -79,7 +83,7 @@ function ResultPreview({
   return (
     <img
       src={url}
-      alt={`Result preview of ${fileName}`}
+      alt={id ? `Pratinjau hasil ${fileName}` : `Result preview of ${fileName}`}
       className="max-h-72 w-full rounded-md bg-surface-container object-contain"
       onError={() => setFailed(true)}
     />
@@ -95,6 +99,8 @@ export function ImageTool({
   allowSvg = false,
   actionLabel,
 }: ImageToolProps) {
+  const locale = useLocale((state) => state.locale)
+  const id = locale === "id"
   const { files, result, addFiles, removeFile, reset, setResult, clearResult } = useStore()
   const single = files.length === 1 ? files[0] : undefined
   const batchResult = result && "zipBytes" in result ? result : null
@@ -132,17 +138,14 @@ export function ImageTool({
   })
   const format = useFormStore(form.store, (state) => state.values.format)
   const busy = prepare.isPending || mutation.isPending
-  const bulk = mode === "convert"
-  const batchHint = `PNG, JPEG, WebP, AVIF, HEIC, GIF or TIFF · up to ${MAX_IMAGE_FILES} images · ${MAX_IMAGE_TOTAL_BYTES / 1024 / 1024} MB total`
+  const batchHint = id
+    ? `PNG, JPEG, WebP, AVIF, HEIC, GIF, atau TIFF · maksimal ${MAX_IMAGE_FILES} gambar · total ${MAX_IMAGE_TOTAL_BYTES / 1024 / 1024} MB`
+    : `PNG, JPEG, WebP, AVIF, HEIC, GIF or TIFF · up to ${MAX_IMAGE_FILES} images · ${MAX_IMAGE_TOTAL_BYTES / 1024 / 1024} MB total`
+  const originalLabel = id ? "Pertahankan format asli" : "Keep original"
+  const qualityLabel = id ? "Kualitas" : "Quality"
   const handleFiles = (incoming: ReadonlyArray<File>) => {
     mutation.reset()
     preloadImageToolFormat(format)
-
-    if (!bulk) {
-      addFiles(incoming)
-
-      return
-    }
 
     prepare.mutate(
       {
@@ -165,12 +168,20 @@ export function ImageTool({
     imageResult?.mimeType === "image/svg+xml"
       ? "SVG"
       : saved > 0
-        ? `${saved}% smaller`
+        ? id
+          ? `${saved}% lebih kecil`
+          : `${saved}% smaller`
         : saved === 0
           ? mode === "compress"
-            ? "Already optimized"
-            : "Same size"
-          : `${-saved}% larger`
+            ? id
+              ? "Sudah optimal"
+              : "Already optimized"
+            : id
+              ? "Ukuran sama"
+              : "Same size"
+          : id
+            ? `${-saved}% lebih besar`
+            : `${-saved}% larger`
   const error = mutation.error?.message ?? prepare.error?.message ?? prepare.data?.errors[0]
   const handleReset = () => {
     mutation.reset()
@@ -179,7 +190,7 @@ export function ImageTool({
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
+    <div lang={locale} className="mx-auto flex w-full max-w-3xl flex-col gap-6">
       <ToolPageHeader
         id={mode === "convert" ? "image-convert" : "image-compress"}
         japanese={mode === "convert" ? "画像変換" : "画像圧縮"}
@@ -188,27 +199,25 @@ export function ImageTool({
         <p className="text-muted-foreground">{description}</p>
       </ToolPageHeader>
 
-      {(bulk || files.length === 0) && (
-        <Dropzone
-          multiple={bulk}
-          compact={files.length > 0}
-          disabled={busy}
-          onFiles={handleFiles}
-          {...(prepare.isPending
-            ? { label: "Reading images…" }
-            : files.length > 0
-              ? { label: "Add more images" }
-              : {})}
-          {...(bulk ? { hint: batchHint } : {})}
-        />
-      )}
+      <Dropzone
+        multiple
+        compact={files.length > 0}
+        disabled={busy}
+        onFiles={handleFiles}
+        {...(prepare.isPending
+          ? { label: id ? "Membaca gambar…" : "Reading images…" }
+          : files.length > 0
+            ? { label: id ? "Tambah gambar" : "Add more images" }
+            : {})}
+        hint={batchHint}
+      />
 
       {error && (
         <p
           role="alert"
           className="rounded-md bg-error-container px-4 py-3 text-sm text-on-error-container"
         >
-          {error}
+          <ProcessingErrorMessage>{error}</ProcessingErrorMessage>
         </p>
       )}
 
@@ -216,7 +225,7 @@ export function ImageTool({
         <BatchImageGrid
           files={files}
           result={batchResult}
-          mode="convert"
+          mode={mode}
           disabled={busy}
           onRemove={(id) => {
             mutation.reset()
@@ -230,26 +239,32 @@ export function ImageTool({
         <Card>
           <CardHeader>
             <CardTitle className="truncate text-base">
-              {single?.name ?? `${files.length} images`}
+              {single?.name ?? `${files.length} ${id ? "gambar" : "images"}`}
             </CardTitle>
             <CardDescription>
               {single
                 ? formatBytes(single.size)
-                : "One output format for all images. Download results as a ZIP."}
+                : id
+                  ? "Pakai satu format hasil untuk semua gambar. Unduh hasilnya sebagai ZIP."
+                  : "One output format for all images. Download results as a ZIP."}
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-6">
             {preview.url ? (
               <img
                 src={preview.url}
-                alt="Selected file preview"
+                alt={id ? "Pratinjau file yang dipilih" : "Selected file preview"}
                 className="max-h-72 w-full rounded-md bg-surface-container object-contain"
               />
             ) : preview.isPending ? (
-              <p className="text-sm text-muted-foreground">Preparing HEIC preview…</p>
+              <p className="text-sm text-muted-foreground">
+                {id ? "Menyiapkan pratinjau HEIC…" : "Preparing HEIC preview…"}
+              </p>
             ) : preview.error ? (
               <p className="text-sm text-muted-foreground">
-                Preview unavailable; conversion still works.
+                {id
+                  ? "Pratinjau tidak tersedia, tetapi gambar tetap bisa dikonversi."
+                  : "Preview unavailable; conversion still works."}
               </p>
             ) : null}
 
@@ -264,7 +279,9 @@ export function ImageTool({
               <form.Field name="format">
                 {(field) => (
                   <div className="flex flex-col gap-2">
-                    <span className="text-sm font-medium">Output format</span>
+                    <label htmlFor="image-tool-format" className="text-sm font-medium">
+                      {id ? "Format hasil" : "Output format"}
+                    </label>
                     <Select
                       value={field.state.value}
                       disabled={busy}
@@ -275,12 +292,16 @@ export function ImageTool({
                         preloadImageToolFormat(choice)
                       }}
                     >
-                      <SelectTrigger className="w-full" aria-label="Image format">
-                        <SelectValue>{formatLabel(field.state.value)}</SelectValue>
+                      <SelectTrigger id="image-tool-format" className="w-full">
+                        <SelectValue>
+                          {field.state.value === "original"
+                            ? originalLabel
+                            : field.state.value.toUpperCase()}
+                        </SelectValue>
                       </SelectTrigger>
                       <SelectContent>
                         {allowOriginalFormat && (
-                          <SelectItem value="original">Keep original</SelectItem>
+                          <SelectItem value="original">{originalLabel}</SelectItem>
                         )}
                         {allowSvg && <SelectItem value="svg">SVG</SelectItem>}
                         {IMAGE_FORMATS.map((item) => (
@@ -296,9 +317,13 @@ export function ImageTool({
 
               {format === "svg" ? (
                 <div className="flex flex-col gap-2">
-                  <span className="text-sm font-medium">Tracing</span>
+                  <span className="text-sm font-medium">
+                    {id ? "Penelusuran gambar" : "Tracing"}
+                  </span>
                   <p className="text-xs text-muted-foreground">
-                    High-detail trace at up to 1024 px.
+                    {id
+                      ? "Telusuri detail gambar hingga 1024 px."
+                      : "High-detail trace at up to 1024 px."}
                   </p>
                 </div>
               ) : (
@@ -306,7 +331,7 @@ export function ImageTool({
                   {(field) => (
                     <div className="flex flex-col gap-4">
                       <span className="flex justify-between text-sm font-medium">
-                        Quality{" "}
+                        {qualityLabel}{" "}
                         <span className="text-muted-foreground tabular-nums">
                           {field.state.value}
                         </span>
@@ -316,7 +341,13 @@ export function ImageTool({
                         max={100}
                         value={[field.state.value]}
                         disabled={busy}
-                        aria-label="Quality"
+                        aria-label={qualityLabel}
+                        aria-invalid={field.state.meta.errors.length > 0}
+                        aria-describedby={
+                          field.state.meta.errors.length > 0
+                            ? "image-tool-quality-error"
+                            : undefined
+                        }
                         onValueChange={(value) =>
                           field.handleChange(
                             Array.isArray(value) ? (value[0] ?? field.state.value) : value,
@@ -324,13 +355,19 @@ export function ImageTool({
                         }
                       />
                       <p className="text-xs text-muted-foreground">
-                        PNG and TIFF are lossless. Quality sets JPEG, WebP and AVIF strength and the
-                        GIF palette. Animated GIFs and WebPs keep their frames when the output is
-                        GIF or WebP.
+                        {id
+                          ? "PNG dan TIFF tidak mengurangi kualitas gambar. Setelan kualitas menentukan tingkat kompresi JPEG, WebP, dan AVIF, serta palet warna GIF. Animasi tetap utuh jika hasilnya dalam format GIF atau WebP."
+                          : "PNG and TIFF are lossless. Quality sets JPEG, WebP and AVIF strength and the GIF palette. Animated GIFs and WebPs keep their frames when the output is GIF or WebP."}
                       </p>
                       {field.state.meta.errors.length > 0 && (
-                        <p role="alert" className="text-sm text-error">
-                          Quality must be a whole number from 1 to 100.
+                        <p
+                          id="image-tool-quality-error"
+                          role="alert"
+                          className="text-sm text-error"
+                        >
+                          {id
+                            ? "Kualitas harus berupa bilangan bulat antara 1 dan 100."
+                            : "Quality must be a whole number from 1 to 100."}
                         </p>
                       )}
                     </div>
@@ -343,7 +380,9 @@ export function ImageTool({
               <div className="flex flex-col gap-3 rounded-lg bg-tertiary-container p-4 text-on-tertiary-container">
                 {imageResult && (
                   <>
-                    <span className="text-sm font-medium">Result preview</span>
+                    <span className="text-sm font-medium">
+                      {id ? "Pratinjau hasil" : "Result preview"}
+                    </span>
                     <ResultPreview key={imageResult.url} {...imageResult} />
                     <div className="flex items-center gap-3 text-sm">
                       <span className="tabular-nums">{formatBytes(imageResult.originalBytes)}</span>
@@ -357,15 +396,20 @@ export function ImageTool({
                 )}
                 {batchResult && (
                   <>
-                    <p className="text-sm font-medium">
-                      ZIP ready · {batchResult.items.length} converted ·{" "}
-                      {formatBytes(batchResult.zipBytes)}
-                    </p>
+                    <output className="text-sm font-medium">
+                      {id
+                        ? `ZIP siap diunduh · ${batchResult.items.length} gambar ${mode === "compress" ? "dikompres" : "dikonversi"}`
+                        : `ZIP ready · ${batchResult.items.length} ${mode === "compress" ? "compressed" : "converted"}`}{" "}
+                      · {formatBytes(batchResult.zipBytes)}
+                    </output>
                     {batchResult.failures.length > 0 && (
-                      <ul className="flex flex-col gap-1 text-sm" aria-label="Skipped images">
+                      <ul
+                        className="flex flex-col gap-1 text-sm"
+                        aria-label={id ? "Gambar yang dilewati" : "Skipped images"}
+                      >
                         {batchResult.failures.map(({ id, name, message }) => (
                           <li key={id}>
-                            {name}: {message}
+                            {name}: <ProcessingErrorMessage>{message}</ProcessingErrorMessage>
                           </li>
                         ))}
                       </ul>
@@ -377,28 +421,31 @@ export function ImageTool({
                     <a
                       href={result.url}
                       download={result.fileName}
-                      aria-label={`Download ${result.fileName}`}
+                      aria-label={`${id ? "Unduh" : "Download"} ${result.fileName}`}
                     />
                   }
                   nativeButton={false}
                   className="max-w-full self-start whitespace-normal break-all"
                 >
-                  <DownloadIcon /> {batchResult ? "Download ZIP" : `Download ${result.fileName}`}
+                  <DownloadIcon /> {id ? "Unduh" : "Download"}{" "}
+                  {batchResult ? "ZIP" : result.fileName}
                 </Button>
               </div>
             )}
 
             <div className="flex flex-wrap justify-end gap-2">
               <Button variant="ghost" onClick={handleReset} disabled={busy}>
-                <XIcon /> {single ? "Remove" : "Clear"}
+                <XIcon /> {id ? (single ? "Hapus" : "Hapus semua") : single ? "Remove" : "Clear"}
               </Button>
               <Button type="submit" form="image-tool-form" disabled={busy}>
                 {mutation.isPending && <Loader2Icon className="animate-spin" />}
                 {mutation.isPending
-                  ? "Working…"
+                  ? id
+                    ? "Memproses…"
+                    : "Working…"
                   : single
                     ? actionLabel
-                    : `${actionLabel} ${files.length} images`}
+                    : `${actionLabel} ${files.length} ${id ? "gambar" : "images"}`}
               </Button>
             </div>
           </CardContent>

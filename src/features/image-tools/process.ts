@@ -3,6 +3,7 @@ import { Effect, Result } from "effect"
 import { FileTooLargeError, ImageProcessingError } from "@/infrastructure/errors/image"
 import { PdfProcessingError } from "@/infrastructure/errors/pdf"
 import { runEffect } from "@/infrastructure/runtime"
+import { processFileBatch } from "@/infrastructure/services/file-batch"
 import { ImageProcessor } from "@/infrastructure/services/image-processor"
 import { PdfProcessor } from "@/infrastructure/services/pdf-processor"
 import { removeBackground } from "@/libs/utils/background-removal"
@@ -437,51 +438,64 @@ export interface RemoveBackgroundOutput {
   readonly height: number
 }
 
+const removeBackgroundProgram = (input: RemoveBackgroundInput) =>
+  Effect.gen(function* () {
+    if (input.file.size > MAX_IMAGE_BYTES) {
+      return yield* new ImageProcessingError({
+        message: `Images can be at most ${MAX_IMAGE_BYTES / 1024 / 1024} MB.`,
+      })
+    }
+
+    const size = yield* Effect.tryPromise({
+      try: () => readImageSize(input.file),
+      catch: () =>
+        new ImageProcessingError({
+          message: "Could not read this image. Try a PNG, JPEG, or WebP.",
+        }),
+    })
+
+    if (size.width * size.height > MAX_IMAGE_PIXELS) {
+      return yield* new ImageProcessingError({
+        message: "Use an image under 24 megapixels for background removal.",
+      })
+    }
+
+    const blob = yield* removeBackground(input.file)
+
+    const outputSize = yield* Effect.tryPromise({
+      try: () => readImageSize(blob),
+      catch: () =>
+        new ImageProcessingError({
+          message: "Could not read the transparent PNG.",
+        }),
+    })
+
+    return {
+      blob,
+      fileName: `${fileBaseName(input.file.name)}-transparent.png`,
+      mimeType: "image/png",
+      bytes: blob.size,
+      inputBytes: input.file.size,
+      width: outputSize.width,
+      height: outputSize.height,
+    }
+  })
+
 export const removeImageBackground = (
   input: RemoveBackgroundInput,
-): Promise<RemoveBackgroundOutput> =>
+): Promise<RemoveBackgroundOutput> => runEffect(removeBackgroundProgram(input))
+
+export const removeImageBackgroundBatch = (files: ReadonlyArray<File>) =>
   runEffect(
-    Effect.gen(function* () {
-      if (input.file.size > MAX_IMAGE_BYTES) {
-        return yield* new ImageProcessingError({
-          message: `Images can be at most ${MAX_IMAGE_BYTES / 1024 / 1024} MB.`,
-        })
-      }
+    processFileBatch(files, "transparent-images.zip", (file) =>
+      Effect.gen(function* () {
+        const checked = yield* validateRemoveBackgroundProgram(file)
 
-      const size = yield* Effect.tryPromise({
-        try: () => readImageSize(input.file),
-        catch: () =>
-          new ImageProcessingError({
-            message: "Could not read this image. Try a PNG, JPEG, or WebP.",
-          }),
-      })
+        if (!checked.ok) return yield* new ImageProcessingError({ message: checked.message })
 
-      if (size.width * size.height > MAX_IMAGE_PIXELS) {
-        return yield* new ImageProcessingError({
-          message: "Use an image under 24 megapixels for background removal.",
-        })
-      }
-
-      const blob = yield* removeBackground(input.file)
-
-      const outputSize = yield* Effect.tryPromise({
-        try: () => readImageSize(blob),
-        catch: () =>
-          new ImageProcessingError({
-            message: "Could not read the transparent PNG.",
-          }),
-      })
-
-      return {
-        blob,
-        fileName: `${fileBaseName(input.file.name)}-transparent.png`,
-        mimeType: "image/png",
-        bytes: blob.size,
-        inputBytes: input.file.size,
-        width: outputSize.width,
-        height: outputSize.height,
-      }
-    }),
+        return yield* removeBackgroundProgram({ file: checked.file })
+      }),
+    ),
   )
 
 export interface VectorizeImageInput {

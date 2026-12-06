@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router"
 import { ArrowUpRightIcon } from "lucide-react"
 import { useState } from "react"
 
+import { useLocale } from "@/libs/stores/locale"
 import { cn } from "@/libs/utils/cn"
 import { isIsolatedOcrPath, TOOLS, type ToolCategory, type ToolDefinition } from "../registry"
 import { ToolPictogram } from "./tool-pictogram"
@@ -13,6 +14,11 @@ const SECTIONS: ReadonlyArray<{
   readonly label: string
   readonly japanese: string
   readonly description: string
+  readonly indonesian: {
+    readonly title: string
+    readonly label: string
+    readonly description: string
+  }
 }> = [
   {
     id: "image",
@@ -21,6 +27,12 @@ const SECTIONS: ReadonlyArray<{
     japanese: "画像",
     description:
       "Convert, compress, resize, rotate, watermark, clean metadata, create icons, rasterize SVG, and turn images into PDFs.",
+    indonesian: {
+      title: "Alat gambar",
+      label: "Gambar",
+      description:
+        "Konversi, kompres, putar, dan ubah ukuran gambar. Tambahkan tanda air, hapus metadata, buat ikon, ubah SVG ke PNG atau WebP, atau simpan gambar sebagai PDF.",
+    },
   },
   {
     id: "pdf",
@@ -29,6 +41,12 @@ const SECTIONS: ReadonlyArray<{
     japanese: "PDF",
     description:
       "Work with PDF files: organize, protect, annotate, sign, extract, or convert them.",
+    indonesian: {
+      title: "Alat PDF",
+      label: "PDF",
+      description:
+        "Atur, lindungi, beri anotasi, tanda tangani, atau konversi PDF. Anda juga bisa mengambil halaman tertentu.",
+    },
   },
   {
     id: "document",
@@ -37,6 +55,12 @@ const SECTIONS: ReadonlyArray<{
     japanese: "文書",
     description:
       "Convert Markdown, Word, spreadsheets, JSON, CSV, and presentations to other formats.",
+    indonesian: {
+      title: "Alat dokumen",
+      label: "Dokumen",
+      description:
+        "Konversi Markdown, Word, spreadsheet, JSON, CSV, dan presentasi ke format lain.",
+    },
   },
   {
     id: "media",
@@ -44,6 +68,12 @@ const SECTIONS: ReadonlyArray<{
     label: "Media",
     japanese: "メディア",
     description: "Download public videos, extract MP3 audio, or convert local media.",
+    indonesian: {
+      title: "Alat media",
+      label: "Media",
+      description:
+        "Unduh video publik, ambil audio sebagai MP3, atau konversi file media di perangkat Anda.",
+    },
   },
 ]
 
@@ -51,10 +81,8 @@ const CATEGORY_ITEMS: ReadonlyArray<{
   readonly id: ToolCategory | "all"
   readonly label: string
   readonly japanese: string
-}> = [
-  { id: "all", label: "All", japanese: "すべて" },
-  ...SECTIONS.map(({ id, label, japanese }) => ({ id, label, japanese })),
-]
+  readonly indonesian: { readonly label: string }
+}> = [{ id: "all", label: "All", japanese: "すべて", indonesian: { label: "Semua" } }, ...SECTIONS]
 
 const JAPANESE_TITLES: Record<string, string> = {
   "qr-code": "QRコード作成・読取",
@@ -100,11 +128,14 @@ function ToolCard({
   tool,
   japanese,
   categoryLabel,
+  isIndonesian,
 }: {
   tool: ToolDefinition
   japanese: string
   categoryLabel: string
+  isIndonesian: boolean
 }) {
+  const { title, description } = isIndonesian ? tool.indonesian : tool
   const card = (
     <article
       className={cn(
@@ -124,12 +155,13 @@ function ToolCard({
             </>
           )}
         </span>
-        <h3 className="text-base leading-snug font-medium">{tool.title}</h3>
+        <h3 className="text-base leading-snug font-medium">{title}</h3>
         <p lang="ja" className="mt-0.5 text-xs text-muted-foreground">
           {JAPANESE_TITLES[tool.id]}
         </p>
         <p className="mt-2 text-sm text-muted-foreground">
-          {tool.to ? tool.description : `${tool.description} Coming soon.`}
+          {description}
+          {!tool.to && (isIndonesian ? " Segera hadir." : " Coming soon.")}
         </p>
       </div>
       <ToolPictogram id={tool.id} className="mr-2 size-20 shrink-0 sm:size-24" />
@@ -146,7 +178,7 @@ function ToolCard({
     <Link
       to={tool.to}
       reloadDocument={isIsolatedOcrPath(tool.to)}
-      aria-label={tool.title}
+      aria-label={title}
       className="tool-card-link rounded-md outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
     >
       {card}
@@ -158,9 +190,11 @@ function ToolCard({
 
 export function ToolGrid() {
   const [category, setCategory] = useState<ToolCategory | "all">("all")
+  const locale = useLocale((state) => state.locale)
+  const isIndonesian = locale === "id"
 
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-8">
+    <div lang={locale} className="mx-auto flex w-full max-w-5xl flex-col gap-8">
       <div className="relative isolate flex min-h-44 items-center overflow-hidden py-4 sm:aspect-3/1 sm:min-h-48 sm:py-8">
         <svg
           aria-hidden="true"
@@ -222,7 +256,7 @@ export function ToolGrid() {
         </svg>
         <div className="flex w-[65%] flex-col gap-2 sm:w-[57%] sm:-translate-y-2 lg:-translate-y-3">
           <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl lg:text-5xl">
-            Everyday tools.
+            {isIndonesian ? "Alat sehari-hari." : "Everyday tools."}
           </h1>
           <p lang="ja" className="text-sm text-muted-foreground lg:text-xl">
             日々のツール{" "}
@@ -232,8 +266,9 @@ export function ToolGrid() {
             />
           </p>
           <p className="mt-2 text-sm text-muted-foreground lg:text-base">
-            Convert PDFs to images, compress photos, and turn Office documents into PDFs with free
-            browser-based tools.
+            {isIndonesian
+              ? "Ubah PDF jadi gambar, kompres foto, dan ubah dokumen Office jadi PDF. Gratis, langsung di browser."
+              : "Convert PDFs to images, compress photos, and turn Office documents into PDFs with free browser-based tools."}
           </p>
           <p lang="ja" className="text-xs text-muted-foreground lg:text-sm">
             画像・文書・メディアなど、日々の作業を少しだけ軽くするツールです。
@@ -246,7 +281,7 @@ export function ToolGrid() {
       </div>
       <ToolSearch />
       <nav
-        aria-label="Tool categories"
+        aria-label={isIndonesian ? "Kategori alat" : "Tool categories"}
         className="flex flex-wrap items-start gap-x-8 gap-y-4 border-t border-outline-variant pt-4 sm:justify-between sm:gap-x-6"
       >
         {CATEGORY_ITEMS.map((item) => {
@@ -277,7 +312,7 @@ export function ToolGrid() {
                     : "border-transparent text-muted-foreground group-hover:text-foreground",
                 )}
               >
-                {item.label}
+                {isIndonesian ? item.indonesian.label : item.label}
               </span>
             </button>
           )
@@ -290,6 +325,8 @@ export function ToolGrid() {
 
         if (tools.length === 0) return null
 
+        const { title, label, description } = isIndonesian ? section.indonesian : section
+
         return (
           <section key={section.id} className="flex flex-col gap-4">
             <div className="border-t border-outline-variant pt-4">
@@ -297,16 +334,16 @@ export function ToolGrid() {
                 <span className="text-xs tabular-nums text-muted-foreground">
                   {String(sectionIndex + 1).padStart(2, "0")}
                 </span>
-                <h2 className="text-xl font-medium">{section.title}</h2>
+                <h2 className="text-xl font-medium">{title}</h2>
                 <span lang="ja" className="text-sm text-muted-foreground">
                   {section.japanese}
                 </span>
                 <span className="ml-auto text-xs text-muted-foreground">
-                  {String(tools.length).padStart(2, "0")} utilities
+                  {String(tools.length).padStart(2, "0")} {isIndonesian ? "alat" : "utilities"}
                 </span>
               </div>
               <div className="mt-3 border-t border-outline-variant pt-3">
-                <p className="text-sm text-muted-foreground">{section.description}</p>
+                <p className="text-sm text-muted-foreground">{description}</p>
               </div>
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
@@ -315,7 +352,8 @@ export function ToolGrid() {
                   key={tool.id}
                   tool={tool}
                   japanese={section.japanese}
-                  categoryLabel={section.label}
+                  categoryLabel={label}
+                  isIndonesian={isIndonesian}
                 />
               ))}
             </div>

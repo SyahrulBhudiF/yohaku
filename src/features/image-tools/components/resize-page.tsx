@@ -10,6 +10,7 @@ import {
 } from "lucide-react"
 import { useRef, useState } from "react"
 
+import { ProcessingErrorMessage } from "@/components/processing-error-message"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
@@ -32,6 +33,7 @@ import {
   type ImageResizeFormValues,
   type ImageResizeMode,
 } from "@/libs/schemas/image"
+import { useLocale } from "@/libs/stores/locale"
 import { preloadImageCodec } from "@/libs/utils/image-codec"
 import { CROP_ASPECT, computeResizeGeometry, cropRectForAspect } from "@/libs/utils/image-resize"
 import { prepareResizeFile, resizeImage, type ResizeFileInfo } from "../resize-process"
@@ -40,12 +42,6 @@ import { Dropzone } from "@/components/dropzone"
 import { ImageCropEditor } from "./image-crop-editor"
 import { Checkerboard, ImageFileCard, ImageResultCard } from "./image-result-parts"
 import { useImagePreview } from "../use-image-preview"
-
-const MODE_LABEL: Record<ImageResizeMode, string> = {
-  fit: "Fit inside",
-  fill: "Fill & crop",
-  stretch: "Stretch",
-}
 
 const CROP_LABEL: Record<ImageCropAspect, string> = {
   free: "Free",
@@ -76,6 +72,26 @@ const FORMAT_LABEL: Record<ImageResizeFormat, string> = {
 const FORMATS: ReadonlyArray<ImageResizeFormat> = ["original", ...IMAGE_FORMATS]
 
 export function ResizePage() {
+  const locale = useLocale((state) => state.locale)
+  const id = locale === "id"
+  const modeLabel = {
+    fit: id ? "Muat dalam ukuran" : "Fit inside",
+    fill: id ? "Isi lalu potong" : "Fill & crop",
+    stretch: id ? "Regangkan" : "Stretch",
+  }
+  const cropLabel = {
+    ...CROP_LABEL,
+    free: id ? "Bebas" : CROP_LABEL.free,
+    "1:1": id ? "Persegi (1:1)" : CROP_LABEL["1:1"],
+  }
+  const formatLabel = {
+    ...FORMAT_LABEL,
+    original: id ? "Pertahankan format asli" : FORMAT_LABEL.original,
+  }
+  const qualityLabel = id ? "Kualitas" : "Quality"
+  const sizeLimit = id
+    ? `Ukuran hasil tidak boleh melebihi ${MAX_IMAGE_PIXELS / 1_000_000} megapiksel.`
+    : `Keep the output under ${MAX_IMAGE_PIXELS / 1_000_000} megapixels.`
   const { file, previewUrl, result, setFile, setResult, clearResult, reset } = useResizeStore()
   const preview = useImagePreview(file, previewUrl)
   const currentPreviewUrl = preview.url
@@ -124,8 +140,6 @@ export function ResizePage() {
       })
 
       if (output.outputWidth * output.outputHeight > MAX_IMAGE_PIXELS) {
-        setError(`Keep the output under ${MAX_IMAGE_PIXELS / 1_000_000} megapixels.`)
-
         return
       }
 
@@ -232,11 +246,15 @@ export function ResizePage() {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
+    <div lang={locale} className="mx-auto flex w-full max-w-3xl flex-col gap-6">
       <ToolPageHeader id="image-resize" japanese="画像のリサイズ・回転">
-        <h1 className="text-3xl font-normal tracking-tight">Resize &amp; rotate image</h1>
+        <h1 className="text-3xl font-normal tracking-tight">
+          {id ? "Ubah ukuran dan putar gambar" : "Resize & rotate image"}
+        </h1>
         <p className="text-muted-foreground">
-          Change dimensions, crop, rotate, or flip an image. Everything runs in your browser.
+          {id
+            ? "Ubah ukuran, potong, putar, atau balik gambar. Semua diproses di browser Anda."
+            : "Change dimensions, crop, rotate, or flip an image. Everything runs in your browser."}
         </p>
       </ToolPageHeader>
 
@@ -245,9 +263,13 @@ export function ResizePage() {
           <Dropzone
             disabled={prepare.isPending}
             onFiles={handleSelect}
-            {...(prepare.isPending ? { label: "Reading image…" } : {})}
+            {...(prepare.isPending ? { label: id ? "Membaca gambar…" : "Reading image…" } : {})}
           />
-          <InlineError>{errorMessage}</InlineError>
+          {errorMessage && (
+            <InlineError>
+              <ProcessingErrorMessage>{errorMessage}</ProcessingErrorMessage>
+            </InlineError>
+          )}
         </>
       )}
 
@@ -272,8 +294,10 @@ export function ResizePage() {
             {source && currentPreviewUrl && (
               <div className="flex flex-col gap-2">
                 <div className="flex items-center justify-between gap-3">
-                  <span className="text-sm font-medium">Crop</span>
-                  <span className="text-xs text-muted-foreground">Drag the box or a handle</span>
+                  <span className="text-sm font-medium">{id ? "Potong" : "Crop"}</span>
+                  <span className="text-xs text-muted-foreground">
+                    {id ? "Geser kotak atau tarik tepinya" : "Drag the box or a handle"}
+                  </span>
                 </div>
                 <form.Field name="crop">
                   {(field) => (
@@ -310,10 +334,14 @@ export function ResizePage() {
                 {(field) => (
                   <div className="flex flex-col gap-2">
                     <label htmlFor="resize-width" className="text-sm font-medium">
-                      Width
+                      {id ? "Lebar" : "Width"}
                     </label>
                     <Input
                       id="resize-width"
+                      aria-invalid={field.state.meta.errors.length > 0}
+                      aria-describedby={
+                        field.state.meta.errors.length > 0 ? "resize-width-error" : undefined
+                      }
                       type="number"
                       min={1}
                       max={MAX_RESIZE_SIDE}
@@ -321,8 +349,10 @@ export function ResizePage() {
                       onChange={(event) => updateWidth(Number(event.target.value))}
                     />
                     {field.state.meta.errors.length > 0 && (
-                      <p role="alert" className="text-sm text-error">
-                        Width must be between 1 and {MAX_RESIZE_SIDE}.
+                      <p id="resize-width-error" role="alert" className="text-sm text-error">
+                        {id
+                          ? `Lebar harus antara 1 dan ${MAX_RESIZE_SIDE}.`
+                          : `Width must be between 1 and ${MAX_RESIZE_SIDE}.`}
                       </p>
                     )}
                   </div>
@@ -333,10 +363,14 @@ export function ResizePage() {
                 {(field) => (
                   <div className="flex flex-col gap-2">
                     <label htmlFor="resize-height" className="text-sm font-medium">
-                      Height
+                      {id ? "Tinggi" : "Height"}
                     </label>
                     <Input
                       id="resize-height"
+                      aria-invalid={field.state.meta.errors.length > 0}
+                      aria-describedby={
+                        field.state.meta.errors.length > 0 ? "resize-height-error" : undefined
+                      }
                       type="number"
                       min={1}
                       max={MAX_RESIZE_SIDE}
@@ -344,8 +378,10 @@ export function ResizePage() {
                       onChange={(event) => updateHeight(Number(event.target.value))}
                     />
                     {field.state.meta.errors.length > 0 && (
-                      <p role="alert" className="text-sm text-error">
-                        Height must be between 1 and {MAX_RESIZE_SIDE}.
+                      <p id="resize-height-error" role="alert" className="text-sm text-error">
+                        {id
+                          ? `Tinggi harus antara 1 dan ${MAX_RESIZE_SIDE}.`
+                          : `Height must be between 1 and ${MAX_RESIZE_SIDE}.`}
                       </p>
                     )}
                   </div>
@@ -375,7 +411,7 @@ export function ResizePage() {
                 }}
               >
                 {values.lockAspect ? <LockIcon /> : <UnlockIcon />}
-                Lock aspect
+                {id ? "Kunci rasio aspek" : "Lock aspect"}
               </Button>
               <Button
                 type="button"
@@ -383,7 +419,7 @@ export function ResizePage() {
                 aria-pressed={values.flipX}
                 onClick={() => form.setFieldValue("flipX", !values.flipX)}
               >
-                <FlipHorizontal2Icon /> Flip horizontal
+                <FlipHorizontal2Icon /> {id ? "Balik horizontal" : "Flip horizontal"}
               </Button>
               <Button
                 type="button"
@@ -391,7 +427,7 @@ export function ResizePage() {
                 aria-pressed={values.flipY}
                 onClick={() => form.setFieldValue("flipY", !values.flipY)}
               >
-                <FlipVertical2Icon /> Flip vertical
+                <FlipVertical2Icon /> {id ? "Balik vertikal" : "Flip vertical"}
               </Button>
             </div>
 
@@ -399,18 +435,20 @@ export function ResizePage() {
               <form.Field name="mode">
                 {(field) => (
                   <div className="flex flex-col gap-2">
-                    <span className="text-sm font-medium">Resize mode</span>
+                    <label htmlFor="resize-mode" className="text-sm font-medium">
+                      {id ? "Cara mengubah ukuran" : "Resize mode"}
+                    </label>
                     <Select
                       value={field.state.value}
                       onValueChange={(value) => field.handleChange(value as ImageResizeMode)}
                     >
-                      <SelectTrigger className="w-full" aria-label="Resize mode">
-                        <SelectValue>{MODE_LABEL[field.state.value]}</SelectValue>
+                      <SelectTrigger id="resize-mode" className="w-full">
+                        <SelectValue>{modeLabel[field.state.value]}</SelectValue>
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="fit">Fit inside</SelectItem>
-                        <SelectItem value="fill">Fill &amp; crop</SelectItem>
-                        <SelectItem value="stretch">Stretch</SelectItem>
+                        <SelectItem value="fit">{modeLabel.fit}</SelectItem>
+                        <SelectItem value="fill">{modeLabel.fill}</SelectItem>
+                        <SelectItem value="stretch">{modeLabel.stretch}</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
@@ -420,7 +458,9 @@ export function ResizePage() {
               <form.Field name="cropAspect">
                 {(field) => (
                   <div className="flex flex-col gap-2">
-                    <span className="text-sm font-medium">Crop aspect</span>
+                    <label htmlFor="resize-crop-aspect" className="text-sm font-medium">
+                      {id ? "Rasio potongan" : "Crop aspect"}
+                    </label>
                     <Select
                       value={field.state.value}
                       onValueChange={(value) => {
@@ -448,12 +488,12 @@ export function ResizePage() {
                         }
                       }}
                     >
-                      <SelectTrigger className="w-full" aria-label="Crop aspect">
-                        <SelectValue>{CROP_LABEL[field.state.value]}</SelectValue>
+                      <SelectTrigger id="resize-crop-aspect" className="w-full">
+                        <SelectValue>{cropLabel[field.state.value]}</SelectValue>
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="free">Free</SelectItem>
-                        <SelectItem value="1:1">Square (1:1)</SelectItem>
+                        <SelectItem value="free">{cropLabel.free}</SelectItem>
+                        <SelectItem value="1:1">{cropLabel["1:1"]}</SelectItem>
                         <SelectItem value="4:3">4:3</SelectItem>
                         <SelectItem value="3:2">3:2</SelectItem>
                         <SelectItem value="16:9">16:9</SelectItem>
@@ -469,14 +509,16 @@ export function ResizePage() {
               <form.Field name="rotate">
                 {(field) => (
                   <div className="flex flex-col gap-2">
-                    <span className="text-sm font-medium">Rotate</span>
+                    <label htmlFor="resize-rotation" className="text-sm font-medium">
+                      {id ? "Putar" : "Rotate"}
+                    </label>
                     <Select
                       value={String(field.state.value)}
                       onValueChange={(value) =>
                         field.handleChange(Number(value) as 0 | 90 | 180 | 270)
                       }
                     >
-                      <SelectTrigger className="w-full" aria-label="Rotate">
+                      <SelectTrigger id="resize-rotation" className="w-full">
                         <SelectValue>{ROTATE_LABEL[field.state.value]}</SelectValue>
                       </SelectTrigger>
                       <SelectContent>
@@ -493,7 +535,9 @@ export function ResizePage() {
               <form.Field name="format">
                 {(field) => (
                   <div className="flex flex-col gap-2">
-                    <span className="text-sm font-medium">Output format</span>
+                    <label htmlFor="resize-format" className="text-sm font-medium">
+                      {id ? "Format hasil" : "Output format"}
+                    </label>
                     <Select
                       value={field.state.value}
                       onValueChange={(value) => {
@@ -506,13 +550,13 @@ export function ResizePage() {
                         }
                       }}
                     >
-                      <SelectTrigger className="w-full" aria-label="Output format">
-                        <SelectValue>{FORMAT_LABEL[field.state.value]}</SelectValue>
+                      <SelectTrigger id="resize-format" className="w-full">
+                        <SelectValue>{formatLabel[field.state.value]}</SelectValue>
                       </SelectTrigger>
                       <SelectContent>
                         {FORMATS.map((format) => (
                           <SelectItem key={format} value={format}>
-                            {FORMAT_LABEL[format]}
+                            {formatLabel[format]}
                           </SelectItem>
                         ))}
                       </SelectContent>
@@ -526,14 +570,14 @@ export function ResizePage() {
               {(field) => (
                 <div className="flex flex-col gap-4">
                   <span className="flex justify-between text-sm font-medium">
-                    Quality
+                    {qualityLabel}
                     <span className="text-muted-foreground tabular-nums">{field.state.value}</span>
                   </span>
                   <Slider
                     min={1}
                     max={100}
                     value={[field.state.value]}
-                    aria-label="Quality"
+                    aria-label={qualityLabel}
                     onValueChange={(value) =>
                       field.handleChange(
                         Array.isArray(value) ? (value[0] ?? field.state.value) : value,
@@ -541,7 +585,9 @@ export function ResizePage() {
                     }
                   />
                   <p className="text-xs text-muted-foreground">
-                    Quality applies to JPEG, WebP, AVIF, and GIF. PNG and TIFF are lossless.
+                    {id
+                      ? "Setelan kualitas berlaku untuk JPEG, WebP, AVIF, dan GIF. PNG dan TIFF tidak mengurangi kualitas gambar."
+                      : "Quality applies to JPEG, WebP, AVIF, and GIF. PNG and TIFF are lossless."}
                   </p>
                 </div>
               )}
@@ -559,27 +605,32 @@ export function ResizePage() {
             )}
 
             <p className="text-xs text-muted-foreground">
-              Animated GIF and WebP inputs use the first frame. Output is capped at{" "}
-              {MAX_IMAGE_PIXELS / 1_000_000} megapixels.
+              {id
+                ? `Untuk GIF dan WebP animasi, hanya bingkai pertama yang digunakan. Ukuran hasil maksimal ${MAX_IMAGE_PIXELS / 1_000_000} megapiksel.`
+                : `Animated GIF and WebP inputs use the first frame. Output is capped at ${MAX_IMAGE_PIXELS / 1_000_000} megapixels.`}
             </p>
 
-            {tooLarge && (
+            {tooLarge && <InlineError>{sizeLimit}</InlineError>}
+            {!tooLarge && errorMessage && (
               <InlineError>
-                Keep the output under {MAX_IMAGE_PIXELS / 1_000_000} megapixels.
+                <ProcessingErrorMessage>{errorMessage}</ProcessingErrorMessage>
               </InlineError>
             )}
-            {!tooLarge && <InlineError>{errorMessage}</InlineError>}
 
             {result && (
               <ImageResultCard
                 result={result}
-                title="Resized image ready"
+                title={id ? "Gambar siap diunduh" : "Resized image ready"}
                 description={`${source?.width ?? result.width}×${source?.height ?? result.height} → ${result.width}×${result.height}`}
               >
                 <Checkerboard className="flex max-h-72 min-h-40 items-center justify-center">
                   <img
                     src={result.url}
-                    alt={`Resized preview of ${result.fileName}`}
+                    alt={
+                      id
+                        ? `Pratinjau ${result.fileName} setelah diubah ukurannya`
+                        : `Resized preview of ${result.fileName}`
+                    }
                     className="max-h-72 w-full object-contain"
                   />
                 </Checkerboard>
@@ -589,7 +640,13 @@ export function ResizePage() {
             <div className="flex justify-end">
               <Button type="submit" disabled={resize.isPending || prepare.isPending || tooLarge}>
                 {resize.isPending && <Loader2Icon className="animate-spin" />}
-                {resize.isPending ? "Applying edits…" : "Apply edits"}
+                {id
+                  ? resize.isPending
+                    ? "Menerapkan perubahan…"
+                    : "Terapkan perubahan"
+                  : resize.isPending
+                    ? "Applying edits…"
+                    : "Apply edits"}
               </Button>
             </div>
           </form>

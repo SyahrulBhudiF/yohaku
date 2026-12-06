@@ -21,30 +21,34 @@ import {
   type ExcelPageSize,
   type ExcelPdfFormValues,
 } from "@/libs/schemas/excel"
+import { useLocale } from "@/libs/stores/locale"
+import { localizeProcessingError } from "@/libs/utils/localize-processing-error"
 import { formatBytes } from "@/libs/utils/format"
 import { preloadXlsxPdf } from "@/libs/utils/xlsx-pdf"
-import { processExcelToPdf } from "../process"
+import { processExcelToPdf, processExcelToPdfBatch } from "../process"
 import { useExcelToPdfStore } from "../store"
 import { isExcelFile } from "../validation"
 import { ExcelDropzone } from "./excel-dropzone"
+import { FileDropzone } from "./file-dropzone"
 
 const PAGE_SIZE_LABEL: Record<ExcelPageSize, string> = {
   a4: "A4",
   letter: "Letter",
 }
 
-const ORIENTATION_LABEL: Record<ExcelOrientation, string> = {
-  landscape: "Landscape",
-  portrait: "Portrait",
-}
-
 export function ExcelToPdfPage() {
+  const locale = useLocale((state) => state.locale)
+  const id = locale === "id"
+  const orientationLabel: Record<ExcelOrientation, string> = {
+    landscape: id ? "Mendatar" : "Landscape",
+    portrait: id ? "Tegak" : "Portrait",
+  }
   const { file, result, setFile, setResult, clearResult, reset } = useExcelToPdfStore()
   const convert = useMutation({
     mutationFn: processExcelToPdf,
     onSuccess: setResult,
   })
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<"format" | "size" | null>(null)
   const form = useForm({
     defaultValues: {
       pageSize: "a4",
@@ -71,11 +75,18 @@ export function ExcelToPdfPage() {
       })
     },
   })
-  const errorMessage = error ?? convert.error?.message ?? null
+  const errorMessage =
+    error === "format"
+      ? id
+        ? "Pilih file Excel .xlsx atau .xlsm."
+        : "Choose an .xlsx or .xlsm workbook."
+      : error === "size"
+        ? id
+          ? `Ukuran file Excel maksimal ${MAX_EXCEL_BYTES / 1024 / 1024} MB.`
+          : `Workbooks can be at most ${MAX_EXCEL_BYTES / 1024 / 1024} MB.`
+        : convert.error && localizeProcessingError(convert.error.message, locale)
 
-  const handleFile = (incoming: ReadonlyArray<File>) => {
-    const next = incoming[0]
-
+  const handleFile = (next: File | undefined) => {
     if (!next) {
       return
     }
@@ -84,13 +95,13 @@ export function ExcelToPdfPage() {
     setError(null)
 
     if (!isExcelFile(next)) {
-      setError("Choose an .xlsx or .xlsm workbook.")
+      setError("format")
 
       return
     }
 
     if (next.size > MAX_EXCEL_BYTES) {
-      setError(`Workbooks can be at most ${MAX_EXCEL_BYTES / 1024 / 1024} MB.`)
+      setError("size")
 
       return
     }
@@ -112,34 +123,97 @@ export function ExcelToPdfPage() {
     reset()
   }
 
+  const options = (
+    <div className="grid gap-6 sm:grid-cols-2">
+      <form.Field name="pageSize">
+        {(field) => (
+          <div className="flex flex-col gap-2">
+            <label htmlFor="excel-pdf-page-size" className="text-sm font-medium">
+              {id ? "Ukuran halaman" : "Page size"}
+            </label>
+            <Select
+              value={field.state.value}
+              onValueChange={(value) => value !== null && field.handleChange(value)}
+            >
+              <SelectTrigger id="excel-pdf-page-size" className="w-full">
+                <SelectValue>{PAGE_SIZE_LABEL[field.state.value]}</SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="a4">A4</SelectItem>
+                <SelectItem value="letter">Letter</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+        )}
+      </form.Field>
+      <form.Field name="orientation">
+        {(field) => (
+          <div className="flex flex-col gap-2">
+            <label htmlFor="excel-pdf-orientation" className="text-sm font-medium">
+              {id ? "Orientasi" : "Orientation"}
+            </label>
+            <Select
+              value={field.state.value}
+              onValueChange={(value) => value !== null && field.handleChange(value)}
+            >
+              <SelectTrigger id="excel-pdf-orientation" className="w-full">
+                <SelectValue>{orientationLabel[field.state.value]}</SelectValue>
+              </SelectTrigger>
+              <SelectContent lang={locale}>
+                <SelectItem value="landscape">{orientationLabel.landscape}</SelectItem>
+                <SelectItem value="portrait">{orientationLabel.portrait}</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+        )}
+      </form.Field>
+    </div>
+  )
+
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
+    <div lang={locale} className="mx-auto flex w-full max-w-3xl flex-col gap-6">
       <ToolPageHeader id="excel-to-pdf" japanese="ExcelからPDFへ">
-        <h1 className="text-3xl font-normal tracking-tight">Excel to PDF</h1>
+        <h1 className="text-3xl font-normal tracking-tight">
+          {id ? "Excel ke PDF" : "Excel to PDF"}
+        </h1>
         <p className="text-muted-foreground">
-          Turn every sheet into a clean, printable PDF table. The first row becomes the header and
-          repeats on each page. Everything runs in your browser.
+          {id
+            ? "Ubah setiap lembar Excel menjadi tabel PDF yang siap dicetak. Baris pertama menjadi judul kolom dan diulang di setiap halaman. Semua diproses di browser Anda."
+            : "Turn every sheet into a clean, printable PDF table. The first row becomes the header and repeats on each page. Everything runs in your browser."}
         </p>
       </ToolPageHeader>
 
       {file === null ? (
-        <ExcelDropzone
+        <FileDropzone
+          accept=".xlsx,.xlsm,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel.sheet.macroEnabled.12"
+          file={null}
+          icon={FileSpreadsheetIcon}
           disabled={convert.isPending}
-          onFiles={handleFile}
-          hint={`XLSX or XLSM · up to ${MAX_EXCEL_BYTES / 1024 / 1024} MB`}
+          onSelect={handleFile}
+          onRemove={handleRemove}
+          helperText={
+            id
+              ? `XLSX atau XLSM · maksimal ${MAX_EXCEL_BYTES / 1024 / 1024} MB per file`
+              : `XLSX or XLSM · up to ${MAX_EXCEL_BYTES / 1024 / 1024} MB per file`
+          }
+          convertBatch={(files) => processExcelToPdfBatch(files, form.state.values)}
+          batchOptions={options}
         />
       ) : (
         <ExcelDropzone
           compact
           disabled={convert.isPending}
-          onFiles={handleFile}
-          label="Replace workbook"
-          hint="Drop another .xlsx or .xlsm file"
+          onFiles={(files) => handleFile(files[0])}
+          label={id ? "Ganti file Excel" : "Replace workbook"}
+          hint={
+            id ? "Seret file .xlsx atau .xlsm lain ke sini" : "Drop another .xlsx or .xlsm file"
+          }
         />
       )}
 
       {errorMessage && file === null && (
         <p
+          lang={locale}
           role="alert"
           className="rounded-md bg-error-container px-4 py-3 text-sm text-on-error-container"
         >
@@ -164,7 +238,7 @@ export function ExcelToPdfPage() {
                 size="icon-sm"
                 onClick={handleRemove}
                 disabled={convert.isPending}
-                aria-label={`Remove ${file.name}`}
+                aria-label={id ? `Hapus ${file.name}` : `Remove ${file.name}`}
                 className="shrink-0 text-on-surface-variant hover:bg-error-container hover:text-on-error-container"
               >
                 <XIcon />
@@ -180,59 +254,19 @@ export function ExcelToPdfPage() {
                 void form.handleSubmit()
               }}
             >
-              <div className="grid gap-6 sm:grid-cols-2">
-                <form.Field name="pageSize">
-                  {(field) => (
-                    <div className="flex flex-col gap-2">
-                      <span className="text-sm font-medium">Page size</span>
-                      <Select
-                        value={field.state.value}
-                        onValueChange={(value) => field.handleChange(value as ExcelPageSize)}
-                      >
-                        <SelectTrigger className="w-full" aria-label="Page size">
-                          <SelectValue>{PAGE_SIZE_LABEL[field.state.value]}</SelectValue>
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="a4">A4</SelectItem>
-                          <SelectItem value="letter">Letter</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
-                  )}
-                </form.Field>
-
-                <form.Field name="orientation">
-                  {(field) => (
-                    <div className="flex flex-col gap-2">
-                      <span className="text-sm font-medium">Orientation</span>
-                      <Select
-                        value={field.state.value}
-                        onValueChange={(value) => field.handleChange(value as ExcelOrientation)}
-                      >
-                        <SelectTrigger className="w-full" aria-label="Orientation">
-                          <SelectValue>{ORIENTATION_LABEL[field.state.value]}</SelectValue>
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="landscape">Landscape</SelectItem>
-                          <SelectItem value="portrait">Portrait</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
-                  )}
-                </form.Field>
-              </div>
-
+              {options}
               <div className="flex flex-wrap items-center gap-2 rounded-xl bg-surface-container-low px-4 py-3 text-sm">
                 <FileSpreadsheetIcon className="size-4" />
-                <span className="font-medium">All sheets</span>
+                <span className="font-medium">{id ? "Semua lembar" : "All sheets"}</span>
                 <span className="ml-auto text-xs text-muted-foreground">
-                  First row repeats as the header
+                  {id ? "Judul kolom diulang di setiap halaman" : "First row repeats as the header"}
                 </span>
               </div>
             </form>
 
             {errorMessage && (
               <p
+                lang={locale}
                 role="alert"
                 className="rounded-md bg-error-container px-4 py-3 text-sm text-on-error-container"
               >
@@ -243,7 +277,9 @@ export function ExcelToPdfPage() {
             {result && (
               <Card size="sm" className="bg-tertiary-container text-on-tertiary-container">
                 <CardHeader>
-                  <CardTitle className="text-base">PDF ready</CardTitle>
+                  <CardTitle className="text-base">
+                    {id ? "PDF siap diunduh" : "PDF ready"}
+                  </CardTitle>
                   <CardDescription className="text-on-tertiary-container/80">
                     {formatBytes(result.inputBytes)} → {formatBytes(result.bytes)}
                   </CardDescription>
@@ -254,13 +290,13 @@ export function ExcelToPdfPage() {
                       <a
                         href={result.url}
                         download={result.fileName}
-                        aria-label={`Download ${result.fileName}`}
+                        aria-label={`${id ? "Unduh" : "Download"} ${result.fileName}`}
                       />
                     }
                     nativeButton={false}
                     className="self-start"
                   >
-                    <DownloadIcon /> Download {result.fileName}
+                    <DownloadIcon /> {id ? "Unduh" : "Download"} {result.fileName}
                   </Button>
                 </CardContent>
               </Card>
@@ -272,7 +308,7 @@ export function ExcelToPdfPage() {
       {file && (
         <div className="flex flex-wrap items-center justify-end gap-2">
           <Button variant="ghost" onClick={handleReset} disabled={convert.isPending}>
-            <Trash2Icon /> Clear
+            <Trash2Icon /> {id ? "Bersihkan" : "Clear"}
           </Button>
           <Button
             type="button"
@@ -280,7 +316,13 @@ export function ExcelToPdfPage() {
             disabled={convert.isPending}
           >
             {convert.isPending && <Loader2Icon className="animate-spin" />}
-            {convert.isPending ? "Converting…" : "Convert to PDF"}
+            {convert.isPending
+              ? id
+                ? "Mengonversi…"
+                : "Converting…"
+              : id
+                ? "Konversi ke PDF"
+                : "Convert to PDF"}
           </Button>
         </div>
       )}

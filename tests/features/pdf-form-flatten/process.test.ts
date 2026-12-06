@@ -1,7 +1,11 @@
+import { unzipSync } from "fflate"
 import { PDFDocument, StandardFonts } from "pdf-lib"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
-import { processPdfFormFlatten } from "@/features/pdf-form-flatten/process"
+import {
+  processPdfFormFlatten,
+  processPdfFormFlattenBatch,
+} from "@/features/pdf-form-flatten/process"
 import { MAX_PDF_BYTES, MAX_PDF_FORM_FIELDS } from "@/libs/schemas/pdf"
 import { loadInlineWorker } from "../../support/inline-worker"
 
@@ -12,6 +16,8 @@ const pdfFile = (bytes: Uint8Array, name: string) => {
 
   return new File([buffer], name, { type: "application/pdf" })
 }
+
+const InlineWorker = await loadInlineWorker(() => import("@/features/pdf-form-flatten/worker"))
 
 const makeForm = async () => {
   const document = await PDFDocument.create()
@@ -50,8 +56,6 @@ afterEach(() => {
 
 describe("PDF form flatten process", () => {
   it("keeps field appearances visible and removes all editable fields in a worker", async () => {
-    const InlineWorker = await loadInlineWorker(() => import("@/features/pdf-form-flatten/worker"))
-
     vi.stubGlobal("Worker", InlineWorker)
 
     const file = await makeForm()
@@ -84,6 +88,29 @@ describe("PDF form flatten process", () => {
       )
     } finally {
       await task.destroy()
+    }
+  })
+
+  it("keeps valid flattened PDFs in the ZIP when another input fails", async () => {
+    vi.stubGlobal("Worker", InlineWorker)
+
+    const form = await makeForm()
+    const result = await processPdfFormFlattenBatch([
+      form,
+      new File(["broken"], "broken.pdf", { type: "application/pdf" }),
+      new File([form], "second.pdf", { type: "application/pdf" }),
+    ])
+    const entries = unzipSync(new Uint8Array(await result.blob.arrayBuffer()))
+
+    expect(result.completed).toBe(2)
+    expect(result.failures).toMatchObject([{ index: 1, name: "broken.pdf" }])
+    expect(Object.keys(entries)).toEqual(["application-flattened.pdf", "second-flattened.pdf"])
+
+    for (const bytes of Object.values(entries)) {
+      const output = await PDFDocument.load(bytes)
+
+      expect(output.getForm().getFields()).toHaveLength(0)
+      expect(output.getPageCount()).toBe(1)
     }
   })
 

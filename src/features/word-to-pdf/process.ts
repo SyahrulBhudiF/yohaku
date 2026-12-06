@@ -2,6 +2,7 @@ import { Effect } from "effect"
 
 import { WordToPdfError } from "@/infrastructure/errors/document-conversion"
 import { runEffect } from "@/infrastructure/runtime"
+import { processFileBatch } from "@/infrastructure/services/file-batch"
 import { MAX_DOCX_BYTES } from "@/libs/schemas/document"
 
 export interface WordToPdfOutput {
@@ -125,3 +126,6 @@ export const convertWordToPdfEffect = (file: File) =>
 
 export const convertWordToPdf = (file: File): Promise<WordToPdfOutput> =>
   runEffect(convertWordToPdfEffect(file))
+
+export const convertWordToPdfBatch = (files: ReadonlyArray<File>) =>
+  runEffect(processFileBatch(files, "word-to-pdf.zip", convertWordToPdfEffect))

@@ -4,6 +4,7 @@ import { Schema } from "effect"
 import { DownloadIcon, FilePlus2Icon, Loader2Icon, Trash2Icon } from "lucide-react"
 import { useState } from "react"
 
+import { ProcessingErrorMessage } from "@/components/processing-error-message"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import {
@@ -22,6 +23,7 @@ import {
   type ImagePdfMode,
   type ImagePdfPageSize,
 } from "@/libs/schemas/pdf"
+import { useLocale } from "@/libs/stores/locale"
 import { preloadImageCodec } from "@/libs/utils/image-codec"
 import { formatBytes } from "@/libs/utils/format"
 import { prepareImageFiles, processImagesToPdf } from "../process"
@@ -29,17 +31,18 @@ import { useImageToPdfStore, type ImagePdfFileEntry } from "../store"
 import { Dropzone } from "@/components/dropzone"
 import { ImageGrid } from "./image-grid"
 
-const MODE_LABEL: Record<ImagePdfMode, string> = {
-  one: "One PDF",
-  separate: "One PDF per image",
-}
-
-const PAGE_SIZE_LABEL: Record<ImagePdfPageSize, string> = {
-  fit: "Fit image",
-  a4: "A4 page",
-}
-
 export function ImageToPdfPage() {
+  const locale = useLocale((state) => state.locale)
+  const id = locale === "id"
+  const modeLabel = {
+    one: id ? "Satu PDF" : "One PDF",
+    separate: id ? "Satu PDF per gambar" : "One PDF per image",
+  }
+  const pageSizeLabel = {
+    fit: id ? "Ikuti ukuran gambar" : "Fit image",
+    a4: id ? "Halaman A4" : "A4 page",
+  }
+  const qualityLabel = id ? "Kualitas konversi" : "Re-encode quality"
   const { files, result, addFiles, removeFile, setFiles, setResult, clearResult, reset } =
     useImageToPdfStore()
   const createPdf = useMutation({
@@ -79,7 +82,7 @@ export function ImageToPdfPage() {
   const values = form.state.values
   const totalBytes = files.reduce((total, file) => total + file.size, 0)
   const outputCount = values.mode === "one" ? 1 : files.length
-  const errorMessage = error ?? createPdf.error?.message ?? null
+  const errorMessage = error ?? addFilesMutation.error?.message ?? createPdf.error?.message ?? null
 
   const resetMutation = () => {
     createPdf.reset()
@@ -123,12 +126,15 @@ export function ImageToPdfPage() {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-6">
+    <div lang={locale} className="mx-auto flex w-full max-w-5xl flex-col gap-6">
       <ToolPageHeader id="image-to-pdf" japanese="画像からPDFへ">
-        <h1 className="text-3xl font-normal tracking-tight">Image to PDF</h1>
+        <h1 className="text-3xl font-normal tracking-tight">
+          {id ? "Gambar ke PDF" : "Image to PDF"}
+        </h1>
         <p className="text-muted-foreground">
-          Combine images into one PDF, or make one PDF per image. Drag the cards to set the order.
-          Everything runs in your browser.
+          {id
+            ? "Gabungkan gambar menjadi satu PDF atau buat satu PDF per gambar. Geser kartu untuk mengatur urutannya. Semua diproses di browser Anda."
+            : "Combine images into one PDF, or make one PDF per image. Drag the cards to set the order. Everything runs in your browser."}
         </p>
       </ToolPageHeader>
 
@@ -144,9 +150,30 @@ export function ImageToPdfPage() {
           compact
           disabled={createPdf.isPending || addFilesMutation.isPending}
           onFiles={handleFiles}
-          label={addFilesMutation.isPending ? "Reading images…" : "Add more images"}
-          hint={`PNG, JPEG, WebP, AVIF, HEIC, GIF or TIFF · up to ${MAX_IMAGE_BYTES / 1024 / 1024} MB each`}
+          label={
+            id
+              ? addFilesMutation.isPending
+                ? "Membaca gambar…"
+                : "Tambah gambar"
+              : addFilesMutation.isPending
+                ? "Reading images…"
+                : "Add more images"
+          }
+          hint={
+            id
+              ? `PNG, JPEG, WebP, AVIF, HEIC, GIF, atau TIFF · maksimal ${MAX_IMAGE_BYTES / 1024 / 1024} MB per gambar`
+              : `PNG, JPEG, WebP, AVIF, HEIC, GIF or TIFF · up to ${MAX_IMAGE_BYTES / 1024 / 1024} MB each`
+          }
         />
+      )}
+
+      {errorMessage && (
+        <p
+          role="alert"
+          className="rounded-md bg-error-container px-4 py-3 text-sm text-on-error-container"
+        >
+          <ProcessingErrorMessage>{errorMessage}</ProcessingErrorMessage>
+        </p>
       )}
 
       {files.length > 0 && (
@@ -170,17 +197,19 @@ export function ImageToPdfPage() {
               <form.Field name="mode">
                 {(field) => (
                   <div className="flex flex-col gap-2">
-                    <span className="text-sm font-medium">Output</span>
+                    <label htmlFor="image-pdf-mode" className="text-sm font-medium">
+                      {id ? "Hasil" : "Output"}
+                    </label>
                     <Select
                       value={field.state.value}
                       onValueChange={(value) => field.handleChange(value as ImagePdfMode)}
                     >
-                      <SelectTrigger className="w-full" aria-label="Output">
-                        <SelectValue>{MODE_LABEL[field.state.value]}</SelectValue>
+                      <SelectTrigger id="image-pdf-mode" className="w-full">
+                        <SelectValue>{modeLabel[field.state.value]}</SelectValue>
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="one">One PDF</SelectItem>
-                        <SelectItem value="separate">One PDF per image</SelectItem>
+                        <SelectItem value="one">{modeLabel.one}</SelectItem>
+                        <SelectItem value="separate">{modeLabel.separate}</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
@@ -190,17 +219,19 @@ export function ImageToPdfPage() {
               <form.Field name="pageSize">
                 {(field) => (
                   <div className="flex flex-col gap-2">
-                    <span className="text-sm font-medium">Page size</span>
+                    <label htmlFor="image-pdf-page-size" className="text-sm font-medium">
+                      {id ? "Ukuran halaman" : "Page size"}
+                    </label>
                     <Select
                       value={field.state.value}
                       onValueChange={(value) => field.handleChange(value as ImagePdfPageSize)}
                     >
-                      <SelectTrigger className="w-full" aria-label="Page size">
-                        <SelectValue>{PAGE_SIZE_LABEL[field.state.value]}</SelectValue>
+                      <SelectTrigger id="image-pdf-page-size" className="w-full">
+                        <SelectValue>{pageSizeLabel[field.state.value]}</SelectValue>
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="fit">Fit image</SelectItem>
-                        <SelectItem value="a4">A4 page</SelectItem>
+                        <SelectItem value="fit">{pageSizeLabel.fit}</SelectItem>
+                        <SelectItem value="a4">{pageSizeLabel.a4}</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
@@ -212,14 +243,14 @@ export function ImageToPdfPage() {
               {(field) => (
                 <div className="flex flex-col gap-4">
                   <span className="flex justify-between text-sm font-medium">
-                    Re-encode quality
+                    {qualityLabel}
                     <span className="text-muted-foreground tabular-nums">{field.state.value}</span>
                   </span>
                   <Slider
                     min={1}
                     max={100}
                     value={[field.state.value]}
-                    aria-label="Re-encode quality"
+                    aria-label={qualityLabel}
                     onValueChange={(value) =>
                       field.handleChange(
                         Array.isArray(value) ? (value[0] ?? field.state.value) : value,
@@ -227,12 +258,15 @@ export function ImageToPdfPage() {
                     }
                   />
                   <p className="text-xs text-muted-foreground">
-                    Upright JPEGs and PNGs are embedded as-is. Quality applies when a JPEG must be
-                    rotated or another format is converted.
+                    {id
+                      ? "JPEG yang tidak perlu diputar dan gambar PNG dimasukkan tanpa perubahan. Setelan kualitas hanya berlaku saat JPEG perlu diputar atau format lain dikonversi."
+                      : "Upright JPEGs and PNGs are embedded as-is. Quality applies when a JPEG must be rotated or another format is converted."}
                   </p>
                   {field.state.meta.errors.length > 0 && (
                     <p role="alert" className="text-sm text-error">
-                      Quality must be a whole number from 1 to 100.
+                      {id
+                        ? "Kualitas harus berupa bilangan bulat antara 1 dan 100."
+                        : "Quality must be a whole number from 1 to 100."}
                     </p>
                   )}
                 </div>
@@ -243,29 +277,31 @@ export function ImageToPdfPage() {
           <div className="flex flex-wrap items-center gap-3 rounded-xl bg-surface-container-low px-4 py-3 text-sm">
             <span className="flex items-center gap-2 font-medium">
               <FilePlus2Icon className="size-4" />
-              {files.length} {files.length === 1 ? "image" : "images"} · {formatBytes(totalBytes)}
+              {files.length} {id ? "gambar" : files.length === 1 ? "image" : "images"} ·{" "}
+              {formatBytes(totalBytes)}
             </span>
             <span className="ml-auto text-xs text-muted-foreground">
               {outputCount === 1
-                ? "Downloads as one PDF"
-                : `Downloads as a ZIP of ${outputCount} PDFs`}
+                ? id
+                  ? "Diunduh sebagai satu PDF"
+                  : "Downloads as one PDF"
+                : id
+                  ? `Diunduh sebagai ZIP berisi ${outputCount} PDF`
+                  : `Downloads as a ZIP of ${outputCount} PDFs`}
             </span>
           </div>
-
-          {errorMessage && (
-            <p
-              role="alert"
-              className="rounded-md bg-error-container px-4 py-3 text-sm text-on-error-container"
-            >
-              {errorMessage}
-            </p>
-          )}
 
           {result && (
             <Card size="sm" className="bg-tertiary-container text-on-tertiary-container">
               <CardHeader>
                 <CardTitle className="text-base">
-                  {result.pdfs === 1 ? "PDF ready" : `${result.pdfs} PDFs ready`}
+                  {id
+                    ? result.pdfs === 1
+                      ? "PDF siap diunduh"
+                      : `${result.pdfs} PDF siap diunduh`
+                    : result.pdfs === 1
+                      ? "PDF ready"
+                      : `${result.pdfs} PDFs ready`}
                 </CardTitle>
                 <CardDescription className="text-on-tertiary-container/80">
                   {formatBytes(result.inputBytes)} → {formatBytes(result.bytes)}
@@ -277,13 +313,13 @@ export function ImageToPdfPage() {
                     <a
                       href={result.url}
                       download={result.fileName}
-                      aria-label={`Download ${result.fileName}`}
+                      aria-label={`${id ? "Unduh" : "Download"} ${result.fileName}`}
                     />
                   }
                   nativeButton={false}
                   className="self-start"
                 >
-                  <DownloadIcon /> Download {result.fileName}
+                  <DownloadIcon /> {id ? "Unduh" : "Download"} {result.fileName}
                 </Button>
               </CardContent>
             </Card>
@@ -291,15 +327,21 @@ export function ImageToPdfPage() {
 
           <div className="flex flex-wrap items-center justify-end gap-2">
             <Button variant="ghost" onClick={handleReset} disabled={createPdf.isPending}>
-              <Trash2Icon /> Clear all
+              <Trash2Icon /> {id ? "Hapus semua" : "Clear all"}
             </Button>
             <Button type="submit" form="image-to-pdf-form" disabled={createPdf.isPending}>
               {createPdf.isPending && <Loader2Icon className="animate-spin" />}
               {createPdf.isPending
-                ? "Creating…"
+                ? id
+                  ? "Membuat PDF…"
+                  : "Creating…"
                 : outputCount === 1
-                  ? "Create PDF"
-                  : `Create ${outputCount} PDFs`}
+                  ? id
+                    ? "Buat PDF"
+                    : "Create PDF"
+                  : id
+                    ? `Buat ${outputCount} PDF`
+                    : `Create ${outputCount} PDFs`}
             </Button>
           </div>
         </>

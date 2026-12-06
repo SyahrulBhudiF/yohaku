@@ -2,6 +2,7 @@ import { useMutation } from "@tanstack/react-query"
 import { FilesIcon, Loader2Icon, Trash2Icon } from "lucide-react"
 import { useState } from "react"
 
+import { ProcessingErrorMessage } from "@/components/processing-error-message"
 import { Button } from "@/components/ui/button"
 import { ConversionResult } from "@/features/tools/components/conversion-result"
 import { InlineError } from "@/features/tools/components/inline-error"
@@ -13,6 +14,7 @@ import {
   MAX_PDF_TOTAL_BYTES,
 } from "@/libs/schemas/pdf"
 import { formatBytes } from "@/libs/utils/format"
+import { useLocale } from "@/libs/stores/locale"
 import { mergePdfPages, preparePdfBatch, preparePdfFile } from "../process"
 import { useMergeStore, type PdfPageEntry } from "../store"
 import { disposePdfFile } from "../thumbnails"
@@ -28,6 +30,7 @@ interface PendingPassword {
 }
 
 export function MergePage() {
+  const id = useLocale((state) => state.locale) === "id"
   const { files, pages, result, addFiles, removePage, setPages, setResult, reset } = useMergeStore()
   const merge = useMutation({
     mutationFn: mergePdfPages,
@@ -188,9 +191,13 @@ export function MergePage() {
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col gap-6">
       <ToolPageHeader id="pdf-merge" japanese="PDFを結合">
-        <h1 className="text-3xl font-normal tracking-tight">Merge PDF</h1>
+        <h1 className="text-3xl font-normal tracking-tight">
+          {id ? "Gabungkan PDF" : "Merge PDF"}
+        </h1>
         <p className="text-muted-foreground">
-          Combine PDFs and drag pages into the order you want. Everything runs in your browser.
+          {id
+            ? "Gabungkan beberapa PDF dan seret halaman untuk mengatur urutannya. Semua diproses di browser Anda."
+            : "Combine PDFs and drag pages into the order you want. Everything runs in your browser."}
         </p>
       </ToolPageHeader>
 
@@ -199,8 +206,12 @@ export function MergePage() {
           multiple
           disabled={addFilesMutation.isPending}
           onFiles={handleFiles}
-          hint={`PDF only · up to ${MAX_PDF_BYTES / 1024 / 1024} MB each · ${MAX_PDF_TOTAL_BYTES / 1024 / 1024} MB total`}
-          label={addFilesMutation.isPending ? "Reading PDFs…" : undefined}
+          hint={
+            id
+              ? `PDF · maks. ${MAX_PDF_BYTES / 1024 / 1024} MB per file · total maks. ${MAX_PDF_TOTAL_BYTES / 1024 / 1024} MB`
+              : `PDF only · up to ${MAX_PDF_BYTES / 1024 / 1024} MB each · ${MAX_PDF_TOTAL_BYTES / 1024 / 1024} MB total`
+          }
+          label={addFilesMutation.isPending ? (id ? "Membaca PDF…" : "Reading PDFs…") : undefined}
         />
       ) : (
         <PdfDropzone
@@ -208,8 +219,20 @@ export function MergePage() {
           compact
           disabled={addFilesMutation.isPending}
           onFiles={handleFiles}
-          label={addFilesMutation.isPending ? "Reading PDFs…" : "Add more PDFs"}
-          hint="Drag pages from any file into the order you want."
+          label={
+            addFilesMutation.isPending
+              ? id
+                ? "Membaca PDF…"
+                : "Reading PDFs…"
+              : id
+                ? "Tambah PDF"
+                : "Add more PDFs"
+          }
+          hint={
+            id
+              ? "Seret halaman dari file mana pun untuk mengatur urutannya."
+              : "Drag pages from any file into the order you want."
+          }
         />
       )}
 
@@ -233,13 +256,15 @@ export function MergePage() {
         <div className="flex flex-wrap items-center gap-3 rounded-xl bg-surface-container-low px-4 py-3 text-sm">
           <span className="flex items-center gap-2 font-medium">
             <FilesIcon className="size-4" />
-            {pages.length} {pages.length === 1 ? "page" : "pages"}
+            {pages.length} {id ? "halaman" : pages.length === 1 ? "page" : "pages"}
           </span>
           <span className="text-muted-foreground">
-            {files.length} {files.length === 1 ? "PDF" : "PDFs"} · {formatBytes(inputBytes)}
+            {files.length} {id || files.length === 1 ? "PDF" : "PDFs"} · {formatBytes(inputBytes)}
           </span>
           <span className="ml-auto text-xs text-muted-foreground">
-            Drag the handle on a page to reorder it.
+            {id
+              ? "Gunakan pegangan pada kartu untuk menyeret halaman."
+              : "Drag the handle on a page to reorder it."}
           </span>
         </div>
       )}
@@ -255,12 +280,17 @@ export function MergePage() {
 
       {pages.length > 0 && (
         <p className="text-xs text-muted-foreground">
-          Page order is preserved exactly. Bookmarks, form fields, and attachments from the source
-          files are not carried over.
+          {id
+            ? "PDF hasil mengikuti urutan halaman di atas. Penanda, kolom formulir, dan lampiran dari file asli tidak disertakan."
+            : "Page order is preserved exactly. Bookmarks, form fields, and attachments from the source files are not carried over."}
         </p>
       )}
 
-      <InlineError>{errorMessage}</InlineError>
+      {errorMessage && (
+        <InlineError>
+          <ProcessingErrorMessage>{errorMessage}</ProcessingErrorMessage>
+        </InlineError>
+      )}
 
       {result && (
         <ConversionResult
@@ -268,20 +298,28 @@ export function MergePage() {
           fileName={result.fileName}
           inputBytes={result.inputBytes}
           outputBytes={result.bytes}
-          detail={`${result.pages} ${result.pages === 1 ? "page" : "pages"} merged`}
+          detail={
+            id
+              ? `${result.pages} halaman digabungkan`
+              : `${result.pages} ${result.pages === 1 ? "page" : "pages"} merged`
+          }
         />
       )}
 
       {pages.length > 0 && (
         <div className="flex flex-wrap items-center justify-end gap-2">
           <Button variant="ghost" onClick={handleReset} disabled={merge.isPending}>
-            <Trash2Icon /> Clear all
+            <Trash2Icon /> {id ? "Hapus semua" : "Clear all"}
           </Button>
           <Button onClick={() => merge.mutate({ files, pages })} disabled={merge.isPending}>
             {merge.isPending && <Loader2Icon className="animate-spin" />}
             {merge.isPending
-              ? "Merging…"
-              : `Merge ${pages.length} ${pages.length === 1 ? "page" : "pages"}`}
+              ? id
+                ? "Menggabungkan…"
+                : "Merging…"
+              : id
+                ? `Gabungkan ${pages.length} halaman`
+                : `Merge ${pages.length} ${pages.length === 1 ? "page" : "pages"}`}
           </Button>
         </div>
       )}

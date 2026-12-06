@@ -4,6 +4,7 @@ import { Schema } from "effect"
 import { FileImageIcon, Loader2Icon, XIcon } from "lucide-react"
 import { useState } from "react"
 
+import { ProcessingErrorMessage } from "@/components/processing-error-message"
 import { Button } from "@/components/ui/button"
 import {
   Select,
@@ -25,6 +26,7 @@ import {
   type PdfImageDpi,
   type PdfImageFormValues,
 } from "@/libs/schemas/pdf"
+import { useLocale } from "@/libs/stores/locale"
 import { preloadImageCodec } from "@/libs/utils/image-codec"
 import { isPreviewableImageMime } from "@/libs/utils/image-preview"
 import { parsePageSelection } from "@/libs/utils/pdf/ranges"
@@ -35,13 +37,15 @@ import { PasswordPrompt } from "./password-prompt"
 import { PdfDropzone } from "./pdf-dropzone"
 import { PdfFileCard } from "./pdf-file-card"
 
-const DPI_LABEL: Record<PdfImageDpi, string> = {
-  72: "72 DPI · screen",
-  150: "150 DPI · standard",
-  300: "300 DPI · print",
+const DPI_LABEL = {
+  en: { 72: "72 DPI · screen", 150: "150 DPI · standard", 300: "300 DPI · print" },
+  id: { 72: "72 DPI · layar", 150: "150 DPI · standar", 300: "300 DPI · cetak" },
 }
 
 export function PdfToImagePage() {
+  const locale = useLocale((state) => state.locale)
+  const id = locale === "id"
+  const dpiLabel = DPI_LABEL[locale]
   const { file, result, setFile, setResult, clearResult, reset } = usePdfToImageStore()
   const render = useMutation({
     mutationFn: renderPdfImages,
@@ -118,16 +122,21 @@ export function PdfToImagePage() {
     selection && !selection.ok
       ? selection.message
       : selection && selection.pages.length > MAX_PDF_IMAGE_PAGES
-        ? `Choose at most ${MAX_PDF_IMAGE_PAGES} pages per run.`
+        ? id
+          ? `Pilih maksimal ${MAX_PDF_IMAGE_PAGES} halaman per konversi.`
+          : `Choose at most ${MAX_PDF_IMAGE_PAGES} pages per run.`
         : null
 
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
       <ToolPageHeader id="pdf-to-image" japanese="PDFを画像に変換">
-        <h1 className="text-3xl font-normal tracking-tight">PDF to image</h1>
+        <h1 className="text-3xl font-normal tracking-tight">
+          {id ? "PDF ke gambar" : "PDF to image"}
+        </h1>
         <p className="text-muted-foreground">
-          Render every page as an image. Multiple images download together as a ZIP. Everything runs
-          in your browser.
+          {id
+            ? "Ubah setiap halaman menjadi gambar. Jika hasilnya lebih dari satu gambar, unduh semuanya sebagai ZIP. Semua diproses di browser Anda."
+            : "Render every page as an image. Multiple images download together as a ZIP. Everything runs in your browser."}
         </p>
       </ToolPageHeader>
 
@@ -135,8 +144,8 @@ export function PdfToImagePage() {
         <PdfDropzone
           disabled={pdf.isReading}
           onFiles={(incoming) => void pdf.select(incoming)}
-          hint={`PDF only · up to ${MAX_PDF_BYTES / 1024 / 1024} MB`}
-          label={pdf.isReading ? "Reading PDF…" : undefined}
+          hint={`${id ? "PDF · maks." : "PDF only · up to"} ${MAX_PDF_BYTES / 1024 / 1024} MB`}
+          label={pdf.isReading ? (id ? "Membaca PDF…" : "Reading PDF…") : undefined}
         />
       )}
 
@@ -149,6 +158,12 @@ export function PdfToImagePage() {
           onUnlock={(password) => void pdf.unlock(password)}
           onRemove={pdf.remove}
         />
+      )}
+
+      {!file && !pdf.pending && pdf.error && (
+        <InlineError>
+          <ProcessingErrorMessage>{pdf.error}</ProcessingErrorMessage>
+        </InlineError>
       )}
 
       {file && (
@@ -166,7 +181,9 @@ export function PdfToImagePage() {
               <form.Field name="format">
                 {(field) => (
                   <div className="flex flex-col gap-2">
-                    <span className="text-sm font-medium">Image format</span>
+                    <span id="pdf-image-format-label" className="text-sm font-medium">
+                      {id ? "Format gambar" : "Image format"}
+                    </span>
                     <Select
                       value={field.state.value}
                       onValueChange={(value) => {
@@ -179,7 +196,7 @@ export function PdfToImagePage() {
                         }
                       }}
                     >
-                      <SelectTrigger className="w-full" aria-label="Image format">
+                      <SelectTrigger className="w-full" aria-labelledby="pdf-image-format-label">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -197,18 +214,23 @@ export function PdfToImagePage() {
               <form.Field name="dpi">
                 {(field) => (
                   <div className="flex flex-col gap-2">
-                    <span className="text-sm font-medium">Resolution</span>
+                    <span id="pdf-image-resolution-label" className="text-sm font-medium">
+                      {id ? "Resolusi" : "Resolution"}
+                    </span>
                     <Select
                       value={String(field.state.value)}
                       onValueChange={(value) => field.handleChange(Number(value) as PdfImageDpi)}
                     >
-                      <SelectTrigger className="w-full" aria-label="Resolution">
-                        <SelectValue>{DPI_LABEL[field.state.value]}</SelectValue>
+                      <SelectTrigger
+                        className="w-full"
+                        aria-labelledby="pdf-image-resolution-label"
+                      >
+                        <SelectValue>{dpiLabel[field.state.value]}</SelectValue>
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="72">72 DPI · screen</SelectItem>
-                        <SelectItem value="150">150 DPI · standard</SelectItem>
-                        <SelectItem value="300">300 DPI · print</SelectItem>
+                        <SelectItem value="72">{dpiLabel[72]}</SelectItem>
+                        <SelectItem value="150">{dpiLabel[150]}</SelectItem>
+                        <SelectItem value="300">{dpiLabel[300]}</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
@@ -220,22 +242,30 @@ export function PdfToImagePage() {
               {(field) => (
                 <div className="flex flex-col gap-2">
                   <label htmlFor="pdf-pages" className="text-sm font-medium">
-                    Pages
+                    {id ? "Halaman" : "Pages"}
                   </label>
                   <Input
                     id="pdf-pages"
                     value={field.state.value}
-                    placeholder="All pages"
-                    aria-describedby="pdf-pages-hint"
+                    placeholder={id ? "Semua halaman" : "All pages"}
+                    aria-invalid={Boolean(selectionError)}
+                    aria-describedby={
+                      selectionError ? "pdf-pages-hint pdf-pages-error" : "pdf-pages-hint"
+                    }
                     onChange={(event) => field.handleChange(event.target.value)}
                   />
                   <p id="pdf-pages-hint" className="text-xs text-muted-foreground">
-                    Leave empty for all pages. Use ranges like 1-3, 5, 7-9; up to{" "}
-                    {MAX_PDF_IMAGE_PAGES} pages per run.
+                    {id
+                      ? `Kosongkan untuk memilih semua halaman. Contoh rentang: 1-3, 5, 7-9. Maksimal ${MAX_PDF_IMAGE_PAGES} halaman per konversi.`
+                      : `Leave empty for all pages. Use ranges like 1-3, 5, 7-9; up to ${MAX_PDF_IMAGE_PAGES} pages per run.`}
                   </p>
                   {selectionError && (
-                    <p role="alert" className="text-sm text-error">
-                      {selectionError}
+                    <p id="pdf-pages-error" role="alert" className="text-sm text-error">
+                      {selection && !selection.ok ? (
+                        <ProcessingErrorMessage>{selectionError}</ProcessingErrorMessage>
+                      ) : (
+                        selectionError
+                      )}
                     </p>
                   )}
                 </div>
@@ -246,14 +276,14 @@ export function PdfToImagePage() {
               {(field) => (
                 <div className="flex flex-col gap-4">
                   <span className="flex justify-between text-sm font-medium">
-                    Quality
+                    {id ? "Kualitas" : "Quality"}
                     <span className="text-muted-foreground tabular-nums">{field.state.value}</span>
                   </span>
                   <Slider
                     min={1}
                     max={100}
                     value={[field.state.value]}
-                    aria-label="Quality"
+                    aria-label={id ? "Kualitas" : "Quality"}
                     onValueChange={(value) =>
                       field.handleChange(
                         Array.isArray(value) ? (value[0] ?? field.state.value) : value,
@@ -261,11 +291,15 @@ export function PdfToImagePage() {
                     }
                   />
                   <p className="text-xs text-muted-foreground">
-                    PNG and TIFF are lossless. Quality drives JPEG, WebP, AVIF and the GIF palette.
+                    {id
+                      ? "PNG dan TIFF tidak kehilangan detail. Kualitas memengaruhi JPEG, WebP, AVIF, dan palet warna GIF."
+                      : "PNG and TIFF are lossless. Quality drives JPEG, WebP, AVIF and the GIF palette."}
                   </p>
                   {field.state.meta.errors.length > 0 && (
                     <p role="alert" className="text-sm text-error">
-                      Quality must be a whole number from 1 to 100.
+                      {id
+                        ? "Masukkan angka bulat antara 1 dan 100."
+                        : "Quality must be a whole number from 1 to 100."}
                     </p>
                   )}
                 </div>
@@ -276,18 +310,28 @@ export function PdfToImagePage() {
           <div className="flex flex-wrap items-center gap-3 rounded-xl bg-surface-container-low px-4 py-3 text-sm">
             <span className="flex items-center gap-2 font-medium">
               <FileImageIcon className="size-4" />
-              {selectedCount} {selectedCount === 1 ? "image" : "images"}
+              {selectedCount} {id ? "gambar" : selectedCount === 1 ? "image" : "images"}
             </span>
             <span className="ml-auto text-xs text-muted-foreground">
               {selectedCount === 0
-                ? "Choose pages"
+                ? id
+                  ? "Pilih halaman"
+                  : "Choose pages"
                 : selectedCount === 1
-                  ? "Downloads as one image"
-                  : "Downloads as a ZIP"}
+                  ? id
+                    ? "Diunduh sebagai satu gambar"
+                    : "Downloads as one image"
+                  : id
+                    ? "Diunduh sebagai ZIP"
+                    : "Downloads as a ZIP"}
             </span>
           </div>
 
-          <InlineError>{errorMessage}</InlineError>
+          {errorMessage && (
+            <InlineError>
+              <ProcessingErrorMessage>{errorMessage}</ProcessingErrorMessage>
+            </InlineError>
+          )}
 
           {result && (
             <ConversionResult
@@ -295,16 +339,18 @@ export function PdfToImagePage() {
               fileName={result.fileName}
               inputBytes={result.inputBytes}
               outputBytes={result.bytes}
-              detail={`${result.images} ${result.images === 1 ? "image" : "images"}`}
+              detail={`${result.images} ${id ? "gambar" : result.images === 1 ? "image" : "images"}`}
             >
               {result.previewUrl &&
                 result.previewMimeType &&
                 isPreviewableImageMime(result.previewMimeType) && (
                   <div className="mt-3 flex flex-col gap-1.5">
-                    <span className="text-xs font-medium">First selected page</span>
+                    <span className="text-xs font-medium">
+                      {id ? "Halaman pertama yang dipilih" : "First selected page"}
+                    </span>
                     <img
                       src={result.previewUrl}
-                      alt="First page preview"
+                      alt={id ? "Pratinjau halaman pertama yang dipilih" : "First page preview"}
                       className="max-h-64 w-full rounded-md bg-surface-container object-contain"
                     />
                   </div>
@@ -314,7 +360,7 @@ export function PdfToImagePage() {
 
           <div className="flex justify-end gap-2">
             <Button variant="ghost" onClick={pdf.remove} disabled={render.isPending}>
-              <XIcon /> Remove PDF
+              <XIcon /> {id ? "Hapus PDF" : "Remove PDF"}
             </Button>
             <Button
               type="submit"
@@ -323,10 +369,16 @@ export function PdfToImagePage() {
             >
               {render.isPending && <Loader2Icon className="animate-spin" />}
               {render.isPending
-                ? "Rendering…"
+                ? id
+                  ? "Membuat gambar…"
+                  : "Rendering…"
                 : selectedCount === 0
-                  ? "Choose pages"
-                  : `Convert to ${selectedCount} ${selectedCount === 1 ? "image" : "images"}`}
+                  ? id
+                    ? "Pilih halaman"
+                    : "Choose pages"
+                  : id
+                    ? `Konversi ke ${selectedCount} gambar`
+                    : `Convert to ${selectedCount} ${selectedCount === 1 ? "image" : "images"}`}
             </Button>
           </div>
         </>

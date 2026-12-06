@@ -3,6 +3,8 @@ import { Packer } from "docx"
 
 import { MarkdownToWordError } from "@/infrastructure/errors/document-conversion"
 import { runEffect } from "@/infrastructure/runtime"
+import { processFileBatch } from "@/infrastructure/services/file-batch"
+import { readMarkdownFileEffect } from "@/features/document-tools/process"
 import { MAX_MARKDOWN_BYTES, MarkdownFormSchema } from "@/libs/schemas/document"
 
 import { createMarkdownDocument } from "./document"
@@ -40,3 +42,15 @@ const markdownToWordEffect = (input: unknown) =>
   })
 
 export const convertMarkdownToWord = (input: unknown) => runEffect(markdownToWordEffect(input))
+
+export const convertMarkdownToWordBatch = (files: ReadonlyArray<File>) =>
+  runEffect(
+    processFileBatch(files, "markdown-to-word.zip", (file) =>
+      Effect.gen(function* () {
+        const markdown = yield* readMarkdownFileEffect(file)
+        const output = yield* markdownToWordEffect({ markdown })
+
+        return { ...output, fileName: file.name.replace(/\.(md|markdown)$/i, ".docx") }
+      }),
+    ),
+  )

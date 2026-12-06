@@ -2,6 +2,7 @@ import { useForm } from "@tanstack/react-form"
 import { Schema } from "effect"
 import { FileSpreadsheetIcon, TablePropertiesIcon } from "lucide-react"
 
+import { ProcessingErrorMessage } from "@/components/processing-error-message"
 import { Button } from "@/components/ui/button"
 import { FileDropzone } from "@/features/document-tools/components/file-dropzone"
 import { ConversionResult } from "@/features/tools/components/conversion-result"
@@ -13,12 +14,9 @@ import {
   type CsvExcelFormValues,
   type CsvExcelMode,
 } from "@/libs/schemas/csv-excel"
+import { useLocale } from "@/libs/stores/locale"
+import { convertCsvExcelBatch } from "../process"
 import { useCsvExcel } from "../use-csv-excel"
-
-const MODE_LABEL: Record<CsvExcelMode, string> = {
-  "csv-to-excel": "CSV to Excel",
-  "excel-to-csv": "Excel to CSV",
-}
 
 const MODE_ACCEPT: Record<CsvExcelMode, string> = {
   "csv-to-excel": ".csv,text/csv",
@@ -27,6 +25,12 @@ const MODE_ACCEPT: Record<CsvExcelMode, string> = {
 }
 
 export function CsvExcelPage() {
+  const locale = useLocale((state) => state.locale)
+  const id = locale === "id"
+  const modeLabel: Record<CsvExcelMode, string> = {
+    "csv-to-excel": id ? "CSV ke Excel" : "CSV to Excel",
+    "excel-to-csv": id ? "Excel ke CSV" : "Excel to CSV",
+  }
   const form = useForm({
     defaultValues: { mode: "csv-to-excel", sheet: "" } as CsvExcelFormValues,
     validators: { onChange: Schema.toStandardSchemaV1(CsvExcelFormSchema) },
@@ -41,16 +45,17 @@ export function CsvExcelPage() {
     },
   })
   const model = useCsvExcel(form.state.values.mode)
-  const error = model.selectionError ?? model.convert.error?.message ?? model.sheetsError
+  const error = model.selectionError ?? model.convert.error?.message
   const mode = form.state.values.mode
 
   return (
-    <main className="mx-auto flex w-full max-w-3xl flex-col gap-6">
+    <div lang={locale} className="mx-auto flex w-full max-w-3xl flex-col gap-6">
       <ToolPageHeader id="csv-excel" japanese="CSVとExcelの変換">
         <h1 className="text-3xl font-normal tracking-tight">CSV ↔ Excel</h1>
         <p className="text-muted-foreground">
-          Convert a CSV into an Excel workbook, or export one worksheet as CSV. Everything stays in
-          your browser.
+          {id
+            ? "Ubah file CSV menjadi Excel atau ekspor lembar kerja sebagai CSV. Jika Anda mengekspor beberapa file sekaligus, hanya lembar pertama dari tiap file Excel yang dipakai. File tetap di browser Anda."
+            : "Convert CSV files to Excel, or export worksheets as CSV. Batch export uses the first worksheet in each workbook. Files stay in your browser."}
         </p>
       </ToolPageHeader>
 
@@ -65,7 +70,7 @@ export function CsvExcelPage() {
           {(field) => (
             <div className="flex flex-col gap-2">
               <label htmlFor="csv-excel-mode" className="text-sm font-medium">
-                Direction
+                {id ? "Arah konversi" : "Direction"}
               </label>
               <select
                 id="csv-excel-mode"
@@ -79,7 +84,7 @@ export function CsvExcelPage() {
               >
                 {CSV_EXCEL_MODES.map((value) => (
                   <option key={value} value={value}>
-                    {MODE_LABEL[value]}
+                    {modeLabel[value]}
                   </option>
                 ))}
               </select>
@@ -88,15 +93,21 @@ export function CsvExcelPage() {
         </form.Field>
 
         <FileDropzone
+          key={mode}
           accept={MODE_ACCEPT[mode]}
           file={model.file}
           icon={FileSpreadsheetIcon}
-          helperText={`${mode === "csv-to-excel" ? "CSV" : "XLSX or XLS"} only · up to ${MAX_CSV_EXCEL_BYTES / 1024 / 1024} MB`}
+          helperText={
+            id
+              ? `Khusus ${mode === "csv-to-excel" ? "CSV" : "XLSX atau XLS"} · maksimal ${MAX_CSV_EXCEL_BYTES / 1024 / 1024} MB`
+              : `${mode === "csv-to-excel" ? "CSV" : "XLSX or XLS"} only · up to ${MAX_CSV_EXCEL_BYTES / 1024 / 1024} MB`
+          }
           onSelect={(file) => {
             model.selectFile(file)
             form.setFieldValue("sheet", "")
           }}
           onRemove={model.clear}
+          convertBatch={(files) => convertCsvExcelBatch(files, mode)}
         />
 
         {mode === "excel-to-csv" && model.file && (
@@ -104,10 +115,11 @@ export function CsvExcelPage() {
             {(field) => (
               <div className="flex flex-col gap-2">
                 <label htmlFor="csv-excel-sheet" className="text-sm font-medium">
-                  Worksheet
+                  {id ? "Lembar kerja" : "Worksheet"}
                 </label>
                 <select
                   id="csv-excel-sheet"
+                  aria-describedby={model.sheetsError ? "csv-excel-sheet-error" : undefined}
                   value={field.state.value}
                   disabled={model.sheetsPending}
                   onChange={(event) => {
@@ -117,7 +129,9 @@ export function CsvExcelPage() {
                   }}
                   className="h-12 rounded-xl border border-outline-variant bg-surface px-4 text-sm disabled:opacity-50"
                 >
-                  <option value="">First sheet (default)</option>
+                  <option value="">
+                    {id ? "Lembar pertama (bawaan)" : "First sheet (default)"}
+                  </option>
                   {model.sheets.map((sheet) => (
                     <option key={sheet} value={sheet}>
                       {sheet}
@@ -125,11 +139,13 @@ export function CsvExcelPage() {
                   ))}
                 </select>
                 {model.sheetsPending && (
-                  <p className="text-xs text-muted-foreground">Reading worksheets…</p>
+                  <output className="text-xs text-muted-foreground">
+                    {id ? "Membaca lembar kerja…" : "Reading worksheets…"}
+                  </output>
                 )}
                 {model.sheetsError && (
-                  <p role="alert" className="text-sm text-error">
-                    {model.sheetsError}
+                  <p id="csv-excel-sheet-error" role="alert" className="text-sm text-error">
+                    <ProcessingErrorMessage>{model.sheetsError}</ProcessingErrorMessage>
                   </p>
                 )}
               </div>
@@ -139,8 +155,12 @@ export function CsvExcelPage() {
 
         <p className="text-sm text-muted-foreground">
           {mode === "csv-to-excel"
-            ? "The first CSV row is used as the header row. The workbook is created locally."
-            : "The selected worksheet is exported as UTF-8 CSV with a BOM so Excel opens it correctly."}
+            ? id
+              ? "Baris pertama CSV menjadi judul kolom. File Excel dibuat langsung di browser."
+              : "The first CSV row is used as the header row. The workbook is created locally."
+            : id
+              ? "Lembar yang dipilih diekspor sebagai CSV UTF-8 dengan BOM agar Excel membacanya dengan benar."
+              : "The selected worksheet is exported as UTF-8 CSV with a BOM so Excel opens it correctly."}
         </p>
 
         {error && (
@@ -148,7 +168,7 @@ export function CsvExcelPage() {
             role="alert"
             className="rounded-lg bg-error-container p-3 text-sm text-on-error-container"
           >
-            {error}
+            <ProcessingErrorMessage>{error}</ProcessingErrorMessage>
           </p>
         )}
 
@@ -160,7 +180,13 @@ export function CsvExcelPage() {
             aria-busy={model.convert.isPending}
           >
             <TablePropertiesIcon />
-            {model.convert.isPending ? "Converting…" : "Convert"}
+            {model.convert.isPending
+              ? id
+                ? "Mengonversi…"
+                : "Converting…"
+              : id
+                ? "Konversi"
+                : "Convert"}
           </Button>
         )}
       </form>
@@ -173,11 +199,11 @@ export function CsvExcelPage() {
           outputBytes={model.result.outputBytes}
           detail={
             model.result.sheet
-              ? `worksheet ${model.result.sheet}`
-              : `${model.result.sheets.length} ${model.result.sheets.length === 1 ? "worksheet" : "worksheets"}`
+              ? `${id ? "lembar kerja" : "worksheet"} ${model.result.sheet}`
+              : `${model.result.sheets.length} ${id ? "lembar kerja" : model.result.sheets.length === 1 ? "worksheet" : "worksheets"}`
           }
         />
       )}
-    </main>
+    </div>
   )
 }

@@ -3,6 +3,8 @@ import { Packer } from "docx"
 
 import { MarkdownToPdfError, WordToPdfError } from "@/infrastructure/errors/document-conversion"
 import { runEffect } from "@/infrastructure/runtime"
+import { processFileBatch } from "@/infrastructure/services/file-batch"
+import { readMarkdownFileEffect } from "@/features/document-tools/process"
 import { convertWordToPdfEffect } from "@/features/word-to-pdf/process"
 import { MAX_MARKDOWN_BYTES, MarkdownFormSchema } from "@/libs/schemas/document"
 
@@ -48,3 +50,15 @@ const markdownToPdfEffect = (input: unknown) =>
   })
 
 export const convertMarkdownToPdf = (input: unknown) => runEffect(markdownToPdfEffect(input))
+
+export const convertMarkdownToPdfBatch = (files: ReadonlyArray<File>) =>
+  runEffect(
+    processFileBatch(files, "markdown-to-pdf.zip", (file) =>
+      Effect.gen(function* () {
+        const markdown = yield* readMarkdownFileEffect(file)
+        const output = yield* markdownToPdfEffect({ markdown })
+
+        return { ...output, fileName: file.name.replace(/\.(md|markdown)$/i, ".pdf") }
+      }),
+    ),
+  )

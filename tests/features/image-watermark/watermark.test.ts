@@ -1,7 +1,8 @@
 import { assert, describe, it } from "@effect/vitest"
+import { unzipSync } from "fflate"
 import { afterEach, beforeAll, expect, vi } from "vitest"
 
-import { watermarkImage } from "@/features/image-watermark/process"
+import { watermarkImage, watermarkImageBatch } from "@/features/image-watermark/process"
 import type { WatermarkFormValues } from "@/libs/schemas/watermark"
 import { decodeImage } from "@/libs/utils/image-codec"
 import { watermarkFontSize, watermarkLogoWidth, watermarkPlacements } from "@/libs/utils/watermark"
@@ -205,6 +206,35 @@ describe("watermark image process", () => {
     expect(output.blob.type).toBe("image/png")
     expect(image).toMatchObject({ width: 80, height: 40 })
     expect(image?.data[3]).toBe(0)
+  })
+
+  it("exports both differently sized images using one logo and reports the rejected input", async () => {
+    installPlatform()
+
+    const wide = await png("wide.png", 80, 32)
+    const tall = await png("tall.png", 40, 64)
+    const invalid = new File(["invalid"], "broken.png", { type: "image/png" })
+    const logo = await png("logo.png", 4, 2, [240, 32, 16, 255])
+    const output = await watermarkImageBatch([wide, invalid, tall], {
+      logo,
+      options: { ...options, type: "logo", format: "png" },
+    })
+    const entries = unzipSync(new Uint8Array(await output.blob.arrayBuffer()))
+
+    expect(output).toMatchObject({
+      fileName: "watermarked-images.zip",
+      completed: 2,
+      failures: [{ index: 1, name: "broken.png" }],
+    })
+    expect(Object.keys(entries)).toEqual(["wide-watermarked.png", "tall-watermarked.png"])
+    expect(await decodeImage(entries["wide-watermarked.png"]!, "png")).toMatchObject({
+      width: 80,
+      height: 32,
+    })
+    expect(await decodeImage(entries["tall-watermarked.png"]!, "png")).toMatchObject({
+      width: 40,
+      height: 64,
+    })
   })
 
   it.each([

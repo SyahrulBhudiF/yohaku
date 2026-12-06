@@ -2,6 +2,7 @@ import { Effect } from "effect"
 
 import { VideoToMp3Error } from "@/infrastructure/errors/video"
 import { runEffect } from "@/infrastructure/runtime"
+import { processFileBatch } from "@/infrastructure/services/file-batch"
 import { MAX_VIDEO_BYTES } from "@/libs/schemas/video"
 import { isMediaFile } from "./validation"
 
@@ -104,45 +105,48 @@ const errorMessage = (code: WorkerErrorCode) => {
   }
 }
 
+const program = (file: File, onProgress: (progress: number) => void) =>
+  Effect.gen(function* () {
+    if (!isMediaFile(file)) {
+      return yield* new VideoToMp3Error({ message: "Choose a video or audio file." })
+    }
+
+    if (file.size === 0 || file.size > MAX_VIDEO_BYTES) {
+      return yield* new VideoToMp3Error({
+        message:
+          file.size === 0
+            ? "This media file is empty."
+            : `Video and audio files can be at most ${MAX_VIDEO_BYTES / 1024 / 1024} MB.`,
+      })
+    }
+
+    const bytes = yield* Effect.tryPromise({
+      try: () => convertInWorker(file, onProgress),
+      catch: (cause) =>
+        new VideoToMp3Error({
+          message: errorMessage(
+            typeof cause === "string" &&
+              ["no-audio", "unsupported", "memory", "processing", "worker"].includes(cause)
+              ? (cause as WorkerErrorCode)
+              : "processing",
+          ),
+        }),
+    })
+    const blob = new Blob([bytes], { type: "audio/mpeg" })
+    const fileName = file.name.replace(/\.[^.]+$/, "") || "audio"
+
+    return {
+      blob,
+      fileName: `${fileName}.mp3`,
+      inputBytes: file.size,
+      outputBytes: blob.size,
+    }
+  })
+
 export const convertVideoToMp3 = (
   file: File,
   onProgress: (progress: number) => void,
-): Promise<VideoToMp3Output> =>
-  runEffect(
-    Effect.gen(function* () {
-      if (!isMediaFile(file)) {
-        return yield* new VideoToMp3Error({ message: "Choose a video or audio file." })
-      }
+): Promise<VideoToMp3Output> => runEffect(program(file, onProgress))
 
-      if (file.size === 0 || file.size > MAX_VIDEO_BYTES) {
-        return yield* new VideoToMp3Error({
-          message:
-            file.size === 0
-              ? "This media file is empty."
-              : `Video and audio files can be at most ${MAX_VIDEO_BYTES / 1024 / 1024} MB.`,
-        })
-      }
-
-      const bytes = yield* Effect.tryPromise({
-        try: () => convertInWorker(file, onProgress),
-        catch: (cause) =>
-          new VideoToMp3Error({
-            message: errorMessage(
-              typeof cause === "string" &&
-                ["no-audio", "unsupported", "memory", "processing", "worker"].includes(cause)
-                ? (cause as WorkerErrorCode)
-                : "processing",
-            ),
-          }),
-      })
-      const blob = new Blob([bytes], { type: "audio/mpeg" })
-      const fileName = file.name.replace(/\.[^.]+$/, "") || "audio"
-
-      return {
-        blob,
-        fileName: `${fileName}.mp3`,
-        inputBytes: file.size,
-        outputBytes: blob.size,
-      }
-    }),
-  )
+export const convertVideoToMp3Batch = (files: ReadonlyArray<File>) =>
+  runEffect(processFileBatch(files, "audio-files.zip", (file) => program(file, () => {})))

@@ -23,26 +23,40 @@ import {
   type PdfNumberFormat,
   type PdfNumberPosition,
 } from "@/libs/schemas/pdf"
+import { useLocale } from "@/libs/stores/locale"
+import { localizeProcessingError } from "@/libs/utils/localize-processing-error"
 import { parsePageSelection } from "@/libs/utils/pdf/ranges"
 import { usePdfAnnotate } from "../use-pdf-annotate"
 import { LogoPicker } from "./logo-picker"
 
-const NUMBER_FORMAT_LABEL: Record<PdfNumberFormat, string> = {
-  number: "1",
-  "page-number": "Page 1",
-  "number-total": "1 / N",
+const NUMBER_FORMAT_LABEL = {
+  en: { number: "1", "page-number": "Page 1", "number-total": "1 / N" },
+  id: { number: "1", "page-number": "Halaman 1", "number-total": "1 / N" },
 }
 
-const NUMBER_POSITION_LABEL: Record<PdfNumberPosition, string> = {
-  "top-left": "Top left",
-  "top-center": "Top center",
-  "top-right": "Top right",
-  "middle-left": "Middle left",
-  "middle-center": "Middle center",
-  "middle-right": "Middle right",
-  "bottom-left": "Bottom left",
-  "bottom-center": "Bottom center",
-  "bottom-right": "Bottom right",
+const NUMBER_POSITION_LABEL = {
+  en: {
+    "top-left": "Top left",
+    "top-center": "Top center",
+    "top-right": "Top right",
+    "middle-left": "Middle left",
+    "middle-center": "Middle center",
+    "middle-right": "Middle right",
+    "bottom-left": "Bottom left",
+    "bottom-center": "Bottom center",
+    "bottom-right": "Bottom right",
+  },
+  id: {
+    "top-left": "Kiri atas",
+    "top-center": "Tengah atas",
+    "top-right": "Kanan atas",
+    "middle-left": "Kiri tengah",
+    "middle-center": "Tengah",
+    "middle-right": "Kanan tengah",
+    "bottom-left": "Kiri bawah",
+    "bottom-center": "Tengah bawah",
+    "bottom-right": "Kanan bawah",
+  },
 }
 
 const DEFAULT_VALUES: PdfAnnotateFormValues = {
@@ -95,6 +109,10 @@ function NumberField({
 }
 
 export function PdfAnnotatePage() {
+  const locale = useLocale((state) => state.locale)
+  const id = locale === "id"
+  const numberFormatLabel = NUMBER_FORMAT_LABEL[locale]
+  const numberPositionLabel = NUMBER_POSITION_LABEL[locale]
   const model = usePdfAnnotate()
   const form = useForm({
     defaultValues: DEFAULT_VALUES,
@@ -146,19 +164,22 @@ export function PdfAnnotatePage() {
   })
 
   return (
-    <main className="mx-auto flex w-full max-w-3xl flex-col gap-6">
+    <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
       <ToolPageHeader id="pdf-annotate" japanese="PDFにページ番号・透かし">
-        <h1 className="text-3xl font-normal tracking-tight">Page numbers &amp; watermark</h1>
+        <h1 className="text-3xl font-normal tracking-tight">
+          {id ? "Nomor halaman dan watermark" : "Page numbers &amp; watermark"}
+        </h1>
         <p className="text-muted-foreground">
-          Stamp page numbers or a text or logo watermark on selected pages. Everything stays in your
-          browser.
+          {id
+            ? "Tambahkan nomor halaman atau watermark teks maupun logo pada halaman pilihan. Semua diproses di browser Anda."
+            : "Stamp page numbers or a text or logo watermark on selected pages. Everything stays in your browser."}
         </p>
       </ToolPageHeader>
 
       {!model.file ? (
         <PdfDropzone
           disabled={model.isReading}
-          label={model.isReading ? "Reading PDF…" : undefined}
+          label={model.isReading ? (id ? "Membaca PDF…" : "Reading PDF…") : undefined}
           onFiles={(files) => model.selectFile(files[0])}
         />
       ) : (
@@ -170,7 +191,7 @@ export function PdfAnnotatePage() {
           role="alert"
           className="rounded-md bg-error-container px-4 py-3 text-sm text-on-error-container"
         >
-          {model.error}
+          {localizeProcessingError(model.error, locale)}
         </p>
       )}
 
@@ -178,9 +199,11 @@ export function PdfAnnotatePage() {
         <>
           <Card>
             <CardHeader>
-              <CardTitle className="text-base">Annotation</CardTitle>
+              <CardTitle className="text-base">{id ? "Anotasi" : "Annotation"}</CardTitle>
               <CardDescription>
-                Choose what to add, then apply it to the selected pages.
+                {id
+                  ? "Pilih yang ingin ditambahkan, lalu terapkan pada halaman pilihan."
+                  : "Choose what to add, then apply it to the selected pages."}
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -195,7 +218,9 @@ export function PdfAnnotatePage() {
                 <form.Field name="mode">
                   {(field) => (
                     <fieldset className="min-w-0">
-                      <legend className="sr-only">Annotation type</legend>
+                      <legend className="sr-only">
+                        {id ? "Jenis anotasi" : "Annotation type"}
+                      </legend>
                       <div className="inline-flex self-start rounded-md bg-surface-container p-1">
                         <Button
                           type="button"
@@ -204,7 +229,7 @@ export function PdfAnnotatePage() {
                           aria-pressed={field.state.value === "numbers"}
                           onClick={() => field.handleChange("numbers")}
                         >
-                          <HashIcon /> Page numbers
+                          <HashIcon /> {id ? "Nomor halaman" : "Page numbers"}
                         </Button>
                         <Button
                           type="button"
@@ -213,7 +238,7 @@ export function PdfAnnotatePage() {
                           aria-pressed={field.state.value === "watermark"}
                           onClick={() => field.handleChange("watermark")}
                         >
-                          <StampIcon /> Watermark
+                          <StampIcon /> {id ? "Watermark" : "Watermark"}
                         </Button>
                       </div>
                     </fieldset>
@@ -226,15 +251,17 @@ export function PdfAnnotatePage() {
                       htmlFor="pdf-annotate-pages"
                       className="flex flex-col gap-2 text-sm font-medium"
                     >
-                      Pages
+                      {id ? "Halaman" : "Pages"}
                       <Input
                         id="pdf-annotate-pages"
                         value={field.state.value}
-                        placeholder="All pages"
+                        placeholder={id ? "Semua halaman" : "All pages"}
                         onChange={(event) => field.handleChange(event.target.value)}
                       />
                       <span className="text-xs font-normal text-muted-foreground">
-                        Leave empty for all pages. Use ranges like 1-3, 5.
+                        {id
+                          ? "Kosongkan untuk memilih semua halaman. Gunakan rentang seperti 1-3, 5."
+                          : "Leave empty for all pages. Use ranges like 1-3, 5."}
                       </span>
                     </label>
                   )}
@@ -245,7 +272,7 @@ export function PdfAnnotatePage() {
                     <form.Field name="numberStart">
                       {(field) => (
                         <NumberField
-                          label="Start at"
+                          label={id ? "Mulai dari" : "Start at"}
                           value={field.state.value}
                           min={1}
                           max={9999}
@@ -256,16 +283,21 @@ export function PdfAnnotatePage() {
                     <form.Field name="numberFormat">
                       {(field) => (
                         <div className="flex flex-col gap-2">
-                          <span className="text-sm font-medium">Format</span>
+                          <span id="pdf-number-format-label" className="text-sm font-medium">
+                            {id ? "Format" : "Format"}
+                          </span>
                           <Select
                             value={field.state.value}
                             onValueChange={(value) => field.handleChange(value as PdfNumberFormat)}
                           >
-                            <SelectTrigger className="w-full" aria-label="Number format">
-                              <SelectValue>{NUMBER_FORMAT_LABEL[field.state.value]}</SelectValue>
+                            <SelectTrigger
+                              className="w-full"
+                              aria-labelledby="pdf-number-format-label"
+                            >
+                              <SelectValue>{numberFormatLabel[field.state.value]}</SelectValue>
                             </SelectTrigger>
                             <SelectContent>
-                              {Object.entries(NUMBER_FORMAT_LABEL).map(([value, label]) => (
+                              {Object.entries(numberFormatLabel).map(([value, label]) => (
                                 <SelectItem key={value} value={value}>
                                   {label}
                                 </SelectItem>
@@ -278,18 +310,23 @@ export function PdfAnnotatePage() {
                     <form.Field name="numberPosition">
                       {(field) => (
                         <div className="flex flex-col gap-2">
-                          <span className="text-sm font-medium">Position</span>
+                          <span id="pdf-number-position-label" className="text-sm font-medium">
+                            {id ? "Posisi" : "Position"}
+                          </span>
                           <Select
                             value={field.state.value}
                             onValueChange={(value) =>
                               field.handleChange(value as PdfNumberPosition)
                             }
                           >
-                            <SelectTrigger className="w-full" aria-label="Number position">
-                              <SelectValue>{NUMBER_POSITION_LABEL[field.state.value]}</SelectValue>
+                            <SelectTrigger
+                              className="w-full"
+                              aria-labelledby="pdf-number-position-label"
+                            >
+                              <SelectValue>{numberPositionLabel[field.state.value]}</SelectValue>
                             </SelectTrigger>
                             <SelectContent>
-                              {Object.entries(NUMBER_POSITION_LABEL).map(([value, label]) => (
+                              {Object.entries(numberPositionLabel).map(([value, label]) => (
                                 <SelectItem key={value} value={value}>
                                   {label}
                                 </SelectItem>
@@ -302,7 +339,7 @@ export function PdfAnnotatePage() {
                     <form.Field name="numberFontSize">
                       {(field) => (
                         <NumberField
-                          label="Font size"
+                          label={id ? "Ukuran font" : "Font size"}
                           value={field.state.value}
                           min={8}
                           max={72}
@@ -313,7 +350,7 @@ export function PdfAnnotatePage() {
                     <form.Field name="numberMargin">
                       {(field) => (
                         <NumberField
-                          label="Margin (pt)"
+                          label={id ? "Jarak tepi (pt)" : "Margin (pt)"}
                           value={field.state.value}
                           min={0}
                           max={144}
@@ -330,7 +367,7 @@ export function PdfAnnotatePage() {
                             onChange={(event) => field.handleChange(event.target.checked)}
                             className="size-4 accent-primary"
                           />
-                          Skip the first page
+                          {id ? "Lewati halaman pertama" : "Skip the first page"}
                         </label>
                       )}
                     </form.Field>
@@ -340,9 +377,13 @@ export function PdfAnnotatePage() {
                     <form.Field name="watermarkKind">
                       {(field) => (
                         <div className="flex flex-col gap-2">
-                          <span className="text-sm font-medium">Watermark type</span>
+                          <span className="text-sm font-medium">
+                            {id ? "Jenis watermark" : "Watermark type"}
+                          </span>
                           <fieldset className="min-w-0">
-                            <legend className="sr-only">Watermark type</legend>
+                            <legend className="sr-only">
+                              {id ? "Jenis watermark" : "Watermark type"}
+                            </legend>
                             <div className="inline-flex self-start rounded-md bg-surface-container p-1">
                               <Button
                                 type="button"
@@ -351,7 +392,7 @@ export function PdfAnnotatePage() {
                                 aria-pressed={field.state.value === "text"}
                                 onClick={() => field.handleChange("text")}
                               >
-                                Text
+                                {id ? "Teks" : "Text"}
                               </Button>
                               <Button
                                 type="button"
@@ -375,7 +416,7 @@ export function PdfAnnotatePage() {
                             htmlFor="pdf-annotate-watermark-text"
                             className="flex flex-col gap-2 text-sm font-medium"
                           >
-                            Text
+                            {id ? "Teks" : "Text"}
                             <Input
                               id="pdf-annotate-watermark-text"
                               value={field.state.value}
@@ -400,9 +441,13 @@ export function PdfAnnotatePage() {
                     <form.Field name="watermarkPlacement">
                       {(field) => (
                         <div className="flex flex-col gap-2">
-                          <span className="text-sm font-medium">Placement</span>
+                          <span className="text-sm font-medium">
+                            {id ? "Penempatan" : "Placement"}
+                          </span>
                           <fieldset className="min-w-0">
-                            <legend className="sr-only">Watermark placement</legend>
+                            <legend className="sr-only">
+                              {id ? "Penempatan watermark" : "Watermark placement"}
+                            </legend>
                             <div className="inline-flex self-start rounded-md bg-surface-container p-1">
                               <Button
                                 type="button"
@@ -411,7 +456,7 @@ export function PdfAnnotatePage() {
                                 aria-pressed={field.state.value === "single"}
                                 onClick={() => field.handleChange("single")}
                               >
-                                Single
+                                {id ? "Satu" : "Single"}
                               </Button>
                               <Button
                                 type="button"
@@ -420,7 +465,7 @@ export function PdfAnnotatePage() {
                                 aria-pressed={field.state.value === "tiled"}
                                 onClick={() => field.handleChange("tiled")}
                               >
-                                Tiled
+                                {id ? "Berulang" : "Tiled"}
                               </Button>
                             </div>
                           </fieldset>
@@ -433,14 +478,14 @@ export function PdfAnnotatePage() {
                         {(field) => (
                           <div className="flex flex-col gap-3">
                             <span className="flex justify-between text-sm font-medium">
-                              Opacity{" "}
+                              {id ? "Opasitas" : "Opacity"}{" "}
                               <span className="text-muted-foreground">{field.state.value}%</span>
                             </span>
                             <Slider
                               min={5}
                               max={100}
                               value={[field.state.value]}
-                              aria-label="Watermark opacity"
+                              aria-label={id ? "Opasitas watermark" : "Watermark opacity"}
                               onValueChange={(value) =>
                                 field.handleChange(Array.isArray(value) ? (value[0] ?? 5) : value)
                               }
@@ -452,14 +497,14 @@ export function PdfAnnotatePage() {
                         {(field) => (
                           <div className="flex flex-col gap-3">
                             <span className="flex justify-between text-sm font-medium">
-                              Rotation{" "}
+                              {id ? "Rotasi" : "Rotation"}{" "}
                               <span className="text-muted-foreground">{field.state.value}°</span>
                             </span>
                             <Slider
                               min={-180}
                               max={180}
                               value={[field.state.value]}
-                              aria-label="Watermark rotation"
+                              aria-label={id ? "Rotasi watermark" : "Watermark rotation"}
                               onValueChange={(value) =>
                                 field.handleChange(Array.isArray(value) ? (value[0] ?? 0) : value)
                               }
@@ -472,7 +517,7 @@ export function PdfAnnotatePage() {
                           {(field) => (
                             <div className="flex flex-col gap-3">
                               <span className="flex justify-between text-sm font-medium">
-                                Size{" "}
+                                {id ? "Ukuran" : "Size"}{" "}
                                 <span className="text-muted-foreground">
                                   {field.state.value} pt
                                 </span>
@@ -481,7 +526,7 @@ export function PdfAnnotatePage() {
                                 min={12}
                                 max={200}
                                 value={[field.state.value]}
-                                aria-label="Watermark text size"
+                                aria-label={id ? "Ukuran teks watermark" : "Watermark text size"}
                                 onValueChange={(value) =>
                                   field.handleChange(
                                     Array.isArray(value) ? (value[0] ?? 12) : value,
@@ -496,14 +541,14 @@ export function PdfAnnotatePage() {
                           {(field) => (
                             <div className="flex flex-col gap-3">
                               <span className="flex justify-between text-sm font-medium">
-                                Scale{" "}
+                                {id ? "Skala" : "Scale"}{" "}
                                 <span className="text-muted-foreground">{field.state.value}%</span>
                               </span>
                               <Slider
                                 min={5}
                                 max={100}
                                 value={[field.state.value]}
-                                aria-label="Watermark scale"
+                                aria-label={id ? "Skala watermark" : "Watermark scale"}
                                 onValueChange={(value) =>
                                   field.handleChange(Array.isArray(value) ? (value[0] ?? 5) : value)
                                 }
@@ -527,10 +572,16 @@ export function PdfAnnotatePage() {
             >
               {model.isAnnotating ? <Loader2Icon className="animate-spin" /> : <StampIcon />}
               {model.isAnnotating
-                ? "Applying…"
+                ? id
+                  ? "Menerapkan…"
+                  : "Applying…"
                 : form.state.values.mode === "numbers"
-                  ? "Add page numbers"
-                  : "Add watermark"}
+                  ? id
+                    ? "Tambahkan nomor halaman"
+                    : "Add page numbers"
+                  : id
+                    ? "Tambahkan watermark"
+                    : "Add watermark"}
             </Button>
           </div>
 
@@ -540,16 +591,21 @@ export function PdfAnnotatePage() {
               fileName={model.result.fileName}
               inputBytes={model.result.inputBytes}
               outputBytes={model.result.outputBytes}
-              detail={`${model.result.pages} pages annotated`}
+              detail={
+                id
+                  ? `${model.result.pages} halaman diberi anotasi`
+                  : `${model.result.pages} pages annotated`
+              }
             />
           )}
 
           <p className="text-xs text-muted-foreground">
-            Annotations rewrite the PDF, so existing digital signatures may be invalidated.
-            Password-protected PDFs are not supported; unlock them first.
+            {id
+              ? "Anotasi menulis ulang PDF sehingga tanda tangan digital yang ada bisa tidak berlaku. PDF bersandi tidak didukung; buka kuncinya terlebih dahulu."
+              : "Annotations rewrite the PDF, so existing digital signatures may be invalidated. Password-protected PDFs are not supported; unlock them first."}
           </p>
         </>
       )}
-    </main>
+    </div>
   )
 }

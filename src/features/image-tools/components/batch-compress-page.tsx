@@ -4,6 +4,7 @@ import { Schema } from "effect"
 import { DownloadIcon, ImagesIcon, Loader2Icon, Trash2Icon } from "lucide-react"
 import { useState } from "react"
 
+import { ProcessingErrorMessage } from "@/components/processing-error-message"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import {
@@ -22,6 +23,7 @@ import {
   MAX_IMAGE_TOTAL_BYTES,
   type BatchImageFormValues,
 } from "@/libs/schemas/image"
+import { useLocale } from "@/libs/stores/locale"
 import { formatBytes } from "@/libs/utils/format"
 import { preloadImageCodec } from "@/libs/utils/image-codec"
 import { compressImages } from "../batch-process"
@@ -30,15 +32,14 @@ import { prepareImageFiles } from "../process"
 import { BatchImageGrid } from "./batch-image-grid"
 import { Dropzone } from "@/components/dropzone"
 
-const formatLabel = (format: BatchImageFormValues["format"]) =>
-  format === "original" ? "Keep original" : format.toUpperCase()
-
 const isImageFormat = Schema.is(Schema.Literals(IMAGE_FORMATS))
 
 const toChoice = (value: string | null): BatchImageFormValues["format"] =>
   value === "original" ? value : value !== null && isImageFormat(value) ? value : "original"
 
 export function BatchCompressPage() {
+  const locale = useLocale((state) => state.locale)
+  const id = locale === "id"
   const { files, result, addFiles, removeFile, setResult, clearResult, reset } =
     useBatchCompressStore()
   const [error, setError] = useState<string | null>(null)
@@ -72,6 +73,11 @@ export function BatchCompressPage() {
   const totalBytes = files.reduce((total, file) => total + file.size, 0)
   const errorMessage = error ?? addFilesMutation.error?.message ?? compress.error?.message ?? null
   const saved = result ? Math.round((1 - result.outputBytes / result.inputBytes) * 100) : 0
+  const originalLabel = id ? "Pertahankan format asli" : "Keep original"
+  const qualityLabel = id ? "Kualitas" : "Quality"
+  const hint = id
+    ? `PNG, JPEG, WebP, AVIF, HEIC, GIF, atau TIFF · maksimal ${MAX_IMAGE_FILES} gambar · total ${MAX_IMAGE_TOTAL_BYTES / 1024 / 1024} MB`
+    : `PNG, JPEG, WebP, AVIF, HEIC, GIF or TIFF · up to ${MAX_IMAGE_FILES} images · ${MAX_IMAGE_TOTAL_BYTES / 1024 / 1024} MB total`
 
   const resetMutation = () => {
     compress.reset()
@@ -114,12 +120,15 @@ export function BatchCompressPage() {
   }
 
   return (
-    <main className="mx-auto flex w-full max-w-5xl flex-col gap-6">
+    <div lang={locale} className="mx-auto flex w-full max-w-5xl flex-col gap-6">
       <ToolPageHeader id="image-batch-compress" japanese="画像の一括圧縮">
-        <h1 className="text-3xl font-normal tracking-tight">Batch compress images</h1>
+        <h1 className="text-3xl font-normal tracking-tight">
+          {id ? "Kompres gambar sekaligus" : "Batch compress images"}
+        </h1>
         <p className="text-muted-foreground">
-          Compress up to {MAX_IMAGE_FILES} images with one set of settings and download them as a
-          ZIP. Everything runs in your browser.
+          {id
+            ? `Kompres hingga ${MAX_IMAGE_FILES} gambar dengan setelan yang sama, lalu unduh hasilnya sebagai ZIP. Semua diproses di browser Anda.`
+            : `Compress up to ${MAX_IMAGE_FILES} images with one set of settings and download them as a ZIP. Everything runs in your browser.`}
         </p>
       </ToolPageHeader>
 
@@ -128,7 +137,7 @@ export function BatchCompressPage() {
           multiple
           disabled={addFilesMutation.isPending}
           onFiles={handleFiles}
-          hint={`PNG, JPEG, WebP, AVIF, HEIC, GIF or TIFF · up to ${MAX_IMAGE_FILES} images · ${MAX_IMAGE_TOTAL_BYTES / 1024 / 1024} MB total`}
+          hint={hint}
         />
       ) : (
         <Dropzone
@@ -136,8 +145,16 @@ export function BatchCompressPage() {
           compact
           disabled={compress.isPending || addFilesMutation.isPending}
           onFiles={handleFiles}
-          label={addFilesMutation.isPending ? "Reading images…" : "Add more images"}
-          hint={`PNG, JPEG, WebP, AVIF, HEIC, GIF or TIFF · up to ${MAX_IMAGE_FILES} images · ${MAX_IMAGE_TOTAL_BYTES / 1024 / 1024} MB total`}
+          label={
+            id
+              ? addFilesMutation.isPending
+                ? "Membaca gambar…"
+                : "Tambah gambar"
+              : addFilesMutation.isPending
+                ? "Reading images…"
+                : "Add more images"
+          }
+          hint={hint}
         />
       )}
 
@@ -146,7 +163,7 @@ export function BatchCompressPage() {
           role="alert"
           className="rounded-md bg-error-container px-4 py-3 text-sm text-on-error-container"
         >
-          {errorMessage}
+          <ProcessingErrorMessage>{errorMessage}</ProcessingErrorMessage>
         </p>
       )}
 
@@ -154,10 +171,12 @@ export function BatchCompressPage() {
         <>
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <p className="text-sm font-medium">
-              {files.length} {files.length === 1 ? "image" : "images"}
+              {files.length} {id ? "gambar" : files.length === 1 ? "image" : "images"}
             </p>
             <p className="text-sm text-muted-foreground tabular-nums">
-              {formatBytes(totalBytes)} selected
+              {id
+                ? `Total pilihan: ${formatBytes(totalBytes)}`
+                : `${formatBytes(totalBytes)} selected`}
             </p>
           </div>
 
@@ -170,8 +189,12 @@ export function BatchCompressPage() {
 
           <Card>
             <CardHeader>
-              <CardTitle className="text-base">Compression</CardTitle>
-              <CardDescription>One setting applies to every image in this batch.</CardDescription>
+              <CardTitle className="text-base">{id ? "Kompresi" : "Compression"}</CardTitle>
+              <CardDescription>
+                {id
+                  ? "Setelan ini berlaku untuk semua gambar yang dipilih."
+                  : "One setting applies to every image in this batch."}
+              </CardDescription>
             </CardHeader>
             <CardContent>
               <form
@@ -186,7 +209,9 @@ export function BatchCompressPage() {
                   <form.Field name="format">
                     {(field) => (
                       <div className="flex flex-col gap-2">
-                        <span className="text-sm font-medium">Output format</span>
+                        <label htmlFor="batch-image-format" className="text-sm font-medium">
+                          {id ? "Format hasil" : "Output format"}
+                        </label>
                         <Select
                           value={field.state.value}
                           disabled={compress.isPending}
@@ -200,11 +225,15 @@ export function BatchCompressPage() {
                             }
                           }}
                         >
-                          <SelectTrigger className="w-full" aria-label="Output format">
-                            <SelectValue>{formatLabel(field.state.value)}</SelectValue>
+                          <SelectTrigger id="batch-image-format" className="w-full">
+                            <SelectValue>
+                              {field.state.value === "original"
+                                ? originalLabel
+                                : field.state.value.toUpperCase()}
+                            </SelectValue>
                           </SelectTrigger>
                           <SelectContent>
-                            <SelectItem value="original">Keep original</SelectItem>
+                            <SelectItem value="original">{originalLabel}</SelectItem>
                             {IMAGE_FORMATS.map((format) => (
                               <SelectItem key={format} value={format}>
                                 {format.toUpperCase()}
@@ -220,7 +249,7 @@ export function BatchCompressPage() {
                     {(field) => (
                       <div className="flex flex-col gap-4">
                         <span className="flex justify-between text-sm font-medium">
-                          Quality
+                          {qualityLabel}
                           <span className="text-muted-foreground tabular-nums">
                             {field.state.value}
                           </span>
@@ -230,7 +259,7 @@ export function BatchCompressPage() {
                           max={100}
                           value={[field.state.value]}
                           disabled={compress.isPending}
-                          aria-label="Quality"
+                          aria-label={qualityLabel}
                           onValueChange={(value) =>
                             field.handleChange(
                               Array.isArray(value) ? (value[0] ?? field.state.value) : value,
@@ -242,8 +271,9 @@ export function BatchCompressPage() {
                   </form.Field>
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  PNG and TIFF are lossless. Quality sets JPEG, WebP and AVIF strength and the GIF
-                  palette. A file is never replaced by a larger re-encode.
+                  {id
+                    ? "PNG dan TIFF tidak mengurangi kualitas gambar. Setelan kualitas menentukan tingkat kompresi JPEG, WebP, dan AVIF, serta palet warna GIF. Jika hasilnya lebih besar, file asli dipertahankan."
+                    : "PNG and TIFF are lossless. Quality sets JPEG, WebP and AVIF strength and the GIF palette. A file is never replaced by a larger re-encode."}
                 </p>
               </form>
             </CardContent>
@@ -251,7 +281,7 @@ export function BatchCompressPage() {
 
           <div className="flex flex-wrap items-center justify-end gap-2">
             <Button variant="ghost" onClick={handleReset} disabled={compress.isPending}>
-              <Trash2Icon /> Clear
+              <Trash2Icon /> {id ? "Hapus semua" : "Clear"}
             </Button>
             <Button
               type="button"
@@ -260,28 +290,40 @@ export function BatchCompressPage() {
             >
               {compress.isPending ? <Loader2Icon className="animate-spin" /> : <ImagesIcon />}
               {compress.isPending
-                ? "Compressing…"
-                : `Compress ${files.length} ${files.length === 1 ? "image" : "images"}`}
+                ? id
+                  ? "Mengompres…"
+                  : "Compressing…"
+                : id
+                  ? `Kompres ${files.length} gambar`
+                  : `Compress ${files.length} ${files.length === 1 ? "image" : "images"}`}
             </Button>
           </div>
 
           {result && (
             <section className="rounded-xl bg-tertiary-container p-4 text-on-tertiary-container">
-              <p className="font-medium">ZIP ready</p>
+              <p className="font-medium">{id ? "ZIP siap diunduh" : "ZIP ready"}</p>
               <p className="mt-1 text-sm">
-                {result.items.length} {result.items.length === 1 ? "image" : "images"} ·{" "}
+                {result.items.length}{" "}
+                {id ? "gambar" : result.items.length === 1 ? "image" : "images"} ·{" "}
                 {formatBytes(result.inputBytes)} → {formatBytes(result.outputBytes)}
-                {saved > 0 ? ` · ${saved}% smaller` : " · no smaller files"}
+                {saved > 0
+                  ? ` · ${saved}% ${id ? "lebih kecil" : "smaller"}`
+                  : id
+                    ? " · tidak ada file yang lebih kecil"
+                    : " · no smaller files"}
               </p>
               <p className="mt-1 text-xs text-on-tertiary-container/80">
                 ZIP {formatBytes(result.zipBytes)}
-                {result.failures.length > 0 ? ` · ${result.failures.length} skipped` : ""}
+                {result.failures.length > 0
+                  ? ` · ${result.failures.length} ${id ? "dilewati" : "skipped"}`
+                  : ""}
               </p>
               {result.failures.length > 0 && (
                 <ul className="mt-2 flex flex-col gap-1 text-xs">
                   {result.failures.map((failure) => (
                     <li key={failure.id}>
-                      {failure.name}: {failure.message}
+                      {failure.name}:{" "}
+                      <ProcessingErrorMessage>{failure.message}</ProcessingErrorMessage>
                     </li>
                   ))}
                 </ul>
@@ -292,17 +334,17 @@ export function BatchCompressPage() {
                   <a
                     href={result.url}
                     download={result.fileName}
-                    aria-label={`Download ${result.fileName}`}
+                    aria-label={`${id ? "Unduh" : "Download"} ${result.fileName}`}
                   />
                 }
                 nativeButton={false}
               >
-                <DownloadIcon /> Download {result.fileName}
+                <DownloadIcon /> {id ? "Unduh" : "Download"} {result.fileName}
               </Button>
             </section>
           )}
         </>
       )}
-    </main>
+    </div>
   )
 }

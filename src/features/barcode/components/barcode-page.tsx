@@ -3,6 +3,7 @@ import { useMutation } from "@tanstack/react-query"
 import { Schema } from "effect"
 import { BarcodeIcon, CheckIcon, CopyIcon, DownloadIcon, ScanLineIcon } from "lucide-react"
 
+import { ProcessingErrorMessage } from "@/components/processing-error-message"
 import { Dropzone } from "@/components/dropzone"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -16,6 +17,7 @@ import {
   type BarcodeFormat,
   type BarcodeFormValues,
 } from "@/libs/schemas/barcode"
+import { useLocale } from "@/libs/stores/locale"
 import { useCopyText } from "@/libs/utils/use-copy-text"
 import { generateBarcode, scanBarcodeImage } from "../process"
 
@@ -31,6 +33,12 @@ const BARCODE_FORMAT_HINT: Record<BarcodeFormat, string> = {
   upca: "11 digits; the 12th check digit is added automatically.",
 }
 
+const BARCODE_FORMAT_HINT_ID: Record<BarcodeFormat, string> = {
+  code128: "Gunakan angka atau karakter ASCII yang dapat dicetak.",
+  ean13: "Masukkan 12 digit. Digit pemeriksa ke-13 ditambahkan otomatis.",
+  upca: "Masukkan 11 digit. Digit pemeriksa ke-12 ditambahkan otomatis.",
+}
+
 const BARCODE_FORMAT_PLACEHOLDER: Record<BarcodeFormat, string> = {
   code128: "YOHaku-2026",
   ean13: "490123456789",
@@ -38,6 +46,9 @@ const BARCODE_FORMAT_PLACEHOLDER: Record<BarcodeFormat, string> = {
 }
 
 export function BarcodePage() {
+  const locale = useLocale((state) => state.locale)
+  const id = locale === "id"
+  const reading = id ? "Membaca gambar…" : "Reading image…"
   const copy = useCopyText()
   const generate = useMutation({ mutationFn: generateBarcode })
   const scan = useMutation({
@@ -54,12 +65,15 @@ export function BarcodePage() {
   })
 
   return (
-    <main className="mx-auto flex w-full max-w-4xl flex-col gap-6">
+    <div lang={locale} className="mx-auto flex w-full max-w-4xl flex-col gap-6">
       <ToolPageHeader id="barcode" japanese="バーコード作成・読取">
-        <h1 className="text-3xl font-normal tracking-tight">Barcode generator & reader</h1>
+        <h1 className="text-3xl font-normal tracking-tight">
+          {id ? "Buat dan baca barcode" : "Barcode generator & reader"}
+        </h1>
         <p className="text-muted-foreground">
-          Create Code 128, EAN-13 or UPC-A barcodes, or read one from an image. Everything stays on
-          your device.
+          {id
+            ? "Buat barcode Code 128, EAN-13, atau UPC-A, atau baca barcode dari gambar. Semua data tetap di perangkat Anda."
+            : "Create Code 128, EAN-13 or UPC-A barcodes, or read one from an image. Everything stays on your device."}
         </p>
       </ToolPageHeader>
 
@@ -68,10 +82,12 @@ export function BarcodePage() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <BarcodeIcon aria-hidden="true" className="size-5" />
-              Create a barcode
+              {id ? "Buat barcode" : "Create a barcode"}
             </CardTitle>
             <CardDescription>
-              Choose a format and enter the value. Download the result as PNG or SVG.
+              {id
+                ? "Pilih format dan masukkan isi barcode. Unduh hasilnya sebagai PNG atau SVG."
+                : "Choose a format and enter the value. Download the result as PNG or SVG."}
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -90,6 +106,7 @@ export function BarcodePage() {
                     </label>
                     <select
                       id="barcode-format"
+                      aria-describedby="barcode-format-hint"
                       value={field.state.value}
                       onChange={(event) => field.handleChange(event.target.value as BarcodeFormat)}
                       className="h-12 rounded-xl border border-outline-variant bg-surface px-4 text-sm"
@@ -100,8 +117,8 @@ export function BarcodePage() {
                         </option>
                       ))}
                     </select>
-                    <p className="text-xs text-muted-foreground">
-                      {BARCODE_FORMAT_HINT[field.state.value]}
+                    <p id="barcode-format-hint" className="text-xs text-muted-foreground">
+                      {(id ? BARCODE_FORMAT_HINT_ID : BARCODE_FORMAT_HINT)[field.state.value]}
                     </p>
                   </div>
                 )}
@@ -111,7 +128,7 @@ export function BarcodePage() {
                 {(field) => (
                   <div className="flex flex-col gap-2">
                     <label htmlFor="barcode-value" className="text-sm font-medium">
-                      Value
+                      {id ? "Isi barcode" : "Value"}
                     </label>
                     <input
                       id="barcode-value"
@@ -120,16 +137,24 @@ export function BarcodePage() {
                       value={field.state.value}
                       maxLength={MAX_BARCODE_VALUE_CHARS}
                       aria-invalid={field.state.meta.errors.length > 0}
+                      aria-describedby={
+                        field.state.meta.errors.length > 0
+                          ? "barcode-format-hint barcode-value-error"
+                          : "barcode-format-hint"
+                      }
                       className="h-12 w-full rounded-xl border border-outline-variant bg-surface px-4 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
                       placeholder={BARCODE_FORMAT_PLACEHOLDER[form.state.values.format]}
                       onChange={(event) => field.handleChange(event.target.value)}
                     />
                     <span className="text-right text-xs text-muted-foreground">
-                      {field.state.value.length}/{MAX_BARCODE_VALUE_CHARS} characters
+                      {field.state.value.length}/{MAX_BARCODE_VALUE_CHARS}{" "}
+                      {id ? "karakter" : "characters"}
                     </span>
                     {field.state.meta.errors.length > 0 && (
-                      <p role="alert" className="text-sm text-error">
-                        Enter a value up to {MAX_BARCODE_VALUE_CHARS} characters.
+                      <p id="barcode-value-error" role="alert" className="text-sm text-error">
+                        {id
+                          ? `Masukkan isi barcode, maksimal ${MAX_BARCODE_VALUE_CHARS} karakter.`
+                          : `Enter a value up to ${MAX_BARCODE_VALUE_CHARS} characters.`}
                       </p>
                     )}
                   </div>
@@ -138,14 +163,20 @@ export function BarcodePage() {
 
               <Button type="submit" disabled={generate.isPending} aria-busy={generate.isPending}>
                 <BarcodeIcon />
-                {generate.isPending ? "Creating…" : "Create barcode"}
+                {generate.isPending
+                  ? id
+                    ? "Membuat barcode…"
+                    : "Creating…"
+                  : id
+                    ? "Buat barcode"
+                    : "Create barcode"}
               </Button>
               {generate.error && (
                 <p
                   role="alert"
                   className="rounded-lg bg-error-container p-3 text-sm text-on-error-container"
                 >
-                  {generate.error.message}
+                  <ProcessingErrorMessage>{generate.error.message}</ProcessingErrorMessage>
                 </p>
               )}
             </form>
@@ -155,12 +186,16 @@ export function BarcodePage() {
                 <div className="rounded-lg bg-white p-3">
                   <img
                     src={generate.data.svgDataUrl}
-                    alt={`${BARCODE_FORMAT_LABEL[generate.data.format]} barcode for ${generate.data.text}`}
+                    alt={
+                      id
+                        ? `Barcode ${BARCODE_FORMAT_LABEL[generate.data.format]} untuk ${generate.data.text}`
+                        : `${BARCODE_FORMAT_LABEL[generate.data.format]} barcode for ${generate.data.text}`
+                    }
                     className="mx-auto max-h-40 w-full object-contain"
                   />
                 </div>
                 <p className="text-sm">
-                  Encoded value:{" "}
+                  {id ? "Isi barcode:" : "Encoded value:"}{" "}
                   <span className="font-mono text-on-surface">{generate.data.text}</span>
                 </p>
                 <div className="flex flex-wrap gap-2">
@@ -169,13 +204,17 @@ export function BarcodePage() {
                       <a
                         href={generate.data.pngDataUrl}
                         download={`${generate.data.fileName}.png`}
-                        aria-label={`Download ${generate.data.fileName} PNG`}
+                        aria-label={
+                          id
+                            ? `Unduh PNG ${generate.data.fileName}`
+                            : `Download ${generate.data.fileName} PNG`
+                        }
                       />
                     }
                     nativeButton={false}
                   >
                     <DownloadIcon />
-                    Download PNG
+                    {id ? "Unduh PNG" : "Download PNG"}
                   </Button>
                   <Button
                     variant="secondary"
@@ -183,13 +222,17 @@ export function BarcodePage() {
                       <a
                         href={generate.data.svgDataUrl}
                         download={`${generate.data.fileName}.svg`}
-                        aria-label={`Download ${generate.data.fileName} SVG`}
+                        aria-label={
+                          id
+                            ? `Unduh SVG ${generate.data.fileName}`
+                            : `Download ${generate.data.fileName} SVG`
+                        }
                       />
                     }
                     nativeButton={false}
                   >
                     <DownloadIcon />
-                    Download SVG
+                    {id ? "Unduh SVG" : "Download SVG"}
                   </Button>
                 </div>
               </div>
@@ -201,19 +244,24 @@ export function BarcodePage() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <ScanLineIcon aria-hidden="true" className="size-5" />
-              Read a barcode
+              {id ? "Baca barcode" : "Read a barcode"}
             </CardTitle>
             <CardDescription>
-              Select a PNG, JPEG, WebP, AVIF or GIF image with a visible Code 128, EAN-13 or UPC-A
-              barcode.
+              {id
+                ? "Pilih gambar PNG, JPEG, WebP, AVIF, atau GIF yang memuat barcode Code 128, EAN-13, atau UPC-A yang terlihat jelas."
+                : "Select a PNG, JPEG, WebP, AVIF or GIF image with a visible Code 128, EAN-13 or UPC-A barcode."}
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-4">
             <Dropzone
               accept="image/png,image/jpeg,image/webp,image/avif,image/gif,.png,.jpg,.jpeg,.webp,.avif,.gif"
               disabled={scan.isPending}
-              {...(scan.isPending ? { label: "Reading image…" } : {})}
-              hint={`PNG, JPEG, WebP, AVIF or GIF · up to ${MAX_BARCODE_IMAGE_BYTES / 1024 / 1024} MB`}
+              {...(scan.isPending ? { label: reading } : {})}
+              hint={
+                id
+                  ? `PNG, JPEG, WebP, AVIF, atau GIF · maksimal ${MAX_BARCODE_IMAGE_BYTES / 1024 / 1024} MB`
+                  : `PNG, JPEG, WebP, AVIF or GIF · up to ${MAX_BARCODE_IMAGE_BYTES / 1024 / 1024} MB`
+              }
               onFiles={(files) => {
                 const file = files[0]
 
@@ -224,18 +272,17 @@ export function BarcodePage() {
               }}
             />
             <p className="text-xs text-muted-foreground">
-              Decoding happens locally in your browser. Images over{" "}
-              {MAX_BARCODE_IMAGE_PIXELS / 1_000_000} megapixels are rejected.
+              {id
+                ? `Barcode dibaca langsung di browser. Resolusi gambar maksimal ${MAX_BARCODE_IMAGE_PIXELS / 1_000_000} megapiksel.`
+                : `Decoding happens locally in your browser. Images over ${MAX_BARCODE_IMAGE_PIXELS / 1_000_000} megapixels are rejected.`}
             </p>
-            {scan.isPending && (
-              <output className="text-sm text-muted-foreground">Reading image…</output>
-            )}
+            {scan.isPending && <output className="text-sm text-muted-foreground">{reading}</output>}
             {scan.error && (
               <p
                 role="alert"
                 className="rounded-lg bg-error-container p-3 text-sm text-on-error-container"
               >
-                {scan.error.message}
+                <ProcessingErrorMessage>{scan.error.message}</ProcessingErrorMessage>
               </p>
             )}
             {scan.data && (
@@ -253,11 +300,19 @@ export function BarcodePage() {
                   onClick={() => copy.copy(scan.data.text)}
                 >
                   {copy.status === "copied" ? <CheckIcon /> : <CopyIcon />}
-                  {copy.status === "copied" ? "Copied" : "Copy decoded text"}
+                  {copy.status === "copied"
+                    ? id
+                      ? "Tersalin"
+                      : "Copied"
+                    : id
+                      ? "Salin teks barcode"
+                      : "Copy decoded text"}
                 </Button>
                 {copy.status === "failed" && (
                   <p role="alert" className="text-sm text-error">
-                    Clipboard access failed. Select and copy the decoded text above.
+                    {id
+                      ? "Teks tidak bisa disalin otomatis. Pilih dan salin teks barcode di atas."
+                      : "Clipboard access failed. Select and copy the decoded text above."}
                   </p>
                 )}
               </div>
@@ -265,6 +320,6 @@ export function BarcodePage() {
           </CardContent>
         </Card>
       </div>
-    </main>
+    </div>
   )
 }

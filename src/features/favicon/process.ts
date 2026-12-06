@@ -2,6 +2,7 @@ import { Effect, Result } from "effect"
 
 import { FileTooLargeError, ImageProcessingError } from "@/infrastructure/errors/image"
 import { runEffect } from "@/infrastructure/runtime"
+import { processFileBatch } from "@/infrastructure/services/file-batch"
 import { ImageProcessor } from "@/infrastructure/services/image-processor"
 import {
   FAVICON_SIZES,
@@ -129,3 +130,6 @@ const program = (file: File) =>
   })
 
 export const generateFavicons = (file: File): Promise<FaviconOutput> => runEffect(program(file))
+
+export const generateFaviconsBatch = (files: ReadonlyArray<File>) =>
+  runEffect(processFileBatch(files, "favicon-packages.zip", program))

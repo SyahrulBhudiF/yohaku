@@ -3,6 +3,7 @@ import { useEffect } from "react"
 import { flushSync } from "react-dom"
 
 import { Button } from "@/components/ui/button"
+import { useLocale } from "@/libs/stores/locale"
 import { useThemeStore } from "@/libs/stores/theme"
 
 interface ThemeViewTransition {
@@ -14,6 +15,7 @@ type ThemeTransitionDocument = Document & {
 }
 
 export function ThemeToggle() {
+  const locale = useLocale((state) => state.locale)
   const theme = useThemeStore((state) => state.theme)
   const setTheme = useThemeStore((state) => state.setTheme)
   const syncTheme = useThemeStore((state) => state.syncTheme)
@@ -87,7 +89,7 @@ export function ThemeToggle() {
     <Button
       variant="ghost"
       size="icon"
-      aria-label="Dark mode"
+      aria-label={locale === "id" ? "Mode gelap" : "Dark mode"}
       aria-pressed={dark}
       onClick={handleToggleTheme}
     >

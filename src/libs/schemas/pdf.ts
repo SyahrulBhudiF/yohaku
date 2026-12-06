@@ -17,6 +17,23 @@ export const MAX_PDF_OCR_SPEED_IMAGE_SIDE = 480
 export const MAX_PDF_FORM_FIELDS = 300
 export const MAX_PDF_FORM_FIELD_NAME_LENGTH = 512
 export const MAX_PDF_FORM_TEXT_LENGTH = 10_000
+
+export const CompressPdfInputSchema = Schema.Struct({
+  file: Schema.instanceOf(File),
+  password: Schema.optional(Schema.String),
+})
+
+export const CompressPdfOutputSchema = Schema.Struct({
+  blob: Schema.instanceOf(Blob),
+  fileName: Schema.String,
+  inputBytes: Schema.Int,
+  outputBytes: Schema.Int,
+  pages: Schema.Int,
+})
+
+export type CompressPdfInput = typeof CompressPdfInputSchema.Type
+export type CompressPdfOutput = typeof CompressPdfOutputSchema.Type
+
 export const PdfFormFlattenMetadataSchema = Schema.Struct({
   fieldCount: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: MAX_PDF_FORM_FIELDS })),
   pageCount: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: MAX_PDF_PAGES })),

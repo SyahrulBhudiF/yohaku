@@ -1,16 +1,20 @@
 import { useMutation } from "@tanstack/react-query"
 import { DownloadIcon, FileImageIcon, Loader2Icon, ShieldCheckIcon, XIcon } from "lucide-react"
 
-import { Dropzone } from "@/components/dropzone"
+import { ProcessingErrorMessage } from "@/components/processing-error-message"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { FileDropzone } from "@/features/document-tools/components/file-dropzone"
 import { InlineError } from "@/features/tools/components/inline-error"
 import { ToolPageHeader } from "@/features/tools/components/tool-page-header"
+import { useLocale } from "@/libs/stores/locale"
 import { formatBytes } from "@/libs/utils/format"
-import { cleanImageMetadata } from "../process"
+import { cleanImageMetadata, cleanImageMetadataBatch } from "../process"
 import { useMetadataCleanerStore } from "../store"
 
 export function MetadataCleanerPage() {
+  const locale = useLocale((state) => state.locale)
+  const id = locale === "id"
   const { file, previewUrl, result, setFile, setResult, clearResult, reset } =
     useMetadataCleanerStore()
   const clean = useMutation({
@@ -20,9 +24,7 @@ export function MetadataCleanerPage() {
     },
   })
 
-  const handleSelect = (files: ReadonlyArray<File>) => {
-    const next = files[0]
-
+  const handleSelect = (next: File | undefined) => {
     if (!next) return
 
     clean.reset()
@@ -38,20 +40,31 @@ export function MetadataCleanerPage() {
   const hasMetadata = result !== null && result.removedBytes > 0
 
   return (
-    <main className="mx-auto flex w-full max-w-3xl flex-col gap-6">
+    <div lang={locale} className="mx-auto flex w-full max-w-3xl flex-col gap-6">
       <ToolPageHeader id="image-metadata-cleaner" japanese="写真メタデータ削除">
-        <h1 className="text-3xl font-normal tracking-tight">Photo metadata cleaner</h1>
+        <h1 className="text-3xl font-normal tracking-tight">
+          {id ? "Hapus metadata foto" : "Photo metadata cleaner"}
+        </h1>
         <p className="text-muted-foreground">
-          Remove EXIF, GPS, and text metadata from JPEG and PNG images without re-encoding the
-          pixels.
+          {id
+            ? "Hapus metadata EXIF, GPS, dan teks dari gambar JPEG dan PNG tanpa mengubah pikselnya."
+            : "Remove EXIF, GPS, and text metadata from JPEG and PNG images without re-encoding the pixels."}
         </p>
       </ToolPageHeader>
 
       {!file && (
-        <Dropzone
+        <FileDropzone
           accept="image/jpeg,image/png,.jpg,.jpeg,.png"
-          hint="JPEG or PNG · up to 25 MB · pixels stay untouched"
-          onFiles={handleSelect}
+          file={null}
+          icon={FileImageIcon}
+          helperText={
+            id
+              ? "JPEG atau PNG · maksimal 25 MB · piksel tidak berubah"
+              : "JPEG or PNG · up to 25 MB · pixels stay untouched"
+          }
+          onSelect={handleSelect}
+          onRemove={handleRemove}
+          convertBatch={cleanImageMetadataBatch}
         />
       )}
 
@@ -72,7 +85,7 @@ export function MetadataCleanerPage() {
                 size="icon-sm"
                 onClick={handleRemove}
                 disabled={clean.isPending}
-                aria-label={`Remove ${file.name}`}
+                aria-label={`${id ? "Hapus" : "Remove"} ${file.name}`}
                 className="shrink-0 text-on-surface-variant hover:bg-error-container hover:text-on-error-container"
               >
                 <XIcon />
@@ -84,7 +97,7 @@ export function MetadataCleanerPage() {
               {previewUrl && (
                 <img
                   src={previewUrl}
-                  alt="Preview of the selected file"
+                  alt={id ? "Pratinjau file yang dipilih" : "Preview of the selected file"}
                   className="max-h-72 w-full object-contain"
                 />
               )}
@@ -100,13 +113,25 @@ export function MetadataCleanerPage() {
                 }}
               >
                 {clean.isPending ? <Loader2Icon className="animate-spin" /> : <ShieldCheckIcon />}
-                {clean.isPending ? "Removing metadata…" : "Remove metadata"}
+                {id
+                  ? clean.isPending
+                    ? "Menghapus metadata…"
+                    : "Hapus metadata"
+                  : clean.isPending
+                    ? "Removing metadata…"
+                    : "Remove metadata"}
               </Button>
               <p className="text-xs text-muted-foreground">
-                The image data is copied byte for byte; only metadata segments are removed.
+                {id
+                  ? "Data gambar disalin tanpa perubahan. Hanya metadata yang dihapus."
+                  : "The image data is copied byte for byte; only metadata segments are removed."}
               </p>
             </div>
-            <InlineError>{errorMessage}</InlineError>
+            {errorMessage && (
+              <InlineError>
+                <ProcessingErrorMessage>{errorMessage}</ProcessingErrorMessage>
+              </InlineError>
+            )}
           </CardContent>
         </Card>
       )}
@@ -122,14 +147,22 @@ export function MetadataCleanerPage() {
         >
           <CardHeader>
             <CardTitle className="text-base">
-              {hasMetadata ? "Metadata removed" : "No removable metadata found"}
+              {id
+                ? hasMetadata
+                  ? "Metadata dihapus"
+                  : "Tidak ada metadata yang bisa dihapus"
+                : hasMetadata
+                  ? "Metadata removed"
+                  : "No removable metadata found"}
             </CardTitle>
             <CardDescription
               className={hasMetadata ? "text-on-tertiary-container/80" : "text-muted-foreground"}
             >
               {hasMetadata
-                ? `${formatBytes(result.removedBytes)} of metadata removed · ${formatBytes(result.inputBytes)} → ${formatBytes(result.outputBytes)}`
-                : "This file already has no EXIF, GPS, or text metadata."}
+                ? `${id ? `${formatBytes(result.removedBytes)} metadata dihapus` : `${formatBytes(result.removedBytes)} of metadata removed`} · ${formatBytes(result.inputBytes)} → ${formatBytes(result.outputBytes)}`
+                : id
+                  ? "File ini tidak memiliki metadata EXIF, GPS, atau teks."
+                  : "This file already has no EXIF, GPS, or text metadata."}
             </CardDescription>
           </CardHeader>
           {hasMetadata && (
@@ -137,7 +170,9 @@ export function MetadataCleanerPage() {
               <dl className="grid gap-2 text-sm sm:grid-cols-2">
                 {result.fields.map((field) => (
                   <div key={`${field.label}-${field.value}`} className="flex flex-col gap-0.5">
-                    <dt className="text-xs opacity-70">{field.label}</dt>
+                    <dt lang="en" className="text-xs opacity-70">
+                      {field.label}
+                    </dt>
                     <dd className="truncate font-mono text-xs">{field.value}</dd>
                   </div>
                 ))}
@@ -147,18 +182,18 @@ export function MetadataCleanerPage() {
                   <a
                     href={result.url}
                     download={result.fileName}
-                    aria-label={`Download ${result.fileName}`}
+                    aria-label={`${id ? "Unduh" : "Download"} ${result.fileName}`}
                   />
                 }
                 nativeButton={false}
                 className="self-start"
               >
-                <DownloadIcon /> Download {result.fileName}
+                <DownloadIcon /> {id ? "Unduh" : "Download"} {result.fileName}
               </Button>
             </CardContent>
           )}
         </Card>
       )}
-    </main>
+    </div>
   )
 }

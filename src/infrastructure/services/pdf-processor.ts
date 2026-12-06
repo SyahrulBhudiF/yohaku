@@ -15,6 +15,7 @@ import { imagesToPdf, type PdfImageInput } from "@/libs/utils/pdf/images-to-pdf"
 import { signPdf, type SignaturePlacement } from "@/libs/utils/pdf/sign"
 import {
   compressPdf,
+  makePdfBatchCompressor,
   mergePages,
   splitPdf,
   extractPages,
@@ -37,6 +38,7 @@ export class PdfProcessor extends Context.Service<
       file: File,
       password?: string,
     ) => Effect.Effect<PdfCompressionResult, PdfPasswordError | PdfCompressionError>
+    readonly batchCompressor: typeof makePdfBatchCompressor
     readonly split: (
       request: PdfSplitRequest,
     ) => Effect.Effect<ReadonlyArray<PdfOutput>, PdfPasswordError | PdfProcessingError>
@@ -73,6 +75,7 @@ export class PdfProcessor extends Context.Service<
     PdfProcessor.of({
       mergePages,
       compress: compressPdf,
+      batchCompressor: makePdfBatchCompressor,
       split: splitPdf,
       extractPages,
       reorganizePages,

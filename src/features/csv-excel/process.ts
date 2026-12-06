@@ -2,6 +2,7 @@ import { Effect, Schema } from "effect"
 
 import { CsvExcelError } from "@/infrastructure/errors/csv-excel"
 import { runEffect } from "@/infrastructure/runtime"
+import { processFileBatch } from "@/infrastructure/services/file-batch"
 import {
   CsvExcelOutputSchema,
   CsvExcelSheetsSchema,
@@ -83,69 +84,73 @@ const readSheetsProgram = (file: File) =>
 export const readCsvExcelSheets = (file: File): Promise<CsvExcelSheets> =>
   runEffect(readSheetsProgram(file))
 
-export const convertCsvExcel = (input: ConvertCsvExcelInput): Promise<CsvExcelOutput> =>
-  runEffect(
-    Effect.gen(function* () {
-      yield* validateFile(input.file, input.mode)
+const program = (input: ConvertCsvExcelInput) =>
+  Effect.gen(function* () {
+    yield* validateFile(input.file, input.mode)
 
-      const output = yield* Effect.tryPromise({
-        try: async () => {
-          const { xlsx, workbook } = await readWorkbook(input.file)
-          const base = fileBaseName(input.file.name)
-          const sheets = workbook.SheetNames
+    const output = yield* Effect.tryPromise({
+      try: async () => {
+        const { xlsx, workbook } = await readWorkbook(input.file)
+        const base = fileBaseName(input.file.name)
+        const sheets = workbook.SheetNames
 
-          if (input.mode === "csv-to-excel") {
-            const bytes = xlsx.write(workbook, { bookType: "xlsx", type: "array" })
-            const blob = new Blob([bytes], {
-              type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            })
-
-            return {
-              blob,
-              fileName: `${base}.xlsx`,
-              inputBytes: input.file.size,
-              outputBytes: blob.size,
-              sheets,
-            }
-          }
-
-          const sheetName = input.sheet && sheets.includes(input.sheet) ? input.sheet : sheets[0]
-
-          if (!sheetName) {
-            throw new CsvExcelError({ message: "This workbook has no worksheets." })
-          }
-
-          const worksheet = workbook.Sheets[sheetName]
-
-          if (!worksheet) {
-            throw new CsvExcelError({ message: "This worksheet could not be read." })
-          }
-
-          const csv = xlsx.utils.sheet_to_csv(worksheet, { blankrows: false })
-          const blob = new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" })
+        if (input.mode === "csv-to-excel") {
+          const bytes = xlsx.write(workbook, { bookType: "xlsx", type: "array" })
+          const blob = new Blob([bytes], {
+            type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+          })
 
           return {
             blob,
-            fileName: `${base}-${safeSheetName(sheetName)}.csv`,
+            fileName: `${base}.xlsx`,
             inputBytes: input.file.size,
             outputBytes: blob.size,
             sheets,
-            sheet: sheetName,
           }
-        },
-        catch: (cause) =>
-          cause instanceof CsvExcelError
-            ? cause
-            : new CsvExcelError({
-                message:
-                  input.mode === "csv-to-excel"
-                    ? "Could not convert this CSV into an Excel workbook."
-                    : "Could not export this worksheet as CSV.",
-              }),
-      })
+        }
 
-      return yield* Schema.decodeEffect(CsvExcelOutputSchema)(output).pipe(
-        Effect.mapError(() => new CsvExcelError({ message: "Could not prepare the result." })),
-      )
-    }),
-  )
+        const sheetName = input.sheet && sheets.includes(input.sheet) ? input.sheet : sheets[0]
+
+        if (!sheetName) {
+          throw new CsvExcelError({ message: "This workbook has no worksheets." })
+        }
+
+        const worksheet = workbook.Sheets[sheetName]
+
+        if (!worksheet) {
+          throw new CsvExcelError({ message: "This worksheet could not be read." })
+        }
+
+        const csv = xlsx.utils.sheet_to_csv(worksheet, { blankrows: false })
+        const blob = new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" })
+
+        return {
+          blob,
+          fileName: `${base}-${safeSheetName(sheetName)}.csv`,
+          inputBytes: input.file.size,
+          outputBytes: blob.size,
+          sheets,
+          sheet: sheetName,
+        }
+      },
+      catch: (cause) =>
+        cause instanceof CsvExcelError
+          ? cause
+          : new CsvExcelError({
+              message:
+                input.mode === "csv-to-excel"
+                  ? "Could not convert this CSV into an Excel workbook."
+                  : "Could not export this worksheet as CSV.",
+            }),
+    })
+
+    return yield* Schema.decodeEffect(CsvExcelOutputSchema)(output).pipe(
+      Effect.mapError(() => new CsvExcelError({ message: "Could not prepare the result." })),
+    )
+  })
+
+export const convertCsvExcel = (input: ConvertCsvExcelInput): Promise<CsvExcelOutput> =>
+  runEffect(program(input))
+
+export const convertCsvExcelBatch = (files: ReadonlyArray<File>, mode: CsvExcelMode) =>
+  runEffect(processFileBatch(files, `${mode}.zip`, (file) => program({ file, mode })))

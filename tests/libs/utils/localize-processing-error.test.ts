@@ -1,0 +1,30 @@
+import { describe, expect, it } from "vitest"
+
+import { localizeProcessingError } from "@/libs/utils/localize-processing-error"
+
+describe("localizeProcessingError", () => {
+  it.each([
+    ["This file is not valid JSON.", "File ini bukan JSON yang valid."],
+    [
+      "Page 17 is too large at 300 DPI. Try a lower resolution.",
+      "Halaman 17 terlalu besar pada 300 DPI. Turunkan resolusinya.",
+    ],
+    [
+      'The CSV header repeats "City: North".',
+      'Judul kolom "City: North" muncul lebih dari sekali dalam CSV.',
+    ],
+    ["Images can be at most 12.5 MB each.", "Ukuran gambar maksimal 12.5 MB per file."],
+  ])("translates %s without losing details", (message, translated) => {
+    expect(localizeProcessingError(message, "id")).toBe(translated)
+    expect(localizeProcessingError(message, "en")).toBe(message)
+  })
+
+  it("keeps unknown diagnostics intact in English and displays a fallback in Indonesian", () => {
+    const message = "WASM runtime: invalid memory access at byte 42"
+
+    expect(localizeProcessingError(message, "en")).toBe(message)
+    expect(localizeProcessingError(message, "id")).toBe(
+      "Pemrosesan gagal. Periksa file atau pengaturan, lalu coba lagi.",
+    )
+  })
+})

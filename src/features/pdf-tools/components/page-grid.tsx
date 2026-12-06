@@ -18,6 +18,7 @@ import {
 } from "@dnd-kit/sortable"
 import { useMemo, useState } from "react"
 import { createPortal } from "react-dom"
+import { useLocale } from "@/libs/stores/locale"
 
 import type { PdfFileEntry, PdfPageEntry } from "../store"
 import { PageCard, PageCardPreview } from "./page-card"
@@ -39,6 +40,7 @@ export function PageGrid({
   onRotate,
   minPagesToKeep = 0,
 }: PageGridProps) {
+  const id = useLocale((state) => state.locale) === "id"
   const [activeId, setActiveId] = useState<string | null>(null)
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -60,7 +62,9 @@ export function PageGrid({
 
       const file = fileById.get(page.fileId)
 
-      return `Picked up page ${page.pageNumber} from ${file?.name ?? "PDF"} at position ${index + 1} of ${pages.length}.`
+      return id
+        ? `Halaman ${page.pageNumber} dari ${file?.name ?? "PDF"} dipilih pada posisi ${index + 1} dari ${pages.length}.`
+        : `Picked up page ${page.pageNumber} from ${file?.name ?? "PDF"} at position ${index + 1} of ${pages.length}.`
     },
     onDragOver({ active, over }) {
       if (!over) {
@@ -74,7 +78,9 @@ export function PageGrid({
         return undefined
       }
 
-      return `Page ${page.pageNumber} is over position ${overIndex + 1} of ${pages.length}.`
+      return id
+        ? `Halaman ${page.pageNumber} berada di posisi ${overIndex + 1} dari ${pages.length}.`
+        : `Page ${page.pageNumber} is over position ${overIndex + 1} of ${pages.length}.`
     },
     onDragEnd({ active, over }) {
       const page = pages.find((item) => item.id === active.id)
@@ -85,13 +91,23 @@ export function PageGrid({
       }
 
       return overIndex < 0
-        ? `Page ${page.pageNumber} dropped.`
-        : `Page ${page.pageNumber} moved to position ${overIndex + 1} of ${pages.length}.`
+        ? id
+          ? `Halaman ${page.pageNumber} dilepas.`
+          : `Page ${page.pageNumber} dropped.`
+        : id
+          ? `Halaman ${page.pageNumber} dipindah ke posisi ${overIndex + 1} dari ${pages.length}.`
+          : `Page ${page.pageNumber} moved to position ${overIndex + 1} of ${pages.length}.`
     },
     onDragCancel({ active }) {
       const page = pages.find((item) => item.id === active.id)
 
-      return page ? `Moving page ${page.pageNumber} cancelled.` : "Moving page cancelled."
+      return page
+        ? id
+          ? `Pemindahan halaman ${page.pageNumber} dibatalkan.`
+          : `Moving page ${page.pageNumber} cancelled.`
+        : id
+          ? "Pemindahan halaman dibatalkan."
+          : "Moving page cancelled."
     },
   }
 
@@ -122,7 +138,15 @@ export function PageGrid({
     <DndContext
       sensors={sensors}
       collisionDetection={closestCenter}
-      accessibility={{ announcements }}
+      accessibility={{
+        announcements,
+        ...(id && {
+          screenReaderInstructions: {
+            draggable:
+              "Tekan Spasi untuk memilih halaman. Gunakan tombol panah untuk memindahkannya. Tekan Spasi lagi untuk meletakkan halaman, atau Escape untuk membatalkan.",
+          },
+        }),
+      }}
       onDragStart={handleDragStart}
       onDragEnd={handleDragEnd}
       onDragCancel={() => setActiveId(null)}

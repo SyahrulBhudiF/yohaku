@@ -3,29 +3,47 @@ import { DownloadIcon, FileLock2Icon, UnlockKeyholeIcon, XIcon } from "lucide-re
 import { useState } from "react"
 import { Schema } from "effect"
 
+import { ProcessingErrorMessage } from "@/components/processing-error-message"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { PdfDropzone } from "@/features/pdf-tools/components/pdf-dropzone"
 import { ToolPageHeader } from "@/features/tools/components/tool-page-header"
 import { MAX_PDF_BYTES, PdfProtectFormSchema, PdfUnlockFormSchema } from "@/libs/schemas/pdf"
+import { useLocale } from "@/libs/stores/locale"
 import { formatBytes } from "@/libs/utils/format"
 import { isPdfFile } from "@/features/pdf-tools/validation"
 import { usePdfProtect, type PdfProtectionMode } from "../use-pdf-protect"
 
 export function PdfProtectPage() {
+  const id = useLocale((state) => state.locale) === "id"
   const model = usePdfProtect()
-  const [fileError, setFileError] = useState<string | null>(null)
-  const [formError, setFormError] = useState<string | null>(null)
+  const [fileIssue, setFileIssue] = useState<"type" | "empty" | "size" | null>(null)
+  const [passwordMismatch, setPasswordMismatch] = useState(false)
+  const limit = MAX_PDF_BYTES / 1024 / 1024
+  const fileError =
+    fileIssue === "type"
+      ? id
+        ? "Pilih file PDF."
+        : "Choose a PDF file."
+      : fileIssue === "empty"
+        ? id
+          ? "File PDF ini kosong."
+          : "This PDF is empty."
+        : fileIssue === "size"
+          ? id
+            ? `Ukuran PDF maksimal ${limit} MB.`
+            : `PDFs can be at most ${limit} MB.`
+          : null
   const protectForm = useForm({
     defaultValues: { password: "", confirmation: "" },
     validators: { onChange: Schema.toStandardSchemaV1(PdfProtectFormSchema) },
     onSubmit: ({ value }) => {
       if (!model.file) return
-      setFormError(null)
+      setPasswordMismatch(false)
 
       if (value.password !== value.confirmation) {
-        setFormError("The passwords do not match.")
+        setPasswordMismatch(true)
 
         return
       }
@@ -38,13 +56,12 @@ export function PdfProtectPage() {
     validators: { onChange: Schema.toStandardSchemaV1(PdfUnlockFormSchema) },
     onSubmit: ({ value }) => {
       if (!model.file) return
-      setFormError(null)
+      setPasswordMismatch(false)
       model.unlock.mutate({ file: model.file, ...value })
     },
   })
   const operationError =
     model.mode === "protect" ? model.protect.error?.message : model.unlock.error?.message
-  const error = fileError ?? formError ?? operationError
 
   const selectFile = (incoming: ReadonlyArray<File>) => {
     const file = incoming[0]
@@ -54,21 +71,17 @@ export function PdfProtectPage() {
     model.clear()
     protectForm.reset()
     unlockForm.reset()
-    setFileError(null)
-    setFormError(null)
+    setFileIssue(null)
+    setPasswordMismatch(false)
 
     if (!isPdfFile(file)) {
-      setFileError("Choose a PDF file.")
+      setFileIssue("type")
 
       return
     }
 
     if (file.size === 0 || file.size > MAX_PDF_BYTES) {
-      setFileError(
-        file.size === 0
-          ? "This PDF is empty."
-          : `PDFs can be at most ${MAX_PDF_BYTES / 1024 / 1024} MB.`,
-      )
+      setFileIssue(file.size === 0 ? "empty" : "size")
 
       return
     }
@@ -79,7 +92,7 @@ export function PdfProtectPage() {
   const selectMode = (mode: PdfProtectionMode) => {
     protectForm.reset()
     unlockForm.reset()
-    setFormError(null)
+    setPasswordMismatch(false)
     model.selectMode(mode)
   }
 
@@ -87,24 +100,27 @@ export function PdfProtectPage() {
     model.clear()
     protectForm.reset()
     unlockForm.reset()
-    setFileError(null)
-    setFormError(null)
+    setFileIssue(null)
+    setPasswordMismatch(false)
   }
 
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
       <ToolPageHeader id="pdf-protect" japanese="PDFの保護・解除">
-        <h1 className="text-3xl font-normal tracking-tight">Protect or unlock PDF</h1>
+        <h1 className="text-3xl font-normal tracking-tight">
+          {id ? "Lindungi atau buka kunci PDF" : "Protect or unlock PDF"}
+        </h1>
         <p className="text-muted-foreground">
-          Add or remove AES-256 password protection locally in your browser. Your password and PDF
-          are never uploaded.
+          {id
+            ? "Tambahkan atau hapus perlindungan kata sandi AES-256 langsung di browser Anda. Kata sandi dan PDF tidak diunggah."
+            : "Add or remove AES-256 password protection locally in your browser. Your password and PDF are never uploaded."}
         </p>
       </ToolPageHeader>
 
       {!model.file ? (
         <PdfDropzone
           onFiles={(files) => selectFile(files)}
-          hint={`PDF only · up to ${MAX_PDF_BYTES / 1024 / 1024} MB`}
+          hint={`${id ? "PDF · maks." : "PDF only · up to"} ${limit} MB`}
         />
       ) : (
         <Card size="sm">
@@ -116,7 +132,12 @@ export function PdfProtectPage() {
               <span className="truncate font-medium">{model.file.name}</span>
               <span className="text-sm text-muted-foreground">{formatBytes(model.file.size)}</span>
             </div>
-            <Button variant="ghost" size="icon" onClick={clear} aria-label="Remove PDF">
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={clear}
+              aria-label={id ? "Hapus PDF" : "Remove PDF"}
+            >
               <XIcon />
             </Button>
           </CardContent>
@@ -131,9 +152,9 @@ export function PdfProtectPage() {
 
       {model.file && (
         <>
-          <div
+          <fieldset
             className="flex w-fit rounded-full bg-surface-container-low p-1"
-            aria-label="PDF action"
+            aria-label={id ? "Tindakan untuk PDF" : "PDF action"}
           >
             <Button
               type="button"
@@ -143,7 +164,7 @@ export function PdfProtectPage() {
               onClick={() => selectMode("protect")}
             >
               <FileLock2Icon />
-              Protect
+              {id ? "Lindungi" : "Protect"}
             </Button>
             <Button
               type="button"
@@ -153,9 +174,9 @@ export function PdfProtectPage() {
               onClick={() => selectMode("unlock")}
             >
               <UnlockKeyholeIcon />
-              Unlock
+              {id ? "Buka kunci" : "Unlock"}
             </Button>
-          </div>
+          </fieldset>
 
           {model.mode === "protect" ? (
             <form
@@ -170,7 +191,7 @@ export function PdfProtectPage() {
                   {(field) => (
                     <div className="flex flex-col gap-2">
                       <label htmlFor="pdf-new-password" className="text-sm font-medium">
-                        New password
+                        {id ? "Kata sandi baru" : "New password"}
                       </label>
                       <Input
                         id="pdf-new-password"
@@ -178,12 +199,21 @@ export function PdfProtectPage() {
                         autoComplete="new-password"
                         maxLength={128}
                         value={field.state.value}
-                        onChange={(event) => field.handleChange(event.target.value)}
-                        placeholder="At least 8 characters"
+                        onChange={(event) => {
+                          setPasswordMismatch(false)
+                          field.handleChange(event.target.value)
+                        }}
+                        placeholder={id ? "Minimal 8 karakter" : "At least 8 characters"}
+                        aria-invalid={field.state.meta.errors.length > 0}
+                        aria-describedby={
+                          field.state.meta.errors.length > 0 ? "pdf-new-password-error" : undefined
+                        }
                       />
                       {field.state.meta.errors.length > 0 && (
-                        <p role="alert" className="text-sm text-error">
-                          Use a password between 8 and 128 characters.
+                        <p id="pdf-new-password-error" role="alert" className="text-sm text-error">
+                          {id
+                            ? "Gunakan kata sandi sepanjang 8 hingga 128 karakter."
+                            : "Use a password between 8 and 128 characters."}
                         </p>
                       )}
                     </div>
@@ -193,7 +223,7 @@ export function PdfProtectPage() {
                   {(field) => (
                     <div className="flex flex-col gap-2">
                       <label htmlFor="pdf-confirm-password" className="text-sm font-medium">
-                        Confirm password
+                        {id ? "Ulangi kata sandi" : "Confirm password"}
                       </label>
                       <Input
                         id="pdf-confirm-password"
@@ -201,19 +231,54 @@ export function PdfProtectPage() {
                         autoComplete="new-password"
                         maxLength={128}
                         value={field.state.value}
-                        onChange={(event) => field.handleChange(event.target.value)}
-                        placeholder="Enter the same password again"
+                        onChange={(event) => {
+                          setPasswordMismatch(false)
+                          field.handleChange(event.target.value)
+                        }}
+                        placeholder={
+                          id
+                            ? "Masukkan kembali kata sandi yang sama"
+                            : "Enter the same password again"
+                        }
+                        aria-invalid={passwordMismatch || field.state.meta.errors.length > 0}
+                        aria-describedby={
+                          passwordMismatch || field.state.meta.errors.length > 0
+                            ? "pdf-confirm-password-error"
+                            : undefined
+                        }
                       />
+                      {(passwordMismatch || field.state.meta.errors.length > 0) && (
+                        <p
+                          id="pdf-confirm-password-error"
+                          role="alert"
+                          className="text-sm text-error"
+                        >
+                          {passwordMismatch
+                            ? id
+                              ? "Kata sandi tidak cocok."
+                              : "The passwords do not match."
+                            : id
+                              ? "Masukkan kembali kata sandi yang sama."
+                              : "Enter the same password again."}
+                        </p>
+                      )}
                     </div>
                   )}
                 </protectForm.Field>
               </div>
               <p className="text-xs text-muted-foreground">
-                Uses AES-256. The same password opens and manages the protected PDF. Save it
-                somewhere safe; it cannot be recovered.
+                {id
+                  ? "PDF dilindungi dengan AES-256. Gunakan kata sandi yang sama untuk membuka dan mengelola PDF. Simpan di tempat yang aman karena kata sandi tidak bisa dipulihkan."
+                  : "Uses AES-256. The same password opens and manages the protected PDF. Save it somewhere safe; it cannot be recovered."}
               </p>
               <Button type="submit" className="self-end" disabled={model.protect.isPending}>
-                {model.protect.isPending ? "Protecting PDF…" : "Protect PDF"}
+                {model.protect.isPending
+                  ? id
+                    ? "Melindungi PDF…"
+                    : "Protecting PDF…"
+                  : id
+                    ? "Lindungi PDF"
+                    : "Protect PDF"}
               </Button>
             </form>
           ) : (
@@ -228,7 +293,7 @@ export function PdfProtectPage() {
                 {(field) => (
                   <div className="flex flex-col gap-2">
                     <label htmlFor="pdf-current-password" className="text-sm font-medium">
-                      Current PDF password
+                      {id ? "Kata sandi PDF saat ini" : "Current PDF password"}
                     </label>
                     <Input
                       id="pdf-current-password"
@@ -237,41 +302,73 @@ export function PdfProtectPage() {
                       maxLength={128}
                       value={field.state.value}
                       onChange={(event) => field.handleChange(event.target.value)}
-                      placeholder="Enter the password used to open this PDF"
+                      placeholder={
+                        id
+                          ? "Masukkan kata sandi untuk membuka PDF ini"
+                          : "Enter the password used to open this PDF"
+                      }
+                      aria-invalid={field.state.meta.errors.length > 0}
+                      aria-describedby={
+                        field.state.meta.errors.length > 0
+                          ? "pdf-current-password-error"
+                          : undefined
+                      }
                     />
                     {field.state.meta.errors.length > 0 && (
-                      <p role="alert" className="text-sm text-error">
-                        Enter a password up to 128 characters long.
+                      <p
+                        id="pdf-current-password-error"
+                        role="alert"
+                        className="text-sm text-error"
+                      >
+                        {id
+                          ? "Masukkan kata sandi dengan maksimal 128 karakter."
+                          : "Enter a password up to 128 characters long."}
                       </p>
                     )}
                   </div>
                 )}
               </unlockForm.Field>
               <Button type="submit" className="self-end" disabled={model.unlock.isPending}>
-                {model.unlock.isPending ? "Unlocking PDF…" : "Remove password protection"}
+                {model.unlock.isPending
+                  ? id
+                    ? "Membuka kunci PDF…"
+                    : "Unlocking PDF…"
+                  : id
+                    ? "Hapus perlindungan kata sandi"
+                    : "Remove password protection"}
               </Button>
             </form>
           )}
 
-          {error && (
+          {!passwordMismatch && operationError && (
             <p
               role="alert"
               className="rounded-md bg-error-container px-4 py-3 text-sm text-on-error-container"
             >
-              {error}
+              <ProcessingErrorMessage>{operationError}</ProcessingErrorMessage>
             </p>
           )}
 
           {model.result && (
             <div className="rounded-xl bg-tertiary-container p-4 text-on-tertiary-container">
               <p className="font-medium">
-                {model.result.operation === "protected" ? "PDF protected" : "PDF unlocked"}
+                {model.result.operation === "protected"
+                  ? id
+                    ? "PDF dilindungi"
+                    : "PDF protected"
+                  : id
+                    ? "Kunci PDF dibuka"
+                    : "PDF unlocked"}
               </p>
               <p className="mt-1 text-sm">
                 {formatBytes(model.result.inputBytes)} → {formatBytes(model.result.outputBytes)}
               </p>
               {model.result.operation === "protected" && (
-                <p className="mt-1 text-sm">Remember your password; it is not stored.</p>
+                <p className="mt-1 text-sm">
+                  {id
+                    ? "Ingat kata sandi Anda. Yohaku tidak menyimpannya."
+                    : "Remember your password; it is not stored."}
+                </p>
               )}
               <Button
                 className="mt-3"
@@ -279,13 +376,13 @@ export function PdfProtectPage() {
                   <a
                     href={model.result.url}
                     download={model.result.fileName}
-                    aria-label="Download PDF"
+                    aria-label={id ? "Unduh PDF" : "Download PDF"}
                   />
                 }
                 nativeButton={false}
               >
                 <DownloadIcon />
-                Download PDF
+                {id ? "Unduh PDF" : "Download PDF"}
               </Button>
             </div>
           )}

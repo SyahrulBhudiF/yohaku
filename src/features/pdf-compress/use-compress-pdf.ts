@@ -13,7 +13,7 @@ import { useCompressPdfStore } from "./store"
 
 export function useCompressPdf() {
   const { file, result, setFile, setResult, reset } = useCompressPdfStore()
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<"format" | "empty" | "size" | null>(null)
   const compress = useMutation<
     Awaited<ReturnType<typeof compressPdfFile>>,
     PdfCompressionError | PdfInvalidFileError | PdfPasswordError,
@@ -35,19 +35,14 @@ export function useCompressPdf() {
 
     if (!isPdfFile(selected)) {
       setFile(null)
-      setError("Choose a PDF file.")
+      setError("format")
 
       return
     }
 
     if (selected.size === 0 || selected.size > MAX_PDF_BYTES) {
       setFile(null)
-
-      setError(
-        selected.size === 0
-          ? "This PDF is empty."
-          : `PDFs can be at most ${MAX_PDF_BYTES / 1024 / 1024} MB.`,
-      )
+      setError(selected.size === 0 ? "empty" : "size")
 
       return
     }

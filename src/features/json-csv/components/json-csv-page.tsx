@@ -2,6 +2,7 @@ import { useForm } from "@tanstack/react-form"
 import { Schema } from "effect"
 import { ArrowLeftRightIcon, BracesIcon, FileSpreadsheetIcon } from "lucide-react"
 
+import { ProcessingErrorMessage } from "@/components/processing-error-message"
 import { Button } from "@/components/ui/button"
 import { FileDropzone } from "@/features/document-tools/components/file-dropzone"
 import { ConversionResult } from "@/features/tools/components/conversion-result"
@@ -13,12 +14,9 @@ import {
   type JsonCsvFormValues,
   type JsonCsvMode,
 } from "@/libs/schemas/json-csv"
+import { useLocale } from "@/libs/stores/locale"
+import { convertJsonCsvBatch } from "../process"
 import { useJsonCsv } from "../use-json-csv"
-
-const MODE_LABEL: Record<JsonCsvMode, string> = {
-  "json-to-csv": "JSON to CSV",
-  "csv-to-json": "CSV to JSON",
-}
 
 const MODE_ACCEPT: Record<JsonCsvMode, string> = {
   "json-to-csv": ".json,application/json",
@@ -26,6 +24,12 @@ const MODE_ACCEPT: Record<JsonCsvMode, string> = {
 }
 
 export function JsonCsvPage() {
+  const locale = useLocale((state) => state.locale)
+  const id = locale === "id"
+  const modeLabel: Record<JsonCsvMode, string> = {
+    "json-to-csv": id ? "JSON ke CSV" : "JSON to CSV",
+    "csv-to-json": id ? "CSV ke JSON" : "CSV to JSON",
+  }
   const form = useForm({
     defaultValues: { mode: "json-to-csv" } as JsonCsvFormValues,
     validators: { onChange: Schema.toStandardSchemaV1(JsonCsvFormSchema) },
@@ -40,14 +44,16 @@ export function JsonCsvPage() {
   const error = model.selectionError ?? model.convert.error?.message ?? null
   const pending = model.convert.isPending
   const FileIcon = mode === "json-to-csv" ? BracesIcon : FileSpreadsheetIcon
+  const format = mode === "json-to-csv" ? "JSON" : "CSV"
 
   return (
-    <main className="mx-auto flex w-full max-w-3xl flex-col gap-6">
+    <div lang={locale} className="mx-auto flex w-full max-w-3xl flex-col gap-6">
       <ToolPageHeader id="json-csv" japanese="JSONとCSVの変換">
         <h1 className="text-3xl font-normal tracking-tight">JSON ↔ CSV</h1>
         <p className="text-muted-foreground">
-          Convert a JSON array of objects into CSV, or turn a CSV table into a JSON array.
-          Everything stays in your browser.
+          {id
+            ? "Ubah larik objek JSON menjadi CSV, atau ubah tabel CSV menjadi larik JSON. Semua diproses di browser Anda."
+            : "Convert a JSON array of objects into CSV, or turn a CSV table into a JSON array. Everything stays in your browser."}
         </p>
       </ToolPageHeader>
 
@@ -62,7 +68,7 @@ export function JsonCsvPage() {
           {(field) => (
             <div className="flex flex-col gap-2">
               <label htmlFor="json-csv-mode" className="text-sm font-medium">
-                Direction
+                {id ? "Arah konversi" : "Direction"}
               </label>
               <select
                 id="json-csv-mode"
@@ -75,7 +81,7 @@ export function JsonCsvPage() {
               >
                 {JSON_CSV_MODES.map((value) => (
                   <option key={value} value={value}>
-                    {MODE_LABEL[value]}
+                    {modeLabel[value]}
                   </option>
                 ))}
               </select>
@@ -84,18 +90,28 @@ export function JsonCsvPage() {
         </form.Field>
 
         <FileDropzone
+          key={mode}
           accept={MODE_ACCEPT[mode]}
           file={model.file}
           icon={FileIcon}
-          helperText={`${mode === "json-to-csv" ? "JSON" : "CSV"} only · up to ${MAX_JSON_CSV_BYTES / 1024 / 1024} MB`}
+          helperText={
+            id
+              ? `Khusus ${format} · maksimal ${MAX_JSON_CSV_BYTES / 1024 / 1024} MB`
+              : `${format} only · up to ${MAX_JSON_CSV_BYTES / 1024 / 1024} MB`
+          }
           onSelect={model.selectFile}
           onRemove={model.clear}
+          convertBatch={(files) => convertJsonCsvBatch(files, mode)}
         />
 
         <p className="text-sm text-muted-foreground">
           {mode === "json-to-csv"
-            ? "The JSON must be an array of objects. Keys become the header; nested values are stored as JSON strings."
-            : "The first CSV row becomes the header. Values are emitted as strings, with quoted commas and newlines preserved."}
+            ? id
+              ? "JSON harus berupa larik objek. Nama kunci menjadi judul kolom. Nilai bertingkat disimpan sebagai teks JSON."
+              : "The JSON must be an array of objects. Keys become the header; nested values are stored as JSON strings."
+            : id
+              ? "Baris pertama CSV menjadi judul kolom. Semua nilai diubah menjadi teks. Koma dan baris baru di dalam tanda kutip tetap dipertahankan."
+              : "The first CSV row becomes the header. Values are emitted as strings, with quoted commas and newlines preserved."}
         </p>
 
         {error && (
@@ -103,14 +119,14 @@ export function JsonCsvPage() {
             role="alert"
             className="rounded-lg bg-error-container p-3 text-sm text-on-error-container"
           >
-            {error}
+            <ProcessingErrorMessage>{error}</ProcessingErrorMessage>
           </p>
         )}
 
         {model.file && !model.result && (
           <Button type="submit" className="self-end" disabled={pending} aria-busy={pending}>
             <ArrowLeftRightIcon />
-            {pending ? "Converting…" : "Convert"}
+            {pending ? (id ? "Mengonversi…" : "Converting…") : id ? "Konversi" : "Convert"}
           </Button>
         )}
       </form>
@@ -121,9 +137,13 @@ export function JsonCsvPage() {
           fileName={model.result.fileName}
           inputBytes={model.result.inputBytes}
           outputBytes={model.result.outputBytes}
-          detail={`${model.result.rows} ${model.result.rows === 1 ? "row" : "rows"} · ${model.result.columns} ${model.result.columns === 1 ? "column" : "columns"}`}
+          detail={
+            id
+              ? `${model.result.rows} baris · ${model.result.columns} kolom`
+              : `${model.result.rows} ${model.result.rows === 1 ? "row" : "rows"} · ${model.result.columns} ${model.result.columns === 1 ? "column" : "columns"}`
+          }
         />
       )}
-    </main>
+    </div>
   )
 }

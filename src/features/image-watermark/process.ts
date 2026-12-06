@@ -1,13 +1,15 @@
-import { Effect, Result } from "effect"
+import { Effect, Result, Schema } from "effect"
 
 import { FileTooLargeError, ImageProcessingError } from "@/infrastructure/errors/image"
 import { runEffect } from "@/infrastructure/runtime"
+import { processFileBatch } from "@/infrastructure/services/file-batch"
 import {
   MAX_WATERMARK_BYTES,
   MAX_WATERMARK_LOGO_BYTES,
   MAX_WATERMARK_PIXELS,
   WATERMARK_FORMAT_EXTENSION,
   WATERMARK_FORMAT_MIME,
+  WatermarkFormSchema,
   type WatermarkFormValues,
   type WatermarkOutput,
 } from "@/libs/schemas/watermark"
@@ -83,6 +85,23 @@ export interface WatermarkImageInput {
 
 const fileBaseName = (name: string) => name.replace(/\.[^./\\]+$/, "") || "image"
 
+const validateMark = ({ logo, options }: Omit<WatermarkImageInput, "file">) =>
+  Effect.gen(function* () {
+    if (logo && logo.size > MAX_WATERMARK_LOGO_BYTES) {
+      return yield* new ImageProcessingError({
+        message: `Logos can be at most ${MAX_WATERMARK_LOGO_BYTES / 1024 / 1024} MB.`,
+      })
+    }
+
+    if (options.type === "text" && !options.text.trim()) {
+      return yield* new ImageProcessingError({ message: "Enter watermark text." })
+    }
+
+    if (options.type === "logo" && !logo) {
+      return yield* new ImageProcessingError({ message: "Choose a logo image." })
+    }
+  })
+
 const program = (input: WatermarkImageInput) =>
   Effect.gen(function* () {
     if (input.file.size > MAX_WATERMARK_BYTES) {
@@ -92,19 +111,7 @@ const program = (input: WatermarkImageInput) =>
       })
     }
 
-    if (input.logo && input.logo.size > MAX_WATERMARK_LOGO_BYTES) {
-      return yield* new ImageProcessingError({
-        message: `Logos can be at most ${MAX_WATERMARK_LOGO_BYTES / 1024 / 1024} MB.`,
-      })
-    }
-
-    if (input.options.type === "text" && !input.options.text.trim()) {
-      return yield* new ImageProcessingError({ message: "Enter watermark text." })
-    }
-
-    if (input.options.type === "logo" && !input.logo) {
-      return yield* new ImageProcessingError({ message: "Choose a logo image." })
-    }
+    yield* validateMark(input)
 
     const image = yield* Effect.tryPromise({
       try: () => input.file.arrayBuffer(),
@@ -168,3 +175,23 @@ const program = (input: WatermarkImageInput) =>
 
 export const watermarkImage = (input: WatermarkImageInput): Promise<WatermarkOutput> =>
   runEffect(program(input))
+
+export const watermarkImageBatch = (
+  files: ReadonlyArray<File>,
+  input: Omit<WatermarkImageInput, "file">,
+) =>
+  runEffect(
+    Effect.gen(function* () {
+      const options = yield* Schema.decodeEffect(WatermarkFormSchema)(input.options).pipe(
+        Effect.mapError(
+          () => new ImageProcessingError({ message: "Choose valid watermark settings." }),
+        ),
+      )
+
+      yield* validateMark({ logo: input.logo, options })
+
+      return yield* processFileBatch(files, "watermarked-images.zip", (file) =>
+        program({ file, logo: input.logo, options }),
+      )
+    }),
+  )

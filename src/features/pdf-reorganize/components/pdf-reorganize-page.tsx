@@ -1,8 +1,10 @@
 import { Loader2Icon } from "lucide-react"
 import { useState } from "react"
 
+import { ProcessingErrorMessage } from "@/components/processing-error-message"
 import { Button } from "@/components/ui/button"
 import { MAX_PDF_BYTES } from "@/libs/schemas/pdf"
+import { useLocale } from "@/libs/stores/locale"
 import { ConversionResult } from "@/features/tools/components/conversion-result"
 import { InlineError } from "@/features/tools/components/inline-error"
 import { PasswordPrompt } from "@/features/pdf-tools/components/password-prompt"
@@ -14,6 +16,7 @@ import { ToolPageHeader } from "@/features/tools/components/tool-page-header"
 import { usePdfReorganize } from "../use-pdf-reorganize"
 
 export function PdfReorganizePage() {
+  const id = useLocale((state) => state.locale) === "id"
   const model = usePdfReorganize()
   const [error, setError] = useState<string | null>(null)
   const pdf = usePdfFile({
@@ -50,10 +53,13 @@ export function PdfReorganizePage() {
   return (
     <div className="mx-auto flex w-full max-w-4xl flex-col gap-6">
       <ToolPageHeader id="pdf-reorganize" japanese="PDFのページを整理">
-        <h1 className="text-3xl font-normal tracking-tight">Reorganize PDF pages</h1>
+        <h1 className="text-3xl font-normal tracking-tight">
+          {id ? "Atur halaman PDF" : "Reorganize PDF pages"}
+        </h1>
         <p className="text-muted-foreground">
-          Drag pages to reorder them, rotate individual pages, or remove pages. Everything runs in
-          your browser.
+          {id
+            ? "Seret halaman untuk mengubah urutan, atau putar dan hapus halaman sesuai kebutuhan. Semua diproses di browser Anda."
+            : "Drag pages to reorder them, rotate individual pages, or remove pages. Everything runs in your browser."}
         </p>
       </ToolPageHeader>
 
@@ -61,8 +67,8 @@ export function PdfReorganizePage() {
         <PdfDropzone
           disabled={pdf.isReading}
           onFiles={(files) => void pdf.select(files)}
-          hint={`PDF only · up to ${MAX_PDF_BYTES / 1024 / 1024} MB`}
-          label={pdf.isReading ? "Reading PDF…" : undefined}
+          hint={`${id ? "PDF · maks." : "PDF only · up to"} ${MAX_PDF_BYTES / 1024 / 1024} MB`}
+          label={pdf.isReading ? (id ? "Membaca PDF…" : "Reading PDF…") : undefined}
         />
       )}
 
@@ -91,10 +97,16 @@ export function PdfReorganizePage() {
           />
 
           <p className="text-xs text-muted-foreground">
-            Use the grip to drag pages. Rotation changes are saved when you reorganize the PDF.
+            {id
+              ? "Gunakan pegangan pada kartu untuk menyeret halaman. Perubahan rotasi diterapkan saat PDF disimpan."
+              : "Use the grip to drag pages. Rotation changes are saved when you reorganize the PDF."}
           </p>
 
-          <InlineError>{errorMessage}</InlineError>
+          {errorMessage && (
+            <InlineError>
+              <ProcessingErrorMessage>{errorMessage}</ProcessingErrorMessage>
+            </InlineError>
+          )}
 
           <Button
             className="self-end"
@@ -102,7 +114,13 @@ export function PdfReorganizePage() {
             onClick={handleReorganize}
           >
             {model.reorganize.isPending ? <Loader2Icon className="animate-spin" /> : null}
-            {model.reorganize.isPending ? "Saving pages…" : "Save reorganized PDF"}
+            {model.reorganize.isPending
+              ? id
+                ? "Menyimpan halaman…"
+                : "Saving pages…"
+              : id
+                ? "Simpan PDF"
+                : "Save reorganized PDF"}
           </Button>
 
           {model.result && (
@@ -111,13 +129,17 @@ export function PdfReorganizePage() {
               fileName={model.result.fileName}
               inputBytes={model.result.inputBytes}
               outputBytes={model.result.bytes}
-              detail={`${model.result.pages} ${model.result.pages === 1 ? "page" : "pages"}`}
+              detail={`${model.result.pages} ${id ? "halaman" : model.result.pages === 1 ? "page" : "pages"}`}
             />
           )}
         </>
       )}
 
-      {!model.file && !pdf.pending && errorMessage && <InlineError>{errorMessage}</InlineError>}
+      {!model.file && !pdf.pending && errorMessage && (
+        <InlineError>
+          <ProcessingErrorMessage>{errorMessage}</ProcessingErrorMessage>
+        </InlineError>
+      )}
     </div>
   )
 }

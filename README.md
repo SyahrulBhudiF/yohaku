@@ -13,6 +13,10 @@ Yohaku is a browser-based toolkit for working with images, PDFs, documents, and 
 
 Local files are processed in your browser and are not uploaded or stored. Public video downloads are streamed through a same-origin Cloudflare Worker proxy restricted to YouTube, Instagram, Facebook, and their media CDNs; the Worker does not save media. Private or login-protected posts are not supported. CPU-intensive processing stays client-side to fit Workers runtime limits. Background removal targets uniform backgrounds and is not an AI subject-segmentation tool. Excel export focuses on table data; it does not preserve formulas, charts, or merged cells.
 
+### Batch processing
+
+Use the same settings across several files and download the successful outputs as a ZIP. The shared batch picker accepts 2 to 20 files, up to 128 MB total, and runs up to two Effect jobs at once. Each tool's per-file limits still apply. Some tools, such as Batch Image Compress, have their own limits. Tools that need a separate edit for each input, such as PDF signing and image cropping, still open one file at a time.
+
 ## Performance
 
 Median timings from `pnpm bench` on a 2 vCPU AMD EPYC development machine running Node.js 26. These are codec and core benchmarks, not browser measurements; real devices and files will vary.
@@ -41,6 +45,7 @@ pnpm dev              # Local Vite development server
 pnpm dev:cloudflare   # Development with Alchemy/Cloudflare bindings
 pnpm check            # Formatting, lint, and type checks
 pnpm test:run         # Unit tests
+pnpm verify:models    # Spock models and expected counterexamples
 pnpm build            # Production build
 pnpm bench            # Image codec benchmarks
 pnpm wasm:test        # Rust core tests
@@ -48,6 +53,8 @@ pnpm wasm:build       # Rebuild generated Rust/WASM packages
 ```
 
 Run one test file with `pnpm test:run tests/path/to/test.test.ts`. Read [AGENTS.md](AGENTS.md) and [.agents/CONTEXT.md](.agents/CONTEXT.md) before making architectural changes. Rust crates live under `packages/`; their generated browser packages are committed under `src/libs/wasm/` so the app build does not require Rust.
+
+[Formal model coverage](verification/coverage.md) lists the properties Spock checks for each tool. [Implementation contracts](verification/contracts.md) link to the Vitest tests that exercise real code.
 
 ## Architecture
 

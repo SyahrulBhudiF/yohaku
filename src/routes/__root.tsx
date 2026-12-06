@@ -9,13 +9,14 @@ import {
 } from "@tanstack/react-router"
 import { TanStackRouterDevtoolsPanel } from "@tanstack/react-router-devtools"
 import { TanStackDevtools } from "@tanstack/react-devtools"
-import { ArrowLeftIcon } from "lucide-react"
+import { ArrowLeftIcon, LanguagesIcon } from "lucide-react"
 
 import { ThemeToggle } from "@/components/theme-toggle"
 import { Button } from "@/components/ui/button"
 import { ToolGuide } from "@/features/tools/components/tool-guide"
 import { isIsolatedOcrPath } from "@/features/tools/registry"
 import { pageSeo } from "@/features/tools/seo"
+import { useLocale } from "@/libs/stores/locale"
 import appCss from "../styles.css?url"
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
@@ -73,10 +74,10 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     }
   },
   notFoundComponent: () => (
-    <main className="container mx-auto p-4 pt-16">
+    <div className="container mx-auto p-4 pt-16">
       <h1>404</h1>
       <p>The requested page could not be found.</p>
-    </main>
+    </div>
   ),
   component: AppShell,
   shellComponent: RootDocument,
@@ -84,19 +85,27 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 
 function AppShell() {
   const pathname = useRouterState({ select: (state) => state.location.pathname })
+  const { locale, setLocale } = useLocale()
+  const id = locale === "id"
   const leaveIsolatedDocument = isIsolatedOcrPath(pathname)
 
   return (
     <div className="flex min-h-dvh flex-col">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-lg focus:bg-surface focus:px-4 focus:py-2"
+      >
+        {id ? "Lewati ke konten" : "Skip to content"}
+      </a>
       <header className="mx-auto flex h-16 w-[calc(100%-3rem)] max-w-5xl shrink-0 items-center border-b border-outline-variant bg-surface">
         <Link
           to="/"
           reloadDocument={leaveIsolatedDocument}
-          className="flex items-center gap-2 text-xl font-medium tracking-tight"
+          className="flex shrink-0 items-center gap-2 text-xl font-medium tracking-tight"
         >
           <img src="/yohaku-icon.png" alt="" className="size-8 dark:invert" />
           Yohaku{" "}
-          <span lang="ja" className="text-sm font-normal text-muted-foreground">
+          <span lang="ja" className="hidden text-sm font-normal text-muted-foreground sm:inline">
             余白
           </span>
         </Link>
@@ -105,16 +114,27 @@ function AppShell() {
             <Button
               variant="ghost"
               size="sm"
+              className="px-2 sm:px-4"
               render={<Link to="/" reloadDocument={leaveIsolatedDocument} />}
               nativeButton={false}
             >
-              <ArrowLeftIcon /> All tools
+              <ArrowLeftIcon aria-hidden="true" /> {id ? "Semua alat" : "All tools"}
             </Button>
           )}
+          <Button
+            variant="ghost"
+            size="sm"
+            className="px-2 sm:px-4"
+            lang={id ? "en" : "id"}
+            aria-label={id ? "Switch to English" : "Ganti ke Bahasa Indonesia"}
+            onClick={() => setLocale(id ? "en" : "id")}
+          >
+            <LanguagesIcon aria-hidden="true" /> {id ? "EN" : "ID"}
+          </Button>
           <ThemeToggle />
         </div>
       </header>
-      <main className="flex-1 px-6 pt-4 pb-16">
+      <main id="main-content" tabIndex={-1} lang="en" className="flex-1 px-6 pt-4 pb-16">
         <Outlet />
         <ToolGuide pathname={pathname} />
       </main>
@@ -127,7 +147,7 @@ function AppShell() {
               余白
             </span>
           </span>
-          <span>A little space for useful things.</span>
+          <span>{id ? "Ruang kecil untuk hal berguna." : "A little space for useful things."}</span>
         </div>
         <a href="https://github.com/SyahrulBhudiF/yohaku" className="underline underline-offset-4">
           GitHub
@@ -138,8 +158,10 @@ function AppShell() {
 }
 
 function RootDocument({ children }: { children: React.ReactNode }) {
+  const locale = useLocale((state) => state.locale)
+
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang={locale} suppressHydrationWarning>
       <head>
         <script
           dangerouslySetInnerHTML={{

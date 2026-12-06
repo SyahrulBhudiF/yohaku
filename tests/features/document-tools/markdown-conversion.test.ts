@@ -1,9 +1,12 @@
-import { zipSync, strToU8 } from "fflate"
+import { zipSync, strToU8, strFromU8, unzipSync } from "fflate"
 import { describe, expect, it } from "vitest"
 
 import { convertMarkdownToWord } from "@/features/markdown-to-word/process"
 import { extractMarkdownFromDocx } from "@/features/word-to-markdown/document"
-import { convertWordToMarkdown } from "@/features/word-to-markdown/process"
+import {
+  convertWordToMarkdown,
+  convertWordToMarkdownBatch,
+} from "@/features/word-to-markdown/process"
 import { markdownToPlainText, parseMarkdown } from "@/libs/utils/markdown"
 
 describe("Markdown document conversion", () => {
@@ -91,6 +94,25 @@ describe("Markdown document conversion", () => {
     ).rejects.toMatchObject({
       _tag: "WordToMarkdownError",
     })
+  })
+
+  it("packages duplicate names without losing either document when another file fails", async () => {
+    const [first, second] = await Promise.all([
+      convertMarkdownToWord({ markdown: "# First document" }),
+      convertMarkdownToWord({ markdown: "# Second document" }),
+    ])
+    const result = await convertWordToMarkdownBatch([
+      new File([first.blob], "notes.docx"),
+      new File(["invalid"], "broken.docx"),
+      new File([second.blob], "NOTES.docx"),
+    ])
+    const entries = unzipSync(new Uint8Array(await result.blob.arrayBuffer()))
+
+    expect(result.completed).toBe(2)
+    expect(result.failures).toMatchObject([{ index: 1, name: "broken.docx" }])
+    expect(Object.keys(entries)).toEqual(["notes.md", "NOTES-2.md"])
+    expect(strFromU8(entries["notes.md"]!)).toBe("# First document")
+    expect(strFromU8(entries["NOTES-2.md"]!)).toBe("# Second document")
   })
 
   it("extracts the document XML without expanding unrelated package entries", () => {

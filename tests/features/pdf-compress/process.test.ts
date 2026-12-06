@@ -1,14 +1,14 @@
+import { unzipSync } from "fflate"
 import { describe, expect, it } from "vitest"
 
-import { compressPdfFile } from "@/features/pdf-compress/process"
+import { compressPdfBatch, compressPdfFile } from "@/features/pdf-compress/process"
 import { MAX_PDF_BYTES } from "@/libs/schemas/pdf"
-import { fixtureFile } from "../../support/pdf"
+import { extractPdfText, fixtureFile } from "../../support/pdf"
 
 describe("compressPdfFile", () => {
   it("losslessly optimizes a PDF and reports the byte sizes", async () => {
     const file = await fixtureFile("a.pdf")
     const result = await compressPdfFile({ file })
-    const { extractPdfText } = await import("../../support/pdf")
 
     expect(result.fileName).toBe("a-compressed.pdf")
     expect(result.inputBytes).toBe(file.size)
@@ -49,6 +49,49 @@ describe("compressPdfFile", () => {
     await expect(compressPdfFile({ file })).rejects.toMatchObject({
       _tag: "PdfCompressionError",
       message: "PDFs can be at most 30 MB.",
+    })
+  })
+})
+
+describe("compressPdfBatch", () => {
+  it("keeps readable PDFs with colliding names and reports a protected PDF", async () => {
+    const [first, second, protectedPdf] = await Promise.all([
+      fixtureFile("a.pdf"),
+      fixtureFile("b.pdf"),
+      fixtureFile("enc.pdf"),
+    ])
+    const result = await compressPdfBatch([
+      first,
+      protectedPdf,
+      new File([second], first.name, { type: "application/pdf" }),
+    ])
+    const files = unzipSync(new Uint8Array(await result.blob.arrayBuffer()))
+
+    expect(result.completed).toBe(2)
+    expect(result.failures).toEqual([
+      { index: 1, name: "enc.pdf", message: "Compress password-protected PDFs individually." },
+    ])
+    expect(Object.keys(files)).toEqual(["a-compressed.pdf", "a-compressed-2.pdf"])
+    expect(await extractPdfText(files["a-compressed.pdf"]!)).toEqual([
+      "a page 1",
+      "a page 2",
+      "a page 3",
+    ])
+    expect(await extractPdfText(files["a-compressed-2.pdf"]!)).toEqual(["b page 1", "b page 2"])
+  })
+
+  it("does not offer an empty ZIP when none of the PDFs can be compressed", async () => {
+    const protectedPdf = await fixtureFile("enc.pdf")
+    const empty = new File([], "empty.pdf", { type: "application/pdf" })
+
+    await expect(compressPdfBatch([protectedPdf, empty])).rejects.toMatchObject({
+      _tag: "FileBatchError",
+      message:
+        "enc.pdf: Compress password-protected PDFs individually.\nempty.pdf: This PDF is empty.",
+      failures: [
+        { index: 0, name: "enc.pdf", message: "Compress password-protected PDFs individually." },
+        { index: 1, name: "empty.pdf", message: "This PDF is empty." },
+      ],
     })
   })
 })

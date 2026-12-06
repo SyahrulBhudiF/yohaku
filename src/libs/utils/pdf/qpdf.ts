@@ -1,4 +1,4 @@
-import { Effect } from "effect"
+import { Effect, Pool } from "effect"
 
 import {
   PdfCompressionError,
@@ -237,40 +237,84 @@ export interface PdfCompressionResult {
   readonly pages: number
 }
 
-export const compressPdf = (
-  file: File,
-  password?: string,
-): Effect.Effect<PdfCompressionResult, PdfPasswordError | PdfCompressionError> =>
-  Effect.gen(function* () {
-    const qpdf = yield* Effect.tryPromise({
-      try: loadEngine,
-      catch: (cause) =>
-        new PdfCompressionError({
-          message: `Could not start the PDF compression engine: ${describeCause(cause)}`,
-        }),
-    })
-    const info = yield* Effect.tryPromise({
-      try: () => qpdf.info(file, password === undefined ? {} : { password }),
-      catch: mapCompressionError,
-    })
-    const result = yield* Effect.tryPromise({
-      try: () => qpdf.compress(file, password === undefined ? {} : { password }),
-      catch: mapCompressionError,
-    })
-
-    if (result.output.byteLength === 0) {
-      return yield* new PdfCompressionError({
-        message: "qpdf finished without producing an output file.",
-      })
-    }
-
-    return {
-      data: result.output,
-      inputBytes: file.size,
-      outputBytes: result.output.byteLength,
-      pages: info.pageCount,
-    } satisfies PdfCompressionResult
+const compressionStartupError = (cause: unknown) =>
+  new PdfCompressionError({
+    message: `Could not start the PDF compression engine: ${describeCause(cause)}`,
   })
+
+const compressWithEngine = Effect.fnUntraced(function* (
+  qpdf: PdfQpdf,
+  file: File,
+  password: string | undefined,
+  skipProtected = false,
+) {
+  const info = yield* Effect.tryPromise({
+    try: () => qpdf.info(file, password === undefined ? {} : { password }),
+    catch: mapCompressionError,
+  })
+
+  if (skipProtected && info.encrypted) {
+    return yield* new PdfPasswordError({
+      message: "Compress password-protected PDFs individually.",
+    })
+  }
+
+  if (info.pageCount > MAX_PDF_PAGES) {
+    return yield* new PdfCompressionError({
+      message: `PDFs can have at most ${MAX_PDF_PAGES.toLocaleString()} pages.`,
+    })
+  }
+
+  const result = yield* Effect.tryPromise({
+    try: () => qpdf.compress(file, password === undefined ? {} : { password }),
+    catch: mapCompressionError,
+  })
+
+  if (result.output.byteLength === 0) {
+    return yield* new PdfCompressionError({
+      message: "qpdf finished without producing an output file.",
+    })
+  }
+
+  return {
+    data: result.output,
+    inputBytes: file.size,
+    outputBytes: result.output.byteLength,
+    pages: info.pageCount,
+  } satisfies PdfCompressionResult
+})
+
+export const compressPdf = Effect.fnUntraced(function* (file: File, password?: string) {
+  const qpdf = yield* Effect.tryPromise({ try: loadEngine, catch: compressionStartupError })
+
+  return yield* compressWithEngine(qpdf, file, password)
+})
+
+export const makePdfBatchCompressor = Effect.gen(function* () {
+  if (typeof Worker === "undefined") {
+    return (file: File) =>
+      Effect.tryPromise({ try: loadEngine, catch: compressionStartupError }).pipe(
+        Effect.flatMap((qpdf) => compressWithEngine(qpdf, file, undefined, true)),
+      )
+  }
+
+  const { createQpdfWorkerClient } = yield* Effect.tryPromise({
+    try: () => import("./qpdf-worker-client"),
+    catch: compressionStartupError,
+  })
+  const pool = yield* Pool.make({
+    size: 2,
+    acquire: Effect.acquireRelease(Effect.sync(createQpdfWorkerClient), (client) =>
+      Effect.sync(client.close),
+    ),
+  })
+
+  return (file: File) =>
+    Pool.get(pool).pipe(
+      Effect.flatMap((qpdf) => compressWithEngine(qpdf, file, undefined, true)),
+      Effect.scoped,
+    )
+})
 
 export const extractPages = (
   file: File,

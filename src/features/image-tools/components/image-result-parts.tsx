@@ -2,6 +2,7 @@ import { DownloadIcon, FileImageIcon, XIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { useLocale } from "@/libs/stores/locale"
 import { cn } from "@/libs/utils/cn"
 import { formatBytes } from "@/libs/utils/format"
 import type { ImageResult } from "../store"
@@ -29,6 +30,8 @@ export function ImageFileCard({
   readonly onRemove: () => void
   readonly showPreview?: boolean
 }) {
+  const id = useLocale((state) => state.locale) === "id"
+
   return (
     <Card>
       <CardHeader>
@@ -46,7 +49,7 @@ export function ImageFileCard({
             size="icon-sm"
             onClick={onRemove}
             disabled={disabled}
-            aria-label={`Remove ${file.name}`}
+            aria-label={`${id ? "Hapus" : "Remove"} ${file.name}`}
             className="shrink-0 text-on-surface-variant hover:bg-error-container hover:text-on-error-container"
           >
             <XIcon />
@@ -58,7 +61,7 @@ export function ImageFileCard({
           <Checkerboard className="flex max-h-80 min-h-40 items-center justify-center">
             <img
               src={previewUrl}
-              alt="Preview of the selected file"
+              alt={id ? "Pratinjau file yang dipilih" : "Preview of the selected file"}
               className="max-h-80 w-full object-contain"
             />
           </Checkerboard>
@@ -79,6 +82,9 @@ export function ImageResultCard({
   readonly description: string
   readonly children?: React.ReactNode
 }) {
+  const id = useLocale((state) => state.locale) === "id"
+  const download = `${id ? "Unduh" : "Download"} ${result.fileName}`
+
   return (
     <Card size="sm" className="bg-tertiary-container text-on-tertiary-container">
       <CardHeader>
@@ -90,17 +96,11 @@ export function ImageResultCard({
       <CardContent className="flex flex-col gap-3">
         {children}
         <Button
-          render={
-            <a
-              href={result.url}
-              download={result.fileName}
-              aria-label={`Download ${result.fileName}`}
-            />
-          }
+          render={<a href={result.url} download={result.fileName} aria-label={download} />}
           nativeButton={false}
           className="self-start"
         >
-          <DownloadIcon /> Download {result.fileName}
+          <DownloadIcon /> {download}
         </Button>
       </CardContent>
     </Card>

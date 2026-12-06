@@ -2,6 +2,7 @@ import { Effect } from "effect"
 
 import { FileTooLargeError, ImageProcessingError } from "@/infrastructure/errors/image"
 import { runEffect } from "@/infrastructure/runtime"
+import { processFileBatch } from "@/infrastructure/services/file-batch"
 import { MAX_METADATA_BYTES, type MetadataCleanerOutput } from "@/libs/schemas/image-metadata"
 import { detectMetadataFormat, stripImageMetadata } from "@/libs/utils/image-metadata"
 
@@ -50,3 +51,6 @@ const program = (file: File) =>
 
 export const cleanImageMetadata = (file: File): Promise<MetadataCleanerOutput> =>
   runEffect(program(file))
+
+export const cleanImageMetadataBatch = (files: ReadonlyArray<File>) =>
+  runEffect(processFileBatch(files, "cleaned-images.zip", program))
