@@ -1,0 +1,68 @@
+// Models positions in a three-image batch. It excludes cancellation, defects,
+// codecs, timing, ZIP output, and the implementation's Effect scheduler.
+type Job;
+const BROKEN: Bool;
+
+struct State {
+    queued: Set<Job>,
+    running: Set<Job>,
+    succeeded: Set<Job>,
+    failed: Set<Job>,
+}
+
+impl State {
+    action init() -> State {
+        State { queued: {j for j: Job}, running: {}, succeeded: {}, failed: {} }
+    }
+
+    action start(self, job: Job) -> State {
+        require job in self.queued;
+        require self.running.len() < 2;
+        Self { ..self, queued: self.queued - {job}, running: self.running | {job} }
+    }
+
+    action succeed(self, job: Job, reported: Job) -> State {
+        require job in self.running;
+        require job == reported || (BROKEN && reported in self.queued);
+        Self { ..self, running: self.running - {job}, succeeded: self.succeeded | {reported} }
+    }
+
+    action fail(self, job: Job) -> State {
+        require job in self.running;
+        Self { ..self, running: self.running - {job}, failed: self.failed | {job} }
+    }
+
+    action next(self) -> State {
+        any job: Job {
+            any reported: Job {
+                any { self.start(job), self.succeed(job, reported), self.fail(job) }
+            }
+        }
+    }
+
+    fn accounted(self) -> Bool {
+        self.queued | self.running | self.succeeded | self.failed == {j for j: Job}
+            && self.queued.len() + self.running.len() + self.succeeded.len() + self.failed.len() == 3
+    }
+
+    fn bounded(self) -> Bool { self.running.len() <= 2 }
+}
+
+model image_batch {
+    type Job = {a, b, c};
+    const BROKEN = false;
+    init = State::init;
+    next = State::next;
+    invariants = [State::accounted, State::bounded];
+    deadlock = false;
+}
+
+model wrong_completion {
+    type Job = {a, b, c};
+    const BROKEN = true;
+    init = State::init;
+    next = State::next;
+    invariants = [State::accounted];
+    deadlock = false;
+    expect = invariant(State::accounted);
+}

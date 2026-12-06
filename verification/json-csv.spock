@@ -1,0 +1,109 @@
+// CSV-to-JSON after successful lexing and blank-row removal. One surviving
+// header of width 1..2 uses six tokens; each data slot independently uses
+// one of seven representative rows. [] denotes an absent/filtered row.
+// Trimming is modeled only for these tokens. No missing header, malformed
+// quoting, BOMs, arbitrary strings, serialization, JS objects, or TS execution.
+type Header = | BlankHeader | Space | A | PaddedA | Column1 | Column2
+type Cell = | Blank | X
+type Outcome = | Pending | Duplicate | Wide | Converted
+
+const ROWS: Set<Seq<Cell>> = {[], [X], [X, Blank], [Blank, X], [X, X], [X, Blank, Blank], [Blank, Blank, X]};
+
+struct State {
+    width: 1..=2, h1: Header, h2: Header, r1: Seq<Cell>, r2: Seq<Cell>,
+    outcome: Outcome, key1: Header, key2: Header, count: 0..=2,
+    out1: Seq<Cell>, out2: Seq<Cell>,
+}
+
+fn normalize(raw: Header, column: Int) -> Header {
+    if raw == BlankHeader || raw == Space { if column == 1 { Column1 } else { Column2 } }
+    else if raw == PaddedA { A }
+    else { raw }
+}
+
+fn cells(row: Seq<Cell>) -> Seq<Cell> {
+    [if row.len() > 0 { row[0] } else { Blank }, if row.len() >= 2 { row[1] } else { Blank }]
+}
+
+impl State {
+    action init() -> State {
+        any width in 1..=2, h1: Header, h2: Header, r1 in ROWS, r2 in ROWS {
+            // All-empty rows are discarded before selecting a header.
+            require h1 != BlankHeader || (width == 2 && h2 != BlankHeader);
+            State { width, h1, h2, r1, r2, outcome: Pending, key1: BlankHeader, key2: BlankHeader,
+                count: 0, out1: [Blank, Blank], out2: [Blank, Blank] }
+        }
+    }
+
+    action next(self) -> State {
+        if self.outcome != Pending { self }
+        else {
+            let key1 = normalize(self.h1, 1);
+            let key2 = if self.width == 2 { normalize(self.h2, 2) } else { BlankHeader };
+            if self.width == 2 && key1 == key2 { Self { ..self, key1, key2, outcome: Duplicate } }
+            else if self.r1.len() > self.width || self.r2.len() > self.width { Self { ..self, key1, key2, outcome: Wide } }
+            else {
+                let count = (if self.r1.len() > 0 { 1 } else { 0 }) + (if self.r2.len() > 0 { 1 } else { 0 });
+                // Absent rows and columns outside the header are placeholders.
+                Self { ..self, key1, key2, outcome: Converted, count, out1: cells(self.r1), out2: cells(self.r2) }
+            }
+        }
+    }
+
+    // Duplicate normalized headers are rejected before over-wide rows.
+    fn rejection_contract(self) -> Bool {
+        self.outcome == Pending || (if self.width == 2 && normalize(self.h1, 1) == normalize(self.h2, 2) {
+            self.outcome == Duplicate
+        } else if self.r1.len() > self.width || self.r2.len() > self.width { self.outcome == Wide }
+        else { self.outcome == Converted })
+    }
+
+    fn header_contract(self) -> Bool {
+        self.outcome == Pending || (self.key1 == normalize(self.h1, 1) &&
+            self.key2 == (if self.width == 2 { normalize(self.h2, 2) } else { BlankHeader }) &&
+            (self.outcome != Converted || self.width == 1 || self.key1 != self.key2))
+    }
+
+    fn record_contract(self) -> Bool {
+        self.outcome != Converted || (
+            self.count == (if self.r1.len() > 0 { 1 } else { 0 }) + (if self.r2.len() > 0 { 1 } else { 0 }) &&
+            all (input, output) in {(self.r1, self.out1), (self.r2, self.out2)} {
+                output.len() == 2 && all i in 0..2 {
+                    output[i] == (if i < input.len() { input[i] } else { Blank })
+                }
+            })
+    }
+
+    // The counterexample also witnesses a successful short-row conversion.
+    fn short_rows_pad_with_x(self) -> Bool {
+        self.outcome != Converted || self.width != 2 || self.r1.len() != 1 || self.out1[1] == X
+    }
+
+    fn never_duplicate(self) -> Bool { self.outcome != Duplicate }
+    fn never_wide(self) -> Bool { self.outcome != Wide }
+}
+
+model json_csv {
+    init = State::init;
+    next = State::next;
+    invariants = [State::rejection_contract, State::header_contract, State::record_contract];
+}
+
+model short_rows_pad_with_empty_cells {
+    ..json_csv;
+    invariants = [State::short_rows_pad_with_x];
+    expect = invariant(State::short_rows_pad_with_x);
+}
+
+// Check both rejection outcomes are reachable, not just permitted by invariants.
+model duplicate_header_is_reachable {
+    ..json_csv;
+    invariants = [State::never_duplicate];
+    expect = invariant(State::never_duplicate);
+}
+
+model wide_row_is_reachable {
+    ..json_csv;
+    invariants = [State::never_wide];
+    expect = invariant(State::never_wide);
+}

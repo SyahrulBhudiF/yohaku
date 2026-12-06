@@ -1,0 +1,131 @@
+// Bounded model of src/features/video-to-gif/process.ts's worker lifecycle.
+// Two monotonically allocated IDs, at most two worker generations, and eight
+// transitions. Old workers may send arbitrary IDs; stale events are ignored.
+// The Promise executor is atomic relative to events. A throwing constructor or
+// post rejects without inserting pending; a throwing post is not delivered and
+// leaves the worker current. Termination records the invocation, not delivery.
+// Payloads, validation, cancellation, scheduling, overflow and liveness are
+// abstracted. Progress callbacks neither throw nor reenter.
+type StartMode = | Ok | ConstructorThrow | PostThrow
+type MessageKind = | Progress | Result | Error
+type Outcome = | Unsettled | SyncError | WorkerError | Reply(MessageKind)
+
+struct Request {
+    pending: Bool, outcome: Outcome, settlements: Int, progress: Int,
+}
+
+impl Request {
+    fn empty() -> Request {
+        Request { pending: false, outcome: Unsettled, settlements: 0, progress: 0 }
+    }
+
+    fn settle(self, outcome: Outcome) -> Request {
+        if self.outcome == Unsettled { Self { ..self, outcome, settlements: self.settlements + 1 } }
+        else { self }
+    }
+
+    fn fail(self) -> Request {
+        if self.pending { Self { ..self.settle(WorkerError), pending: false } } else { self }
+    }
+
+    fn deliver(self, kind: MessageKind) -> Request {
+        if !self.pending { self }
+        else if kind == Progress { Self { ..self, progress: self.progress + 1 } }
+        else { Self { ..self.settle(Reply(kind)), pending: false } }
+    }
+}
+
+struct State {
+    steps: Int, next_id: Int, worker: Int, generations: Int, a: Request, b: Request,
+    isolation_broken: Bool, stale_failure: Bool, stale_message: Bool, terminated: Set<Int>,
+}
+
+impl State {
+    action init() -> State {
+        State { steps: 0, next_id: 1, worker: 0, generations: 0, a: Request::empty(), b: Request::empty(),
+            isolation_broken: false, stale_failure: false, stale_message: false, terminated: {} }
+    }
+
+    fn tick(self) -> State { Self { ..self, steps: self.steps + 1 } }
+
+    action start(self, mode: StartMode) -> State {
+        require self.next_id <= 2;
+        require mode != ConstructorThrow || self.worker == 0;
+        let constructs = self.worker == 0 && mode != ConstructorThrow;
+        require !constructs || self.generations != 2;
+        let r = if mode == Ok { Request { ..Request::empty(), pending: true } }
+            else { Request::empty().settle(SyncError) };
+        Self { ..self.tick(), next_id: self.next_id + 1,
+            a: if self.next_id == 1 { r } else { self.a },
+            b: if self.next_id == 2 { r } else { self.b },
+            worker: if constructs { self.generations + 1 } else { self.worker },
+            generations: if constructs { self.generations + 1 } else { self.generations } }
+    }
+
+    action message(self, id: Int, kind: MessageKind, sender: Int) -> State {
+        require sender <= self.generations;
+        let current = sender == self.worker;
+        let a = if current && id == 1 { self.a.deliver(kind) } else { self.a };
+        let b = if current && id == 2 { self.b.deliver(kind) } else { self.b };
+        Self { ..self.tick(), a, b,
+            isolation_broken: self.isolation_broken || (id != 1 && a != self.a) || (id != 2 && b != self.b),
+            stale_message: self.stale_message || (!current && (a != self.a || b != self.b)) }
+    }
+
+    // Both failure handlers ignore stale instances. Current failure terminates.
+    action worker_failure(self, sender: Int) -> State {
+        require sender <= self.generations;
+        let current = sender == self.worker;
+        let a = if current { self.a.fail() } else { self.a };
+        let b = if current { self.b.fail() } else { self.b };
+        let worker = if current { 0 } else { self.worker };
+        Self { ..self.tick(), a, b, worker,
+            terminated: if current { self.terminated | {sender} } else { self.terminated },
+            stale_failure: self.stale_failure || (!current && (a != self.a || b != self.b || worker != self.worker)) }
+    }
+
+    // Count stutters too, as the Quint depth bound did.
+    action stutter(self) -> State { self.tick() }
+
+    action next(self) -> State {
+        require self.steps < 8;
+        any {
+            any mode: StartMode { self.start(mode) },
+            any sender in 1..=2 {
+                any {
+                    any id in 1..=3, kind: MessageKind { self.message(id, kind, sender) },
+                    self.worker_failure(sender)
+                }
+            },
+            self.stutter()
+        }
+    }
+
+    fn at_most_once(self) -> Bool { self.a.settlements <= 1 && self.b.settlements <= 1 }
+    fn request_isolation(self) -> Bool { !self.isolation_broken }
+    fn unallocated_untouched(self) -> Bool {
+        (self.next_id > 1 || self.a == Request::empty()) && (self.next_id > 2 || self.b == Request::empty())
+    }
+    fn no_settled_pending(self) -> Bool {
+        (!self.a.pending || self.a.outcome == Unsettled) && (!self.b.pending || self.b.outcome == Unsettled)
+    }
+    fn no_stale_failure(self) -> Bool { !self.stale_failure }
+    fn no_stale_message(self) -> Bool { !self.stale_message }
+    fn current_not_terminated(self) -> Bool { !(self.worker in self.terminated) }
+    fn negative_never_terminates(self) -> Bool { self.terminated.len() == 0 }
+    fn at_step_limit(self) -> Bool { self.steps == 8 }
+}
+
+model video_gif_worker {
+    init = State::init;
+    next = State::next;
+    terminal = State::at_step_limit;
+    invariants = [State::at_most_once, State::request_isolation, State::unallocated_untouched,
+        State::no_settled_pending, State::no_stale_failure, State::no_stale_message, State::current_not_terminated];
+}
+
+model termination_is_reachable {
+    ..video_gif_worker;
+    invariants = [State::negative_never_terminates];
+    expect = invariant(State::negative_never_terminates);
+}

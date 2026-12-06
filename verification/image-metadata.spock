@@ -1,0 +1,79 @@
+// Policy model of src/libs/utils/image-metadata.ts, not byte parsing. Three
+// well-formed parts precede the unchanged JPEG SOS/EOI tail or PNG IEND.
+// Sizes, including headers, are 1, 2, and 3 respectively in abstract units.
+type Format = | Jpeg | Png
+type Kind = | APP0 | APP14 | APP2ICC | APP2Other | APP1 | APP13 | APPOther | COM
+    | Exif | Text | ZText | IText | Time | IHDR | IDAT | Other
+const JPEG_KINDS: Set<Kind> = {APP0, APP14, APP2ICC, APP2Other, APP1, APP13, APPOther, COM, Other};
+const PNG_KINDS: Set<Kind> = {Exif, Text, ZText, IText, Time, IHDR, IDAT, Other};
+const STRIP_ICC: Bool;
+
+fn remove(format: Format, kind: Kind) -> Bool {
+    if format == Jpeg { kind in {APP2Other, APP1, APP13, APPOther, COM} }
+    else { kind in {Exif, Text, ZText, IText, Time} }
+}
+
+struct State { format: Format, input: Seq<Kind>, cursor: Int, output: Seq<Int>, removed_bytes: Int }
+
+impl State {
+    action init() -> State {
+        any format: Format {
+            let kinds = if format == Jpeg { JPEG_KINDS } else { PNG_KINDS };
+            any a in kinds, b in kinds, c in kinds {
+                State { format, input: [a, b, c], cursor: 0, output: [], removed_bytes: 0 }
+            }
+        }
+    }
+
+    action next(self) -> State {
+        if self.cursor < 3 {
+            let kind = self.input[self.cursor];
+            let drop = remove(self.format, kind) || (STRIP_ICC && self.format == Jpeg && kind == APP2ICC);
+            Self { ..self, cursor: self.cursor + 1,
+                output: if drop { self.output } else { self.output.push(self.cursor) },
+                removed_bytes: self.removed_bytes + (if drop { self.cursor + 1 } else { 0 }) }
+        } else { self }
+    }
+
+    // Retention policy is independent of the action's removal classifier.
+    fn retained(self, i: Int) -> Bool {
+        if self.format == Jpeg { self.input[i] in {APP0, APP14, APP2ICC, Other} }
+        else { self.input[i] in {IHDR, IDAT, Other} }
+    }
+
+    fn retained_prefix(self, n: Int) -> Seq<Int> {
+        if n == 0 { [] }
+        else if self.retained(n - 1) { self.retained_prefix(n - 1).push(n - 1) }
+        else { self.retained_prefix(n - 1) }
+    }
+
+    fn removed_prefix_bytes(self, n: Int) -> Int {
+        if n == 0 { 0 }
+        else { self.removed_prefix_bytes(n - 1) + (if self.retained(n - 1) { 0 } else { n }) }
+    }
+
+    fn exact_output(self) -> Bool { self.output == self.retained_prefix(self.cursor) }
+    fn exact_removed_bytes(self) -> Bool { self.removed_bytes == self.removed_prefix_bytes(self.cursor) }
+    fn cursor_bounded(self) -> Bool { self.cursor >= 0 && self.cursor <= 3 }
+    fn no_removal(self) -> Bool { self.removed_bytes == 0 }
+}
+
+model image_metadata {
+    const STRIP_ICC = false;
+    init = State::init;
+    next = State::next;
+    invariants = [State::exact_output, State::exact_removed_bytes, State::cursor_bounded];
+}
+
+model strips_icc {
+    ..image_metadata;
+    const STRIP_ICC = true;
+    invariants = [State::exact_output];
+    expect = invariant(State::exact_output);
+}
+
+model some_metadata_is_removed {
+    ..image_metadata;
+    invariants = [State::no_removal];
+    expect = invariant(State::no_removal);
+}

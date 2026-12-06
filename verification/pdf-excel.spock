@@ -1,0 +1,65 @@
+// Workbook column widths for two dense rows, each with zero to three cells.
+// Lengths are UTF-16 code-unit counts around the width floor and cap. Missing
+// cells use -1. Extraction, other row counts and XLSX bytes are not modeled.
+const CAP: Bool;
+struct State { rows: Seq<Seq<Int>>, cursor: Int, widths: Seq<Int> }
+
+fn row(count: Int, a: Int, b: Int, c: Int) -> Seq<Int> {
+    if count == 0 { [] } else if count == 1 { [a] } else if count == 2 { [a,b] } else { [a,b,c] }
+}
+
+fn cap(width: Int) -> Int { if width > 48 { 48 } else { width } }
+
+impl State {
+    action init() -> State {
+        let lengths = {0,9,10,11,45,46,47,60};
+        let unused = {0};
+        any n in 0..=3, m in 0..=3 {
+            any a in (if n > 0 { lengths } else { unused }), b in (if n > 1 { lengths } else { unused }),
+                c in (if n > 2 { lengths } else { unused }), d in (if m > 0 { lengths } else { unused }),
+                e in (if m > 1 { lengths } else { unused }), f in (if m > 2 { lengths } else { unused }) {
+                State { rows: [row(n,a,b,c), row(m,d,e,f)], cursor: 0, widths: [-1,-1,-1] }
+            }
+        }
+    }
+
+    fn update(self, i: Int) -> Int {
+        let current = self.rows[self.cursor];
+        let prev = self.widths[i];
+        if i >= current.len() { prev }
+        else {
+            let baseline = if prev == -1 { 12 } else { prev };
+            let padded = current[i] + 2;
+            if padded > baseline { padded } else { baseline }
+        }
+    }
+
+    action next(self) -> State {
+        if self.cursor == 2 { self }
+        else { Self { ..self, cursor: self.cursor + 1, widths: [self.update(0),self.update(1),self.update(2)] } }
+    }
+
+    fn width_contract(self) -> Bool {
+        all i in 0..3 {
+            let present = any r in 0..self.cursor { i < self.rows[r].len() };
+            let out = if CAP { cap(self.widths[i]) } else { self.widths[i] };
+            if !present { out == -1 }
+            else { out >= 12 && out <= 48 &&
+                (all r in 0..self.cursor { i >= self.rows[r].len() || out >= cap(self.rows[r][i] + 2) }) &&
+                (out == 12 || any r in 0..self.cursor { i < self.rows[r].len() && out == cap(self.rows[r][i] + 2) }) }
+        }
+    }
+}
+
+model pdf_excel {
+    const CAP = true;
+    init = State::init;
+    next = State::next;
+    invariants = [State::width_contract];
+}
+
+model uncapped_width {
+    ..pdf_excel;
+    const CAP = false;
+    expect = invariant(State::width_contract);
+}

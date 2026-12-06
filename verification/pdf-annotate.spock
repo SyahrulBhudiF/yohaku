@@ -1,0 +1,59 @@
+// Integer display coordinates on an origin-zero, non-square page box.
+const WIDTH: Int = 4;
+const HEIGHT: Int = 7;
+const SKIP_TRANSFORM: Bool;
+
+struct Point { x: Int, y: Int }
+struct State { angle: Int, point: Point }
+
+impl State {
+    action init() -> State {
+        any angle in {0, 90, 180, 270} {
+            let sideways = angle == 90 || angle == 270;
+            any x in 0..=(if sideways { HEIGHT } else { WIDTH }),
+                y in 0..=(if sideways { WIDTH } else { HEIGHT }) {
+                State { angle, point: Point { x, y } }
+            }
+        }
+    }
+
+    action next(self) -> State { self }
+
+    fn in_pdf(self) -> Point {
+        let p = self.point;
+        if SKIP_TRANSFORM { p }
+        else if self.angle == 90 { Point { x: WIDTH - p.y, y: p.x } }
+        else if self.angle == 180 { Point { x: WIDTH - p.x, y: HEIGHT - p.y } }
+        else if self.angle == 270 { Point { x: p.y, y: HEIGHT - p.x } }
+        else { p }
+    }
+
+    // Independent viewing transform from PDF coordinates to the rotated viewport.
+    fn viewed(self, p: Point) -> Point {
+        if self.angle == 90 { Point { x: p.y, y: WIDTH - p.x } }
+        else if self.angle == 180 { Point { x: WIDTH - p.x, y: HEIGHT - p.y } }
+        else if self.angle == 270 { Point { x: HEIGHT - p.y, y: p.x } }
+        else { p }
+    }
+
+    fn position_preserved(self) -> Bool { self.viewed(self.in_pdf()) == self.point }
+
+    fn stays_on_page(self) -> Bool {
+        let p = self.in_pdf();
+        p.x >= 0 && p.x <= WIDTH && p.y >= 0 && p.y <= HEIGHT
+    }
+}
+
+model pdf_annotate {
+    const SKIP_TRANSFORM = false;
+    init = State::init;
+    next = State::next;
+    invariants = [State::position_preserved, State::stays_on_page];
+}
+
+model no_display_transform {
+    ..pdf_annotate;
+    const SKIP_TRANSFORM = true;
+    invariants = [State::position_preserved];
+    expect = invariant(State::position_preserved);
+}

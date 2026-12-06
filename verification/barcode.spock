@@ -1,0 +1,54 @@
+// EAN-13 and UPC-A checksum arithmetic, not TypeScript or barcode images/readers.
+// Exact quotient of independent decimal base digits: only the sum of the six
+// even digits, the sum of the first five odd digits, and d11 are observable in
+// either weighting. A sum of n independent 0..9 digits attains every integer
+// in 0..=9*n (fill digits with 9, then one remainder, then zeros). The groups
+// are disjoint, so every tuple below corresponds to actual independent digits
+// and every original input maps here. UPC ignores d11. No input is sampled.
+type Digit = 0..=9;
+
+struct State { even_sum: Int, odd_sum: Int, d11: Int, ean: Bool, full: Bool, supplied: Int }
+
+impl State {
+    action init() -> State {
+        any even_sum in 0..=54, odd_sum in 0..=45, d11: Digit, ean: Bool, full: Bool, supplied: Digit {
+            State { even_sum, odd_sum, d11, ean, full, supplied }
+        }
+    }
+
+    action next(self) -> State { self }
+
+    fn weighted(self) -> Int {
+        if self.ean { self.even_sum + 3 * (self.odd_sum + self.d11) }
+        else { 3 * self.even_sum + self.odd_sum }
+    }
+
+    fn computed(self) -> Int { (10 - self.weighted() % 10) % 10 }
+    fn accepted(self) -> Bool { !self.full || self.supplied == self.computed() }
+
+    fn generated_checksum(self) -> Bool {
+        let check = self.computed();
+        check >= 0 && check <= 9 && (self.weighted() + check) % 10 == 0
+    }
+
+    fn acceptance_matches_checksum(self) -> Bool {
+        self.accepted() == (!self.full || (self.weighted() + self.supplied) % 10 == 0)
+    }
+
+    fn ean_with_upc_weights(self) -> Bool {
+        let wrong = (10 - ((3 * self.even_sum + self.odd_sum + self.d11) % 10)) % 10;
+        !self.ean || (self.weighted() + wrong) % 10 == 0
+    }
+}
+
+model barcode {
+    init = State::init;
+    next = State::next;
+    invariants = [State::generated_checksum, State::acceptance_matches_checksum];
+}
+
+model wrong_ean_weights {
+    ..barcode;
+    invariants = [State::ean_with_upc_weights];
+    expect = invariant(State::ean_with_upc_weights);
+}

@@ -1,0 +1,80 @@
+// Decoded page selection tokens; pages 1..3, endpoints 0..4 and at most
+// three tokens. Three is rejected under the reduced two-range limit. Unused
+// tokens, blank input and tokens beyond the limit need no endpoint choices.
+// String parsing and the production 500-range limit are outside this model.
+type Phase = | Validate | Expand | Done | Error
+struct Token { start: Int, end: Int, syntax: Bool }
+struct State { blank: Bool, count: Int, total: Int, tokens: Seq<Token>, phase: Phase, cursor: Int, pages: Seq<Int> }
+
+fn in_range(token: Token, page: Int) -> Bool { token.start <= page && page <= token.end }
+
+impl State {
+    action init() -> State {
+        any blank: Bool, count in 0..=3, total in 1..=3 {
+            let unused = {Token { start: 0, end: 0, syntax: false }};
+            let candidates = {Token { start, end, syntax } for start in 0..=4, end in 0..=4, syntax in {true, false}};
+            any a in (if !blank && count >= 1 && count <= 2 { candidates } else { unused }),
+                b in (if !blank && count == 2 { candidates } else { unused }) {
+                State { blank, count, total, tokens: [a, b], phase: Validate, cursor: 1, pages: [] }
+            }
+        }
+    }
+
+    action next(self) -> State {
+        match self.phase {
+            Validate => {
+                let pass = self.blank || (self.count >= 1 && self.count <= 2 && all i in 0..self.count {
+                    let t = self.tokens[i];
+                    t.syntax && t.start >= 1 && t.end >= 1 && t.start <= self.total && t.end <= self.total && t.start <= t.end
+                });
+                Self { ..self, phase: if pass { Expand } else { Error } }
+            },
+            Expand => {
+                let p = self.cursor;
+                let keep = self.blank || any i in 0..self.count { in_range(self.tokens[i], p) };
+                Self { ..self, pages: if keep { self.pages.push(p) } else { self.pages },
+                    cursor: p + 1, phase: if p == self.total { Done } else { Expand } }
+            },
+            Done => self,
+            Error => self,
+        }
+    }
+
+    fn validation(self) -> Bool {
+        let accepted = self.blank || (self.count != 0 && self.count != 3 && all i in 0..self.count {
+            let t = self.tokens[i];
+            t.syntax && 1 <= t.start && t.start <= t.end && t.end <= self.total
+        });
+        self.phase != Validate ==> (self.phase == Error) == !accepted
+    }
+
+    fn expected(self, until: Int) -> Seq<Int> {
+        if until == 1 { [] }
+        else {
+            let page = until - 1;
+            let prefix = self.expected(page);
+            if self.blank || (self.count >= 1 && in_range(self.tokens[0], page)) ||
+                (self.count == 2 && in_range(self.tokens[1], page)) { prefix.push(page) } else { prefix }
+        }
+    }
+
+    fn prefix(self) -> Bool { self.phase != Error ==> self.pages == self.expected(self.cursor) }
+    fn complete(self) -> Bool { self.phase == Done ==> self.pages == self.expected(self.total + 1) }
+    fn error_empty(self) -> Bool { self.phase == Error ==> self.pages == [] }
+    fn disjoint(self) -> Bool {
+        self.phase == Done && !self.blank && self.count == 2 ==>
+            self.pages.len() == self.tokens[0].end - self.tokens[0].start + 1 + self.tokens[1].end - self.tokens[1].start + 1
+    }
+}
+
+model pdf_selection {
+    init = State::init;
+    next = State::next;
+    invariants = [State::validation, State::prefix, State::complete, State::error_empty];
+}
+
+model overlapping_ranges_deduplicate {
+    ..pdf_selection;
+    invariants = [State::disjoint];
+    expect = invariant(State::disjoint);
+}

@@ -1,0 +1,99 @@
+// JSON-to-CSV after validation and Object.keys enumeration. Two objects each
+// have any of the 16 duplicate-free sequences over a,b,c and independent
+// formatted values (blank or x) for all three keys. The combined key list is
+// nonempty. Outputs are cells before CSV escaping. This models non-index keys
+// already enumerated in insertion order, not JSON parsing, JS enumeration,
+// prototypes, value formatting, serialization or TS execution.
+type Key = | A | B | C
+type Cell = | Blank | X
+struct Row { keys: Seq<Key>, a: Cell, b: Cell, c: Cell }
+struct State { first: Row, second: Row, done: Bool, columns: Seq<Key>, rows: Seq<Seq<Cell>> }
+
+const SEQUENCES: Set<Seq<Key>> = {
+    [], [A], [B], [C], [A, B], [A, C], [B, A], [B, C], [C, A], [C, B],
+    [A, B, C], [A, C, B], [B, A, C], [B, C, A], [C, A, B], [C, B, A],
+};
+
+fn has(keys: Seq<Key>, key: Key) -> Bool {
+    any i in 0..keys.len() { keys[i] == key }
+}
+
+fn value(row: Row, key: Key) -> Cell {
+    match key { A => row.a, B => row.b, C => row.c }
+}
+
+fn unique_columns(keys: Seq<Key>, seen: Seq<Key>) -> Seq<Key> {
+    if keys.len() == 0 { seen }
+    else {
+        let key = keys.head();
+        unique_columns(keys.tail(), if has(seen, key) { seen } else { seen.push(key) })
+    }
+}
+
+fn aligned_cells(row: Row, columns: Seq<Key>) -> Seq<Cell> {
+    if columns.len() == 0 { [] }
+    else {
+        let key = columns.head();
+        let cell = if has(row.keys, key) { value(row, key) } else { Blank };
+        [cell] ++ aligned_cells(row, columns.tail())
+    }
+}
+
+fn first_occurrence(keys: Seq<Key>, key: Key) -> Int {
+    { i for i in 0..keys.len() if keys[i] == key }.min()
+}
+
+impl State {
+    action init() -> State {
+        any k1 in SEQUENCES, k2 in SEQUENCES, a1: Cell, b1: Cell, c1: Cell, a2: Cell, b2: Cell, c2: Cell {
+            require k1.len() + k2.len() > 0;
+            State { first: Row { keys: k1, a: a1, b: b1, c: c1 }, second: Row { keys: k2, a: a2, b: b2, c: c2 },
+                done: false, columns: [], rows: [] }
+        }
+    }
+
+    action next(self) -> State {
+        if self.done { self }
+        else {
+            let columns = unique_columns(self.first.keys ++ self.second.keys, []);
+            Self { ..self, done: true, columns, rows: [aligned_cells(self.first, columns), aligned_cells(self.second, columns)] }
+        }
+    }
+
+    // Independently characterize membership and first-seen ordering. Strict
+    // ordering by first occurrence also rules out duplicate output columns.
+    fn column_contract(self) -> Bool {
+        let items = self.first.keys ++ self.second.keys;
+        !self.done || (
+            all key: Key { has(self.columns, key) == has(items, key) } &&
+            all i in 0..self.columns.len(), j in (i + 1)..self.columns.len() {
+                first_occurrence(items, self.columns[i]) < first_occurrence(items, self.columns[j])
+            })
+    }
+
+    fn alignment_contract(self) -> Bool {
+        !self.done || (self.rows.len() == 2 && all r in 0..2 {
+            let row = if r == 0 { self.first } else { self.second };
+            self.rows[r].len() == self.columns.len() && all i in 0..self.columns.len() {
+                let key = self.columns[i];
+                self.rows[r][i] == (if has(row.keys, key) { value(row, key) } else { Blank })
+            }
+        })
+    }
+
+    fn first_row_has_every_key(self) -> Bool {
+        !self.done || all i in 0..self.columns.len() { has(self.first.keys, self.columns[i]) }
+    }
+}
+
+model json_to_csv {
+    init = State::init;
+    next = State::next;
+    invariants = [State::column_contract, State::alignment_contract];
+}
+
+model missing_key_still_emits_cell {
+    ..json_to_csv;
+    invariants = [State::first_row_has_every_key];
+    expect = invariant(State::first_row_has_every_key);
+}

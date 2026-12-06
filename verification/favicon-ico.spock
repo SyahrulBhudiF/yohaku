@@ -1,0 +1,73 @@
+// buildIco directory arithmetic in src/libs/utils/favicon.ts. Independently
+// choose 0..3 images and three lengths in 0..3. Only slots before count matter.
+// Empty payloads may share offsets. Assumes allocation/copy succeed and fields
+// fit in 32 bits. No bytes, PNG validity, dimensions, or serialization is modeled.
+type Small = 0..=3;
+const ADVANCE_MINUS_ONE: Bool;
+
+struct Entry { offset: Int, length: Int }
+struct State { count: Int, lengths: Seq<Int>, cursor: Int, offset: Int, entries: Seq<Entry> }
+
+fn prefix(lengths: Seq<Int>, n: Int) -> Int {
+    if n == 0 { 0 } else { prefix(lengths, n - 1) + lengths[n - 1] }
+}
+
+impl State {
+    action init() -> State {
+        any count: Small, a: Small, b: Small, c: Small {
+            State { count, lengths: [a, b, c], cursor: 0, offset: 6 + count * 16, entries: [] }
+        }
+    }
+
+    fn header(self) -> Int { 6 + self.count * 16 }
+    fn total(self) -> Int { self.header() + prefix(self.lengths, self.count) }
+
+    action next(self) -> State {
+        if self.cursor < self.count {
+            let length = self.lengths[self.cursor];
+            Self { ..self, cursor: self.cursor + 1,
+                entries: self.entries.push(Entry { offset: self.offset, length }),
+                offset: self.offset + length - (if ADVANCE_MINUS_ONE { 1 } else { 0 }) }
+        } else { self }
+    }
+
+    fn entries_fit(self) -> Bool {
+        all i in 0..self.entries.len() {
+            let e = self.entries[i];
+            e.length >= 0 && e.offset >= self.header() && e.offset + e.length <= self.total()
+        }
+    }
+
+    fn entries_disjoint(self) -> Bool {
+        all i in 0..self.entries.len(), j in 0..self.entries.len() {
+            let a = self.entries[i];
+            let b = self.entries[j];
+            i == j || a.length == 0 || b.length == 0 ||
+                a.offset + a.length <= b.offset || b.offset + b.length <= a.offset
+        }
+    }
+
+    fn exact_entries(self) -> Bool {
+        self.entries.len() == self.cursor && all i in 0..self.entries.len() {
+            self.entries[i].length == self.lengths[i] && self.entries[i].offset == self.header() + prefix(self.lengths, i)
+        }
+    }
+
+    fn completed(self) -> Bool {
+        self.cursor >= 0 && self.cursor <= self.count && (self.cursor == self.count ==> self.offset == self.total())
+    }
+}
+
+model favicon_ico {
+    const ADVANCE_MINUS_ONE = false;
+    init = State::init;
+    next = State::next;
+    invariants = [State::entries_fit, State::entries_disjoint, State::exact_entries, State::completed];
+}
+
+model overlapping_payloads {
+    ..favicon_ico;
+    const ADVANCE_MINUS_ONE = true;
+    invariants = [State::entries_disjoint];
+    expect = invariant(State::entries_disjoint);
+}

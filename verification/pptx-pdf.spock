@@ -1,0 +1,81 @@
+// Abstracts read_presentation, parse_slide and render in pptx-pdf-core.
+// Up to three decoded entries: 0 missing ID, 1 missing relationship,
+// 2 external, 3 and 4 internal slide targets. Parsing and rendering succeed;
+// actual XML, content, errors and PDF bytes are outside the model.
+type Candidate = 0..=4;
+type Phase = | Collect | Render | NoSlides | Done
+
+struct State { count: Int, input: Seq<Int>, cursor: Int, paths: Seq<Int>, phase: Phase, rendered: Seq<Int> }
+
+fn prefix(values: Seq<Int>, n: Int) -> Seq<Int> {
+    if n == 0 { [] } else { prefix(values, n - 1).push(values[n - 1]) }
+}
+
+impl State {
+    action init() -> State {
+        any count in 0..=3, a: Candidate, b: Candidate, c: Candidate {
+            State { count, input: [a, b, c], cursor: 0, paths: [], phase: Collect, rendered: [] }
+        }
+    }
+
+    action next(self) -> State {
+        match self.phase {
+            Collect => if self.cursor == self.count {
+                Self { ..self, cursor: 0, phase: if self.paths.len() == 0 { NoSlides } else { Render } }
+            } else {
+                let entry = self.input[self.cursor];
+                Self { ..self, cursor: self.cursor + 1,
+                    paths: if entry >= 3 { self.paths.push(entry) } else { self.paths } }
+            },
+            Render => if self.cursor == self.paths.len() { Self { ..self, phase: Done } }
+            else { Self { ..self, cursor: self.cursor + 1, rendered: self.rendered.push(self.paths[self.cursor]) } },
+            NoSlides => self,
+            Done => self,
+        }
+    }
+
+    fn selected(self, n: Int) -> Seq<Int> {
+        if n == 0 { [] }
+        else {
+            let prior = self.selected(n - 1);
+            let entry = self.input[n - 1];
+            if entry == 3 || entry == 4 { prior.push(entry) } else { prior }
+        }
+    }
+
+    fn ordering(self) -> Bool {
+        if self.phase == Collect { self.paths == self.selected(self.cursor) && self.rendered.len() == 0 }
+        else {
+            self.paths == self.selected(self.count)
+            && self.rendered == prefix(self.paths, self.cursor)
+            && (self.phase != Done || self.rendered == self.selected(self.count))
+        }
+    }
+
+    fn rejection(self) -> Bool {
+        match self.phase {
+            Collect => true,
+            NoSlides => self.paths.len() == 0 && self.rendered.len() == 0,
+            Render => self.paths.len() > 0,
+            Done => self.paths.len() > 0,
+        }
+    }
+
+    fn unique_targets(self) -> Bool {
+        all i in 0..self.rendered.len() {
+            all j in 0..i { self.rendered[i] != self.rendered[j] }
+        }
+    }
+}
+
+model pptx_pdf {
+    init = State::init;
+    next = State::next;
+    invariants = [State::ordering, State::rejection];
+}
+
+model target_can_reappear {
+    ..pptx_pdf;
+    invariants = [State::unique_targets];
+    expect = invariant(State::unique_targets);
+}

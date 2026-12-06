@@ -1,0 +1,57 @@
+// Abstracts fetchAllowedTarget. URL classification and HTTP are assumptions.
+type Phase = | Ready | Complete | Blocked
+type Response = | Success | ValidRedirect | InvalidRedirect
+const BROKEN: Bool;
+
+struct State {
+    phase: Phase,
+    redirects: Int,
+    fetches: Int,
+    safe_target: Bool,
+    unsafe_fetch: Bool,
+}
+
+impl State {
+    action init() -> State {
+        State { phase: Ready, redirects: 0, fetches: 0, safe_target: true, unsafe_fetch: false }
+    }
+
+    action fetch(self, response: Response) -> State {
+        require self.phase == Ready;
+        if response == Success {
+            Self { ..self, phase: Complete, fetches: self.fetches + 1,
+                unsafe_fetch: self.unsafe_fetch || !self.safe_target }
+        } else if (response == InvalidRedirect && !BROKEN) || self.redirects == 4 {
+            Self { ..self, phase: Blocked, fetches: self.fetches + 1,
+                unsafe_fetch: self.unsafe_fetch || !self.safe_target }
+        } else {
+            Self { ..self, redirects: self.redirects + 1, fetches: self.fetches + 1,
+                safe_target: response == ValidRedirect,
+                unsafe_fetch: self.unsafe_fetch || !self.safe_target }
+        }
+    }
+
+    action next(self) -> State {
+        any response: Response { self.fetch(response) }
+    }
+
+    fn validated(self) -> Bool { !self.unsafe_fetch }
+    fn bounded(self) -> Bool { self.redirects <= 4 && self.fetches <= 5 }
+}
+
+model media_redirect {
+    const BROKEN = false;
+    init = State::init;
+    next = State::next;
+    invariants = [State::validated, State::bounded];
+    deadlock = false;
+}
+
+model unsafe_redirect {
+    const BROKEN = true;
+    init = State::init;
+    next = State::next;
+    invariants = [State::validated];
+    deadlock = false;
+    expect = invariant(State::validated);
+}

@@ -1,0 +1,84 @@
+// One three-page file, atomic saves, edits apply only to existing pages.
+// Swaps generate permutations. Failures, races and PDF bytes are excluded.
+struct Page { id: Int, rotation: Int }
+const INITIAL: Seq<Page> = [Page {id: 1, rotation: 0}, Page {id: 2, rotation: 0}, Page {id: 3, rotation: 0}];
+type Output = | None | Saved(Seq<Page>)
+
+struct State { loaded: Bool, pages: Seq<Page>, output: Output }
+
+fn overwrite(pages: Seq<Page>, i: Int, p: Page) -> Seq<Page> {
+    if i == 0 { [p] ++ pages.tail() }
+    else { [pages.head()] ++ overwrite(pages.tail(), i - 1, p) }
+}
+
+fn without(pages: Seq<Page>, i: Int) -> Seq<Page> {
+    if i == 0 { pages.tail() }
+    else { [pages.head()] ++ without(pages.tail(), i - 1) }
+}
+
+impl State {
+    action init() -> State { State { loaded: false, pages: [], output: None } }
+    action load() -> State { State { loaded: true, pages: INITIAL, output: None } }
+
+    action reorder(self, i: Int, j: Int) -> State {
+        require i != j;
+        let swapped = overwrite(overwrite(self.pages, i, self.pages[j]), j, self.pages[i]);
+        Self { ..self, pages: swapped, output: None }
+    }
+
+    action remove(self, i: Int) -> State {
+        require self.pages.len() > 1;
+        Self { ..self, pages: without(self.pages, i), output: None }
+    }
+
+    action rotate(self, i: Int) -> State {
+        let page = self.pages[i];
+        Self { ..self, pages: overwrite(self.pages, i, Page { ..page, rotation: (page.rotation + 90) % 360 }), output: None }
+    }
+
+    action save(self) -> State {
+        require self.loaded && self.pages.len() > 0;
+        Self { ..self, output: Saved(self.pages) }
+    }
+
+    action next(self) -> State {
+        any {
+            State::init(), State::load(), self.save(),
+            any i in 0..self.pages.len() {
+                any { self.remove(i), self.rotate(i), any j in 0..self.pages.len() { self.reorder(i, j) } }
+            },
+        }
+    }
+
+    fn file_page_consistency(self) -> Bool {
+        if self.loaded { self.pages.len() >= 1 && self.pages.len() <= 3 } else { self.pages.len() == 0 }
+    }
+
+    fn valid_pages(self) -> Bool {
+        all i in 0..self.pages.len() { self.pages[i].id in {1, 2, 3} && self.pages[i].rotation in {0, 90, 180, 270} }
+    }
+
+    fn unique_pages(self) -> Bool {
+        all i in 0..self.pages.len() {
+            all j in 0..i { self.pages[i].id != self.pages[j].id }
+        }
+    }
+
+    fn result_matches_pages(self) -> Bool {
+        match self.output { None => true, Saved(pages) => self.loaded && pages == self.pages && pages.len() > 0 }
+    }
+
+    fn never_rotated(self) -> Bool { all i in 0..self.pages.len() { self.pages[i].rotation == 0 } }
+}
+
+model pdf_reorganize {
+    init = State::init;
+    next = State::next;
+    invariants = [State::file_page_consistency, State::valid_pages, State::unique_pages, State::result_matches_pages];
+}
+
+model rotation_is_reachable {
+    ..pdf_reorganize;
+    invariants = [State::never_rotated];
+    expect = invariant(State::never_rotated);
+}

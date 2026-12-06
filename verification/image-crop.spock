@@ -1,0 +1,52 @@
+// Bounds for clampCropRect in hundredths of the image extent. Each coordinate
+// and size varies independently. Non-finite and floating-point behavior is excluded.
+const IGNORE_WIDTH: Bool;
+
+fn clamp(value: Int, low: Int, high: Int) -> Int {
+    if value < low { low } else if value > high { high } else { value }
+}
+
+fn size(value: Int) -> Int { clamp(value, 2, 100) }
+fn position(value: Int, extent: Int) -> Int { clamp(value, 0, 100 - size(extent)) }
+
+struct Crop { x: Int, y: Int, width: Int, height: Int }
+
+impl Crop {
+    action init() -> Crop {
+        let inputs = {-100, -1, 0, 1, 2, 50, 98, 99, 100, 101, 200};
+        any x in inputs, y in inputs, w in inputs, h in inputs {
+            Crop { x: x, y: y, width: w, height: h }
+        }
+    }
+
+    action next(self) -> Crop { self }
+
+    fn normalized(self) -> Crop {
+        Crop {
+            x: if IGNORE_WIDTH { clamp(self.x, 0, 100) } else { position(self.x, self.width) },
+            y: position(self.y, self.height), width: size(self.width), height: size(self.height),
+        }
+    }
+
+    fn valid(self) -> Bool {
+        self.width >= 2 && self.height >= 2 && self.x >= 0 && self.y >= 0
+            && self.x + self.width <= 100 && self.y + self.height <= 100
+    }
+
+    fn contained(self) -> Bool { self.normalized().valid() }
+    fn idempotent(self) -> Bool { self.normalized().normalized() == self.normalized() }
+    fn valid_inputs_unchanged(self) -> Bool { !self.valid() || self.normalized() == self }
+}
+
+model image_crop {
+    const IGNORE_WIDTH = false;
+    init = Crop::init;
+    next = Crop::next;
+    invariants = [Crop::contained, Crop::idempotent, Crop::valid_inputs_unchanged];
+}
+
+model ignores_width {
+    ..image_crop;
+    const IGNORE_WIDTH = true;
+    expect = invariant(Crop::contained);
+}

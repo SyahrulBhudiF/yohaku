@@ -1,0 +1,101 @@
+// One invocation. MIME and detected format are abstract categories. Decode
+// and resize have separate outcomes; callbacks and interruption are excluded.
+type Mime = | Empty | Image | Other
+type Format = | Supported | Unsupported
+type DecodeResult = | Fail | Keep | ResizeNeeded
+type Phase = | Validate | Header | Prepare | Decode | Resize | Use | ReleaseSuccess | ReleaseError | Done | Error
+const LEAK_ORIGINAL: Bool;
+
+struct State {
+    size: Int, mime: Mime, format: Format, phase: Phase, prepared: Bool,
+    original: Bool, bitmap: Bool, decoded: Bool, recognized: Bool, closed: Bool, bad_use: Bool,
+}
+
+impl State {
+    action init() -> State {
+        any size in {0, 1, 20971520, 20971521}, mime: Mime, format: Format {
+            State { size, mime, format, phase: Validate, prepared: false, original: false,
+                bitmap: false, decoded: false, recognized: false, closed: false, bad_use: false }
+        }
+    }
+
+    action validate(self) -> State {
+        require self.phase == Validate;
+        Self { ..self, phase: if self.size == 0 || self.size > 20971520 || self.mime == Other { Error } else { Header } }
+    }
+
+    action header(self, read_ok: Bool) -> State {
+        require self.phase == Header;
+        Self { ..self, phase: if read_ok && self.format == Supported { Prepare } else { Error } }
+    }
+
+    action prepare(self, success: Bool) -> State {
+        require self.phase == Prepare;
+        Self { ..self, prepared: success, phase: if success { Decode } else { Error } }
+    }
+
+    action decode(self, result: DecodeResult) -> State {
+        require self.phase == Decode;
+        Self { ..self, decoded: result != Fail, original: result != Fail, bitmap: result == Keep,
+            phase: if result == Fail { Error } else if result == Keep { Use } else { Resize } }
+    }
+
+    // The finally block closes the original on both resize success and failure.
+    action resize(self, success: Bool) -> State {
+        require self.phase == Resize;
+        Self { ..self, original: LEAK_ORIGINAL && !success, bitmap: success,
+            phase: if success { Use } else { Error } }
+    }
+
+    action recognize(self, success: Bool) -> State {
+        require self.phase == Use;
+        Self { ..self, recognized: true, bad_use: self.bad_use || !(self.prepared && self.bitmap),
+            phase: if success { ReleaseSuccess } else { ReleaseError } }
+    }
+
+    action release(self) -> State {
+        require self.phase == ReleaseSuccess || self.phase == ReleaseError;
+        Self { ..self, bitmap: false, original: false, closed: true,
+            phase: if self.phase == ReleaseSuccess { Done } else { Error } }
+    }
+
+    action next(self) -> State {
+        any {
+            self.validate(),
+            any success: Bool { any { self.header(success), self.prepare(success), self.resize(success), self.recognize(success) } },
+            any result: DecodeResult { self.decode(result) }, self.release(),
+            { require self.phase == Done || self.phase == Error; self }
+        }
+    }
+
+    fn accepted_input(self) -> Bool {
+        !self.prepared || (self.size > 0 && self.size <= 20971520 && self.mime != Other && self.format == Supported)
+    }
+    fn decode_after_prepare(self) -> Bool { !self.decoded || self.prepared }
+    fn recognition_has_live_bitmap(self) -> Bool { !self.bad_use }
+    fn no_live_images_at_terminal(self) -> Bool {
+        (self.phase != Done && self.phase != Error) || (!self.original && !self.bitmap)
+    }
+    fn release_after_use(self) -> Bool { !self.closed || self.recognized }
+    fn negative_never_recognizes(self) -> Bool { !self.recognized }
+}
+
+model image_ocr {
+    const LEAK_ORIGINAL = false;
+    init = State::init;
+    next = State::next;
+    invariants = [State::accepted_input, State::decode_after_prepare, State::recognition_has_live_bitmap,
+        State::no_live_images_at_terminal, State::release_after_use];
+}
+
+model leaks_original_when_resize_fails {
+    ..image_ocr;
+    const LEAK_ORIGINAL = true;
+    expect = invariant(State::no_live_images_at_terminal);
+}
+
+model recognition_is_reachable {
+    ..image_ocr;
+    invariants = [State::negative_never_recognizes];
+    expect = invariant(State::negative_never_recognizes);
+}

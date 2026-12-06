@@ -1,0 +1,77 @@
+// groupConsecutivePages in src/libs/utils/pdf/pages.ts. Up to four pages,
+// two file IDs and page numbers 1 or 2, including duplicate pages. No qpdf.
+type FileId = 0..2;
+type PageNumber = 1..3;
+
+struct Page { file: Int, number: Int }
+struct State { input: Seq<Page>, cursor: Int, runs: Seq<Seq<Page>> }
+
+fn page_prefix(pages: Seq<Page>, n: Int) -> Seq<Page> {
+    if n == 0 { [] } else { page_prefix(pages, n - 1).push(pages[n - 1]) }
+}
+
+fn run_prefix(runs: Seq<Seq<Page>>, n: Int) -> Seq<Seq<Page>> {
+    if n == 0 { [] } else { run_prefix(runs, n - 1).push(runs[n - 1]) }
+}
+
+fn flatten(runs: Seq<Seq<Page>>, n: Int) -> Seq<Page> {
+    if n == 0 { [] } else { flatten(runs, n - 1) ++ runs[n - 1] }
+}
+
+impl State {
+    action init() -> State {
+        any count in 0..=4, a: FileId, b: FileId, c: FileId, d: FileId,
+            p: PageNumber, q: PageNumber, r: PageNumber, s: PageNumber {
+            let candidates = [Page {file: a, number: p}, Page {file: b, number: q},
+                Page {file: c, number: r}, Page {file: d, number: s}];
+            State { input: page_prefix(candidates, count), cursor: 0, runs: [] }
+        }
+    }
+
+    action next(self) -> State {
+        if self.cursor == self.input.len() { self } else { self.append_page() }
+    }
+
+    action append_page(self) -> State {
+        let page = self.input[self.cursor];
+        let count = self.runs.len();
+        let runs = if count == 0 || self.runs[count - 1][0].file != page.file {
+            self.runs.push([page])
+        } else {
+            run_prefix(self.runs, count - 1).push(self.runs[count - 1].push(page))
+        };
+        Self { ..self, cursor: self.cursor + 1, runs }
+    }
+
+    fn ordering(self) -> Bool {
+        flatten(self.runs, self.runs.len()) == page_prefix(self.input, self.cursor)
+    }
+
+    fn maximality(self) -> Bool {
+        all i in 0..self.runs.len() {
+            let run = self.runs[i];
+            run.len() > 0 && (i == 0 || run[0].file != self.runs[i - 1][0].file)
+            && all j in 0..run.len() { run[j].file == run[0].file }
+        }
+    }
+
+    fn cursor_bounded(self) -> Bool { self.cursor >= 0 && self.cursor <= self.input.len() }
+
+    fn unique_files(self) -> Bool {
+        all i in 0..self.runs.len() {
+            all j in 0..i { self.runs[i][0].file != self.runs[j][0].file }
+        }
+    }
+}
+
+model pdf_page_runs {
+    init = State::init;
+    next = State::next;
+    invariants = [State::ordering, State::maximality, State::cursor_bounded];
+}
+
+model file_can_reappear {
+    ..pdf_page_runs;
+    invariants = [State::unique_files];
+    expect = invariant(State::unique_files);
+}

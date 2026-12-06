@@ -1,0 +1,68 @@
+// Field validation and saving. Rendering and PDF serialization are excluded.
+type Phase = | Validate | Ready | Error | Saved
+const IGNORE_REQUIRED: Bool;
+const CLEAR_VALUE: Bool;
+
+struct State {
+    supported: Bool, required_satisfied: Bool, within_limit: Bool, valid_option: Bool,
+    input_value: Int, phase: Phase, saved: Bool, output_value: Int,
+}
+
+impl State {
+    action init() -> State {
+        any supported: Bool, required_satisfied: Bool, within_limit: Bool,
+            valid_option: Bool, input_value in 0..3 {
+            State { supported, required_satisfied, within_limit, valid_option, input_value,
+                phase: Validate, saved: false, output_value: 0 }
+        }
+    }
+
+    fn valid_input(self) -> Bool {
+        self.supported && self.required_satisfied && self.within_limit && self.valid_option
+    }
+
+    action validate(self) -> State {
+        require self.phase == Validate;
+        let accepted = self.supported && (IGNORE_REQUIRED || self.required_satisfied)
+            && self.within_limit && self.valid_option;
+        Self { ..self, phase: if accepted { Ready } else { Error } }
+    }
+
+    action save(self) -> State {
+        require self.phase == Ready;
+        Self { ..self, phase: Saved, saved: true,
+            output_value: if CLEAR_VALUE { 0 } else { self.input_value } }
+    }
+
+    action next(self) -> State {
+        any {
+            self.validate(), self.save(),
+            { require self.phase == Saved || self.phase == Error; self }
+        }
+    }
+
+    fn invalid_never_saved(self) -> Bool { self.valid_input() || !self.saved }
+    fn save_requires_valid_input(self) -> Bool { !self.saved || self.valid_input() }
+    fn saved_value_preserved(self) -> Bool { !self.saved || self.output_value == self.input_value }
+}
+
+model pdf_form_fill {
+    const IGNORE_REQUIRED = false;
+    const CLEAR_VALUE = false;
+    init = State::init;
+    next = State::next;
+    invariants = [State::invalid_never_saved, State::save_requires_valid_input, State::saved_value_preserved];
+}
+
+model ignores_required_field {
+    ..pdf_form_fill;
+    const IGNORE_REQUIRED = true;
+    invariants = [State::invalid_never_saved];
+    expect = invariant(State::invalid_never_saved);
+}
+
+model clears_saved_value {
+    ..pdf_form_fill;
+    const CLEAR_VALUE = true;
+    expect = invariant(State::saved_value_preserved);
+}

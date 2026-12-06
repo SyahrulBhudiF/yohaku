@@ -1,0 +1,96 @@
+// markdownForTable after regex extraction and paragraph conversion: up to two
+// rows with 0..2 cells from empty, x and y. Unused slots are placeholders.
+// A zero-cell row still emits a row and, if first, a separator (both "|  |").
+// Lines are tagged, not serialized. No XML/ZIP, nested tables, run handling,
+// escaping, Markdown parsing or TypeScript execution is modeled.
+type Width = 0..=2;
+type Text = | Blank | X | Y
+type Cell = | Content(Text) | Dash
+type Kind = | Absent | RowLine | SeparatorLine
+struct Row { width: Width, a: Text, b: Text }
+struct Line { kind: Kind, width: Width, a: Cell, b: Cell }
+const NONE: Line = Line { kind: Absent, width: 0, a: Content(Blank), b: Content(Blank) };
+
+struct State {
+    count: 0..=2, first: Row, second: Row, done: Bool, width: Width,
+    line_count: 0..=3, header: Line, separator: Line, body: Line,
+}
+
+fn row_line(row: Row, width: Width) -> Line {
+    Line { kind: RowLine, width,
+        a: Content(if row.width > 0 { row.a } else { Blank }),
+        b: Content(if row.width > 1 { row.b } else { Blank }),
+    }
+}
+
+fn separator_line(width: Width) -> Line {
+    Line { kind: SeparatorLine, width,
+        a: if width > 0 { Dash } else { Content(Blank) },
+        b: if width > 1 { Dash } else { Content(Blank) },
+    }
+}
+
+impl State {
+    action init() -> State {
+        any count in 0..=2, w1: Width, w2: Width, a: Text, b: Text, c: Text, d: Text {
+            State { count, first: Row { width: w1, a, b }, second: Row { width: w2, a: c, b: d },
+                done: false, width: 0, line_count: 0, header: NONE, separator: NONE, body: NONE }
+        }
+    }
+
+    action next(self) -> State {
+        if self.done { self }
+        else if self.count == 0 { Self { ..self, done: true } }
+        else {
+            let width = if self.count == 1 || self.first.width >= self.second.width { self.first.width } else { self.second.width };
+            Self { ..self, done: true, width, line_count: self.count + 1,
+                header: row_line(self.first, width), separator: separator_line(width),
+                body: if self.count == 2 { row_line(self.second, width) } else { NONE } }
+        }
+    }
+
+    fn width_contract(self) -> Bool {
+        !self.done || (if self.count == 0 { self.width == 0 } else {
+            self.width >= self.first.width && (self.count < 2 || self.width >= self.second.width) &&
+                (self.width == self.first.width || (self.count == 2 && self.width == self.second.width))
+        })
+    }
+
+    fn row_contract(self) -> Bool {
+        !self.done || (self.line_count == (if self.count == 0 { 0 } else { self.count + 1 }) &&
+            (if self.count == 0 { self.header == NONE } else { self.header.kind == RowLine && self.header.width == self.width }) &&
+            (if self.count < 2 { self.body == NONE } else { self.body.kind == RowLine && self.body.width == self.width }))
+    }
+
+    fn padding_contract(self) -> Bool {
+        !self.done || self.count == 0 ||
+            ((self.width >= 1 ==> self.header.a == Content(if self.first.width > 0 { self.first.a } else { Blank })) &&
+             (self.width >= 2 ==> self.header.b == Content(if self.first.width > 1 { self.first.b } else { Blank })) &&
+             (self.count == 2 && self.width >= 1 ==> self.body.a == Content(if self.second.width > 0 { self.second.a } else { Blank })) &&
+             (self.count == 2 && self.width >= 2 ==> self.body.b == Content(if self.second.width > 1 { self.second.b } else { Blank })))
+    }
+
+    fn separator_contract(self) -> Bool {
+        !self.done || (if self.count == 0 { self.separator == NONE } else {
+            self.separator.kind == SeparatorLine && self.separator.width == self.width &&
+                self.separator.a == (if self.width > 0 { Dash } else { Content(Blank) }) &&
+                self.separator.b == (if self.width > 1 { Dash } else { Content(Blank) })
+        })
+    }
+
+    fn header_keeps_input_width(self) -> Bool {
+        !self.done || self.count != 2 || self.header.width == self.first.width
+    }
+}
+
+model docx_markdown_table {
+    init = State::init;
+    next = State::next;
+    invariants = [State::width_contract, State::row_contract, State::padding_contract, State::separator_contract];
+}
+
+model wider_body_pads_header {
+    ..docx_markdown_table;
+    invariants = [State::header_keeps_input_width];
+    expect = invariant(State::header_keeps_input_width);
+}

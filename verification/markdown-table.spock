@@ -1,0 +1,64 @@
+// createMarkdownDocument after parsing, trimming, and filtering separators.
+// Two surviving rows independently use the representative sequences below.
+// X stands for any nonempty cell. Either row may be wider. Empty cells model
+// input to inline parsing, not TextRuns. Other row counts (including zero),
+// Markdown syntax, DOCX serialization/rendering, TypeScript execution, and
+// the subsequent Word-to-PDF conversion are outside the model.
+type Cell = | Blank | X
+const ROWS: Set<Seq<Cell>> = {[X], [X, Blank], [Blank, X], [X, Blank, X], [Blank, X, Blank]};
+
+struct State {
+    first: Seq<Cell>, second: Seq<Cell>, done: Bool, width: 0..=3,
+    out_first: Seq<Cell>, out_second: Seq<Cell>,
+}
+
+fn padded(row: Seq<Cell>, width: Int) -> Seq<Cell> {
+    if row.len() >= width { row } else { padded(row.push(Blank), width) }
+}
+
+impl State {
+    action init() -> State {
+        any first in ROWS, second in ROWS {
+            State { first, second, done: false, width: 0, out_first: [], out_second: [] }
+        }
+    }
+
+    action next(self) -> State {
+        if self.done { self }
+        else {
+            let width = if self.first.len() > self.second.len() { self.first.len() } else { self.second.len() };
+            Self { ..self, done: true, width, out_first: padded(self.first, width), out_second: padded(self.second, width) }
+        }
+    }
+
+    // Both output rows have the maximum input width.
+    fn rectangular(self) -> Bool {
+        !self.done || (self.width >= self.first.len() && self.width >= self.second.len() &&
+            (self.width == self.first.len() || self.width == self.second.len()) &&
+            self.out_first.len() == self.width && self.out_second.len() == self.width)
+    }
+
+    // Existing cells keep their positions; missing cells are empty.
+    fn preserves_cells(self) -> Bool {
+        !self.done || (self.out_first.len() == self.width && self.out_second.len() == self.width &&
+            all (input, output) in {(self.first, self.out_first), (self.second, self.out_second)} {
+                all i in 0..self.width { output[i] == (if i < input.len() { input[i] } else { Blank }) }
+            })
+    }
+
+    fn body_keeps_input_width(self) -> Bool {
+        !self.done || self.out_second.len() == self.second.len()
+    }
+}
+
+model markdown_table {
+    init = State::init;
+    next = State::next;
+    invariants = [State::rectangular, State::preserves_cells];
+}
+
+model wider_header_pads_body {
+    ..markdown_table;
+    invariants = [State::body_keeps_input_width];
+    expect = invariant(State::body_keeps_input_width);
+}

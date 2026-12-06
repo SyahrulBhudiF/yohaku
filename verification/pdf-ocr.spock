@@ -1,0 +1,96 @@
+// One conversion, three pages, at most two scanned pages, one page per batch.
+// Scan callbacks are atomic; preparation can finish during scan or render.
+type Phase = | Scan | Render | Join | Recognize | Done | Error
+type Preparation = | NotStarted | Pending | Ready | Failed
+const SKIP_JOIN: Bool;
+
+struct State {
+    ocr: Bool, phase: Phase, page: Int, scanned: Int, processed: Int,
+    prep: Preparation, starts: Int, joined: Bool, bad_recognize: Bool,
+    recognized: Int, overlap: Bool,
+}
+
+impl State {
+    action init() -> State {
+        any ocr: Bool {
+            State { ocr, phase: Scan, page: 0, scanned: 0, processed: 0, prep: NotStarted,
+                starts: 0, joined: false, bad_recognize: false, recognized: 0, overlap: false }
+        }
+    }
+
+    action scan(self, empty: Bool) -> State {
+        require self.phase == Scan && self.page < 3;
+        let page = self.page + 1;
+        if !empty || !self.ocr { Self { ..self, page } }
+        else if self.scanned == 2 { Self { ..self, page, scanned: 3, phase: Error } }
+        else if self.prep == NotStarted {
+            Self { ..self, page, scanned: self.scanned + 1, prep: Pending, starts: self.starts + 1 }
+        } else { Self { ..self, page, scanned: self.scanned + 1 } }
+    }
+
+    action scan_done(self) -> State {
+        require self.phase == Scan && self.page == 3;
+        Self { ..self, phase: if self.scanned == 0 { Done } else { Render } }
+    }
+
+    action prepare_result(self, success: Bool) -> State {
+        require self.prep == Pending && self.phase != Done && self.phase != Error;
+        Self { ..self, prep: if success { Ready } else { Failed } }
+    }
+
+    action render(self, success: Bool) -> State {
+        require self.phase == Render;
+        Self { ..self, phase: if !success { Error } else if SKIP_JOIN { Recognize } else { Join },
+            overlap: self.overlap || self.prep == Pending }
+    }
+
+    action join(self) -> State {
+        require self.phase == Join && self.prep != Pending && self.prep != NotStarted;
+        Self { ..self, phase: if self.prep == Ready { Recognize } else { Error },
+            joined: self.prep == Ready }
+    }
+
+    action recognize(self, success: Bool) -> State {
+        require self.phase == Recognize;
+        Self { ..self, bad_recognize: self.bad_recognize || !(self.joined && self.prep == Ready),
+            recognized: self.recognized + 1,
+            processed: if success { self.processed + 1 } else { self.processed }, joined: false,
+            phase: if !success { Error } else if self.processed + 1 == self.scanned { Done } else { Render } }
+    }
+
+    action next(self) -> State {
+        any {
+            any empty: Bool { self.scan(empty) }, self.scan_done(),
+            any success: Bool { any { self.prepare_result(success), self.render(success), self.recognize(success) } },
+            self.join(), { require self.phase == Done || self.phase == Error; self }
+        }
+    }
+
+    fn starts_at_most_once(self) -> Bool { self.starts <= 1 }
+    fn lazy_preparation(self) -> Bool { self.starts == 0 || (self.ocr && self.scanned > 0) }
+    fn recognition_after_join(self) -> Bool { !self.bad_recognize }
+    fn bounded_work(self) -> Bool { self.processed <= self.scanned && self.recognized <= 2 }
+    fn limit_stops_work(self) -> Bool { self.scanned <= 2 || self.phase == Error }
+    fn no_ocr_without_opt_in(self) -> Bool { self.ocr || (self.starts == 0 && self.recognized == 0) }
+    fn negative_no_overlap(self) -> Bool { !self.overlap }
+}
+
+model pdf_ocr {
+    const SKIP_JOIN = false;
+    init = State::init;
+    next = State::next;
+    invariants = [State::starts_at_most_once, State::lazy_preparation, State::recognition_after_join,
+        State::bounded_work, State::limit_stops_work, State::no_ocr_without_opt_in];
+}
+
+model skips_join {
+    ..pdf_ocr;
+    const SKIP_JOIN = true;
+    expect = invariant(State::recognition_after_join);
+}
+
+model preparation_can_overlap {
+    ..pdf_ocr;
+    invariants = [State::negative_no_overlap];
+    expect = invariant(State::negative_no_overlap);
+}

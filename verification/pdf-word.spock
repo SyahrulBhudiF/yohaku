@@ -1,0 +1,72 @@
+// createWordDocument: 0..3 pages with representative dense row lists. Empty
+// pages get a placeholder; only the first paragraph on later pages gets the
+// break attribute. Neither extraction geometry nor DOCX rendering is modeled.
+type RowList = | Empty | A | B | AB | BA | BlankA
+type Text = | Blank | TextA | TextB
+struct Paragraph { text: Text, page_break: Bool }
+struct State { count: Int, input: Seq<RowList>, cursor: Int, output: Seq<Paragraph> }
+
+fn rows(page: RowList) -> Seq<Text> {
+    match page {
+        Empty => [], A => [TextA], B => [TextB], AB => [TextA, TextB], BA => [TextB, TextA], BlankA => [Blank, TextA],
+    }
+}
+
+fn paragraphs(texts: Seq<Text>, starts_page: Bool) -> Seq<Paragraph> {
+    if texts.len() == 0 { [] }
+    else { [Paragraph { text: texts.head(), page_break: starts_page }] ++ paragraphs(texts.tail(), false) }
+}
+
+impl State {
+    action init() -> State {
+        any count in 0..=3, a: RowList, b: RowList, c: RowList {
+            State { count, input: [a, b, c], cursor: 0, output: [] }
+        }
+    }
+
+    action next(self) -> State {
+        if self.cursor == self.count { self }
+        else {
+            let texts = rows(self.input[self.cursor]);
+            let page = if texts.len() == 0 { [Blank] } else { texts };
+            Self { ..self, cursor: self.cursor + 1, output: self.output ++ paragraphs(page, self.cursor > 0) }
+        }
+    }
+
+    fn page_size(self, page: Int) -> Int {
+        if self.input[page] == Empty || self.input[page] == A || self.input[page] == B { 1 } else { 2 }
+    }
+
+    fn offset(self, page: Int) -> Int {
+        if page == 0 { 0 } else { self.offset(page - 1) + self.page_size(page - 1) }
+    }
+
+    fn cursor_bounded(self) -> Bool { self.cursor >= 0 && self.cursor <= self.count }
+    fn paragraph_count(self) -> Bool { self.output.len() == self.offset(self.cursor) }
+
+    fn mapping(self) -> Bool {
+        all p in 0..self.cursor {
+            all i in 0..self.page_size(p) {
+                let paragraph = self.output[self.offset(p) + i];
+                let text = if self.input[p] == Empty { Blank } else { rows(self.input[p])[i] };
+                paragraph.text == text && paragraph.page_break == (p > 0 && i == 0)
+            }
+        }
+    }
+
+    fn empty_never_breaks(self) -> Bool {
+        all p in 0..self.cursor { self.input[p] != Empty || !self.output[self.offset(p)].page_break }
+    }
+}
+
+model pdf_word {
+    init = State::init;
+    next = State::next;
+    invariants = [State::cursor_bounded, State::paragraph_count, State::mapping];
+}
+
+model later_empty_page_has_break {
+    ..pdf_word;
+    invariants = [State::empty_never_breaks];
+    expect = invariant(State::empty_never_breaks);
+}

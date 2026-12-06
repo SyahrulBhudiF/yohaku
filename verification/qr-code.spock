@@ -1,0 +1,61 @@
+// Form and encoder gates for representative strings, modeled by raw UTF-16
+// length and trimmed UTF-8 bytes. No string encoding, QR capacity, bytes or scan.
+type Format = | Png | Svg | Absent
+type Outcome = | Pending | FormRejected | Empty | TooLarge | Success | EncoderFailure
+struct Sample { units: Int, bytes: Int }
+struct State { sample: Sample, format: Format, via_form: Bool, encoder_ok: Bool,
+    outcome: Outcome, encoder: Format, extension: Format }
+
+impl State {
+    action init() -> State {
+        let sizes = {(0,0),(1,0),(3,1),(2048,2048),(2049,2049),(2050,2048),
+            (1024,2048),(1025,2050),(683,2049),(1026,2052)};
+        any pair in sizes, format in {Png,Svg}, via_form: Bool, encoder_ok: Bool {
+            State { sample: Sample { units: pair.0, bytes: pair.1 }, format, via_form, encoder_ok,
+                outcome: Pending, encoder: Absent, extension: Absent }
+        }
+    }
+
+    action next(self) -> State {
+        if self.outcome != Pending { self }
+        else if self.via_form && (self.sample.units < 1 || self.sample.units > 2048) { Self { ..self, outcome: FormRejected } }
+        else if self.sample.bytes == 0 { Self { ..self, outcome: Empty } }
+        else if self.sample.bytes > 2048 { Self { ..self, outcome: TooLarge } }
+        else { Self { ..self, encoder: self.format,
+            outcome: if self.encoder_ok { Success } else { EncoderFailure },
+            extension: if self.encoder_ok { self.format } else { Absent } } }
+    }
+
+    fn validation(self) -> Bool {
+        let passes_form = !self.via_form || (1 <= self.sample.units && self.sample.units <= 2048);
+        self.outcome != Pending ==>
+            (self.outcome == FormRejected) == !passes_form &&
+            (self.outcome == Empty) == (passes_form && self.sample.bytes == 0) &&
+            (self.outcome == TooLarge) == (passes_form && self.sample.bytes > 2048) &&
+            (self.outcome == Success || self.outcome == EncoderFailure) ==
+                (passes_form && 0 < self.sample.bytes && self.sample.bytes <= 2048)
+    }
+
+    fn selection(self) -> Bool {
+        let selected = self.outcome == Success || self.outcome == EncoderFailure;
+        self.encoder == (if selected { self.format } else { Absent }) &&
+        self.extension == (if self.outcome == Success { self.format } else { Absent }) &&
+        (selected ==> (self.outcome == Success) == self.encoder_ok)
+    }
+
+    fn chars_are_bytes(self) -> Bool {
+        self.via_form && self.sample.units > 0 && self.sample.units <= 2048 ==> self.outcome != TooLarge
+    }
+}
+
+model qr_code {
+    init = State::init;
+    next = State::next;
+    invariants = [State::validation, State::selection];
+}
+
+model form_does_not_bound_bytes {
+    ..qr_code;
+    invariants = [State::chars_are_bytes];
+    expect = invariant(State::chars_are_bytes);
+}

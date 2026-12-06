@@ -1,0 +1,75 @@
+// Model the seven independent input gates and one to three pages. PDF
+// serialization and appearance streams are checked by the implementation tests.
+type Phase = | Validate | Ready | Rejected | Complete
+const KEEP_FIELDS: Bool;
+
+struct State {
+    is_pdf: Bool,
+    within_byte_limit: Bool,
+    unlocked: Bool,
+    standard_form: Bool,
+    within_page_limit: Bool,
+    within_field_limit: Bool,
+    has_fields: Bool,
+    input_pages: Int,
+    phase: Phase,
+    output_fields_present: Bool,
+    output_pages: Int,
+}
+
+impl State {
+    action init() -> State {
+        any is_pdf: Bool, bytes: Bool, unlocked: Bool, standard: Bool,
+            pages: Bool, fields: Bool, has_fields: Bool, count in 1..4 {
+            State {
+                is_pdf: is_pdf, within_byte_limit: bytes, unlocked: unlocked,
+                standard_form: standard, within_page_limit: pages, within_field_limit: fields,
+                has_fields: has_fields, input_pages: count, phase: Phase::Validate,
+                output_fields_present: true, output_pages: 0,
+            }
+        }
+    }
+
+    fn accepted(self) -> Bool {
+        self.is_pdf && self.within_byte_limit && self.unlocked && self.standard_form
+            && self.within_page_limit && self.within_field_limit && self.has_fields
+    }
+
+    action next(self) -> State {
+        any {
+            {
+                require self.phase == Phase::Validate;
+                Self { ..self, phase: if self.accepted() { Phase::Ready } else { Phase::Rejected } }
+            },
+            {
+                require self.phase == Phase::Ready;
+                Self { ..self, phase: Phase::Complete, output_fields_present: KEEP_FIELDS,
+                    output_pages: self.input_pages }
+            }
+        }
+    }
+
+    fn only_accepted_complete(self) -> Bool { self.phase != Phase::Complete || self.accepted() }
+    fn fields_removed(self) -> Bool { self.phase != Phase::Complete || !self.output_fields_present }
+    fn terminal(self) -> Bool { self.phase == Phase::Complete || self.phase == Phase::Rejected }
+    fn page_count_preserved(self) -> Bool {
+        self.phase != Phase::Complete || self.output_pages == self.input_pages
+    }
+}
+
+model pdf_form_flatten {
+    const KEEP_FIELDS = false;
+    init = State::init;
+    next = State::next;
+    invariants = [State::only_accepted_complete, State::fields_removed, State::page_count_preserved];
+    terminal = State::terminal;
+}
+
+model editable_output {
+    const KEEP_FIELDS = true;
+    init = State::init;
+    next = State::next;
+    invariants = [State::fields_removed];
+    terminal = State::terminal;
+    expect = invariant(State::fields_removed);
+}

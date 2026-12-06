@@ -1,0 +1,77 @@
+// Ideal rational arithmetic for packages/image-pdf-core/src/layout.rs, not
+// Rust's f32 stages. Positive dimensions are independent; false a4 represents
+// all other page_size strings. Constants are in hundredths of a PDF point.
+// Coordinates and extents share denominator 2*den to preserve half-centipoints.
+// No floating point, output encoding, PDF rendering, or multi-page behavior.
+const DIMENSIONS: Set<Int> = {1, 2, 3, 10, 100, 1000};
+struct State { width: Int, height: Int, a4: Bool }
+struct Layout { draw_w: Int, draw_h: Int, page_w: Int, page_h: Int, x: Int, y: Int, den: Int }
+
+impl State {
+    action init() -> State {
+        any width in DIMENSIONS, height in DIMENSIONS, a4: Bool { State { width, height, a4 } }
+    }
+
+    action next(self) -> State { self }
+
+    fn a4_size(self) -> (Int, Int) {
+        if self.width > self.height { (84189, 59528) } else { (59528, 84189) }
+    }
+
+    fn scale(self, larger: Bool) -> (Int, Int) {
+        let page = self.a4_size();
+        let avail_w = page.0 - 4800;
+        let avail_h = page.1 - 4800;
+        let width_limited = avail_w * self.height <= avail_h * self.width;
+        if self.a4 {
+            if width_limited != larger { (avail_w, self.width) } else { (avail_h, self.height) }
+        } else { (84200, if self.width > self.height { self.width } else { self.height }) }
+    }
+
+    fn layout(self) -> Layout {
+        let scale = self.scale(false);
+        let num = scale.0;
+        let den = scale.1;
+        let a4_size = self.a4_size();
+        let draw_w = 2 * self.width * num;
+        let draw_h = 2 * self.height * num;
+        Layout { draw_w, draw_h, den,
+            page_w: if self.a4 { 2 * a4_size.0 * den } else { draw_w },
+            page_h: if self.a4 { 2 * a4_size.1 * den } else { draw_h },
+            x: if self.a4 { a4_size.0 * den - self.width * num } else { 0 },
+            y: if self.a4 { a4_size.1 * den - self.height * num } else { 0 } }
+    }
+
+    fn containment(self) -> Bool {
+        let l = self.layout();
+        l.den > 0 && l.draw_w > 0 && l.draw_h > 0 && l.x >= 0 && l.y >= 0 &&
+            l.x + l.draw_w <= l.page_w && l.y + l.draw_h <= l.page_h &&
+            (self.a4 ==> (l.x >= 4800 * l.den && l.y >= 4800 * l.den))
+    }
+
+    fn orientation(self) -> Bool {
+        let l = self.layout();
+        (self.width > self.height ==> (l.page_w > l.page_h && l.draw_w > l.draw_h)) &&
+            (self.width < self.height ==> (l.page_w < l.page_h && l.draw_w < l.draw_h)) &&
+            (self.width == self.height ==> (l.draw_w == l.draw_h &&
+                (if self.a4 { l.page_w < l.page_h } else { l.page_w == l.page_h })))
+    }
+
+    fn larger_a4_scale_fits(self) -> Bool {
+        let scale = self.scale(true);
+        let page = self.a4_size();
+        !self.a4 || (self.width * scale.0 <= page.0 * scale.1 && self.height * scale.0 <= page.1 * scale.1)
+    }
+}
+
+model image_pdf_layout {
+    init = State::init;
+    next = State::next;
+    invariants = [State::containment, State::orientation];
+}
+
+model selects_larger_scale {
+    ..image_pdf_layout;
+    invariants = [State::larger_a4_scale_fits];
+    expect = invariant(State::larger_a4_scale_fits);
+}

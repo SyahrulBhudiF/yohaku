@@ -1,0 +1,118 @@
+// One conversion or sheet-listing call in csv-excel/process.ts. Recognition
+// flags are independent and sizes straddle the 20 MiB limit. Representative
+// workbooks include duplicate and empty names, even if a library rejects them.
+// Z is always unknown; A/B lookups and read/write/schema failures are independent.
+// Listing assumes SheetNames is a string array. Success abstracts file content,
+// bytes, MIME and filenames; no XLSX parsing or TypeScript execution is modeled.
+type Operation = | Convert | ListSheets
+type Direction = | CsvToExcel | ExcelToCsv
+type Sheet = | Empty | A | B | Z
+type Outcome = | Pending | SizeError | TypeError | ReadFailure | Listed | WriteFailure | SchemaFailure | XlsxOutput | NoSheet | MissingSheet | CsvOutput
+
+const LIMIT: Int = 20971520;
+const BOOKS: Set<Seq<Sheet>> = {[], [Empty], [A], [B], [Empty, A], [A, Empty], [A, A], [A, B], [B, A]};
+
+struct State {
+    op: Operation, mode: Direction, file_size: Int, csv: Bool, excel: Bool,
+    book: Seq<Sheet>, request: Option<Sheet>, has_a: Bool, has_b: Bool,
+    read_ok: Bool, write_ok: Bool, schema_ok: Bool,
+    outcome: Outcome, chosen: Option<Sheet>,
+}
+
+fn member(book: Seq<Sheet>, name: Sheet) -> Bool {
+    any i in 0..book.len() { book[i] == name }
+}
+
+impl State {
+    action init() -> State {
+        let requests: Set<Option<Sheet>> = {None, Some(Empty), Some(A), Some(B), Some(Z)};
+        any op: Operation, mode: Direction, file_size in {0, 1, LIMIT, LIMIT + 1}, csv: Bool, excel: Bool,
+            book in BOOKS, request in requests, has_a: Bool, has_b: Bool, read_ok: Bool, write_ok: Bool, schema_ok: Bool {
+            State { op, mode, file_size, csv, excel, book, request, has_a, has_b, read_ok, write_ok, schema_ok,
+                outcome: Pending, chosen: None }
+        }
+    }
+
+    fn selected(self) -> Sheet {
+        let fallback = if self.book.len() == 0 { Empty } else { self.book.head() };
+        match self.request {
+            Some(name) => if name != Empty && member(self.book, name) { name } else { fallback },
+            None => fallback,
+        }
+    }
+
+    fn present(self, name: Sheet) -> Bool {
+        match name { A => self.has_a, B => self.has_b, Empty => false, Z => false }
+    }
+
+    fn export(self, success: Outcome) -> Outcome {
+        if !self.write_ok { WriteFailure } else if !self.schema_ok { SchemaFailure } else { success }
+    }
+
+    action next(self) -> State {
+        if self.outcome != Pending { self }
+        else if self.file_size == 0 || self.file_size > LIMIT { Self { ..self, outcome: SizeError } }
+        else if (self.op == ListSheets || self.mode == ExcelToCsv) && !self.excel {
+            Self { ..self, outcome: TypeError }
+        }
+        else if self.op == Convert && self.mode == CsvToExcel && !self.csv { Self { ..self, outcome: TypeError } }
+        else if !self.read_ok { Self { ..self, outcome: ReadFailure } }
+        else if self.op == ListSheets { Self { ..self, outcome: Listed } }
+        else if self.mode == CsvToExcel { Self { ..self, outcome: self.export(XlsxOutput) } }
+        else {
+            let name = self.selected();
+            if name == Empty { Self { ..self, outcome: NoSheet } }
+            else {
+                let outcome = if !self.present(name) { MissingSheet } else { self.export(CsvOutput) };
+                Self { ..self, outcome, chosen: Some(name) }
+            }
+        }
+    }
+
+    fn validation_contract(self) -> Bool {
+        let valid_size = self.file_size > 0 && self.file_size <= LIMIT;
+        let expected_type = if self.op == ListSheets || self.mode == ExcelToCsv { self.excel } else { self.csv };
+        self.outcome == Pending ||
+            ((self.outcome == SizeError) == !valid_size && (self.outcome == TypeError) == (valid_size && !expected_type))
+    }
+
+    fn direction_contract(self) -> Bool {
+        match self.outcome {
+            Listed => self.op == ListSheets && self.excel && self.read_ok,
+            XlsxOutput => self.op == Convert && self.mode == CsvToExcel && self.csv && self.read_ok && self.write_ok && self.schema_ok,
+            CsvOutput => self.op == Convert && self.mode == ExcelToCsv && self.excel && self.read_ok && self.write_ok && self.schema_ok,
+            ReadFailure => !self.read_ok,
+            _ => true,
+        }
+    }
+
+    // Characterize selection without calling selected().
+    fn selection_contract(self) -> Bool {
+        if self.outcome == Pending || self.op != Convert || self.mode != ExcelToCsv ||
+            self.file_size == 0 || self.file_size > LIMIT || !self.excel || !self.read_ok { true }
+        else {
+            let requested_member = match self.request { Some(name) => name != Empty && member(self.book, name), None => false };
+            let selection = if requested_member { self.chosen == self.request && self.outcome != NoSheet }
+                else if self.book.len() == 0 || self.book.head() == Empty { self.chosen == None && self.outcome == NoSheet }
+                else { self.chosen == Some(self.book.head()) && self.outcome != NoSheet };
+            selection && (match self.chosen { Some(name) => (self.outcome == MissingSheet) == !self.present(name), None => true })
+        }
+    }
+
+    // A request for an unknown sheet can still succeed via fallback.
+    fn unknown_request_is_rejected(self) -> Bool {
+        self.op != Convert || self.mode != ExcelToCsv || self.request != Some(Z) || self.outcome != CsvOutput
+    }
+}
+
+model csv_excel {
+    init = State::init;
+    next = State::next;
+    invariants = [State::validation_contract, State::direction_contract, State::selection_contract];
+}
+
+model unknown_sheet_falls_back {
+    ..csv_excel;
+    invariants = [State::unknown_request_is_rejected];
+    expect = invariant(State::unknown_request_is_rejected);
+}

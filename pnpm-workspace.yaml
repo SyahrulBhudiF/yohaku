@@ -9,5 +9,8 @@ allowBuilds:
   protobufjs: false
   "@stacksjs/ts-heic": false
 
+minimumReleaseAgeExclude:
+  - spock-cli@0.12.0
+
 patchedDependencies:
   "@paddleocr/paddleocr-js@0.4.2": patches/@paddleocr__paddleocr-js@0.4.2.patch

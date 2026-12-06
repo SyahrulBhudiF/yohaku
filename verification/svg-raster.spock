@@ -1,0 +1,56 @@
+// Bounded gate model of svg-to-image-process.ts, not a security proof.
+// Sizes include zero, one, the 5 MiB limit and limit+1. Extension and MIME
+// matches, read/sanitize calls, parser/root outcomes, and attribute/style scan
+// results vary independently. Scan booleans describe the implementation's
+// classifications; this does not prove that unsafe references are detected.
+// SVG/XML/CSS/URL parsing, browser rendering/fetches, form options, dimensions,
+// and rasterization or output-decode failure are outside the model.
+type Phase = | Pending | Accepted | Rejected
+const IGNORE_STYLE: Bool;
+
+struct State {
+    bytes: Int, extension: Bool, mime: Bool, read_ok: Bool, sanitize_ok: Bool,
+    parser_error: Bool, svg_root: Bool, attr_blocked: Bool, style_blocked: Bool, phase: Phase,
+}
+
+impl State {
+    action init() -> State {
+        any bytes in {0, 1, 5242880, 5242881}, extension: Bool, mime: Bool, read_ok: Bool, sanitize_ok: Bool,
+            parser_error: Bool, svg_root: Bool, attr_blocked: Bool, style_blocked: Bool {
+            State { bytes, extension, mime, read_ok, sanitize_ok, parser_error, svg_root, attr_blocked, style_blocked, phase: Pending }
+        }
+    }
+
+    fn file_ok(self) -> Bool { self.bytes > 0 && self.bytes <= 5242880 && (self.extension || self.mime) }
+
+    fn gates_ok(self) -> Bool {
+        self.file_ok() && self.read_ok && self.sanitize_ok && !self.parser_error &&
+            self.svg_root && !self.attr_blocked && !self.style_blocked
+    }
+
+    action next(self) -> State {
+        if self.phase != Pending { self }
+        else {
+            let pass = self.file_ok() && self.read_ok && self.sanitize_ok && !self.parser_error &&
+                self.svg_root && !self.attr_blocked && (IGNORE_STYLE || !self.style_blocked);
+            Self { ..self, phase: if pass { Accepted } else { Rejected } }
+        }
+    }
+
+    fn accepted_only_after_gates(self) -> Bool { self.phase == Accepted ==> self.gates_ok() }
+    fn rejects_invalid(self) -> Bool { self.phase == Rejected ==> !self.gates_ok() }
+}
+
+model svg_raster {
+    const IGNORE_STYLE = false;
+    init = State::init;
+    next = State::next;
+    invariants = [State::accepted_only_after_gates, State::rejects_invalid];
+}
+
+model ignores_style_scan {
+    ..svg_raster;
+    const IGNORE_STYLE = true;
+    invariants = [State::accepted_only_after_gates];
+    expect = invariant(State::accepted_only_after_gates);
+}

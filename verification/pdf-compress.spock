@@ -1,0 +1,117 @@
+// One invocation, with abstract MIME/file suffix checks and qpdf outcomes.
+// Load failures always map to compression errors rather than password errors.
+type Phase = | Validate | Load | Info | Compress | PageCheck | Done | Error
+type ErrorCode = | NoError | InvalidFile | Size | LoadFailed | Password | Other | Empty | Pages
+type InfoResult = | InfoOk | InfoPassword | InfoOther
+type CompressResult = | CompressPassword | CompressOther | CompressEmpty | Nonempty
+const DROP_PASSWORD: Bool;
+
+struct State {
+    mime: Bool, suffix: Bool, size: Int, pages: Int, password: Bool,
+    phase: Phase, error: ErrorCode, loaded: Bool, info_called: Bool,
+    compress_called: Bool, info_password: Bool, compress_password: Bool,
+    output_size: Int, input_bytes: Int, output_bytes: Int, result_pages: Int,
+}
+
+impl State {
+    action init() -> State {
+        any mime: Bool, suffix: Bool, size in {0, 1, 31457280, 31457281},
+            pages in {0, 1, 2000, 2001}, password: Bool {
+            State { mime, suffix, size, pages, password, phase: Validate, error: NoError,
+                loaded: false, info_called: false, compress_called: false,
+                info_password: false, compress_password: false, output_size: 0,
+                input_bytes: 0, output_bytes: 0, result_pages: 0 }
+        }
+    }
+
+    action validate(self) -> State {
+        require self.phase == Validate;
+        if !(self.mime || self.suffix) { Self { ..self, phase: Error, error: InvalidFile } }
+        else if self.size == 0 || self.size > 31457280 { Self { ..self, phase: Error, error: Size } }
+        else { Self { ..self, phase: Load } }
+    }
+
+    action load(self, success: Bool) -> State {
+        require self.phase == Load;
+        if success { Self { ..self, loaded: true, phase: Info } }
+        else { Self { ..self, phase: Error, error: LoadFailed } }
+    }
+
+    action info(self, outcome: InfoResult) -> State {
+        require self.phase == Info;
+        Self { ..self, info_called: true, info_password: self.password,
+            phase: if outcome == InfoOk { Compress } else { Error },
+            error: match outcome { InfoOk => NoError, InfoPassword => Password, InfoOther => Other } }
+    }
+
+    action compress(self, outcome: CompressResult) -> State {
+        require self.phase == Compress;
+        Self { ..self, compress_called: true, compress_password: self.password && !DROP_PASSWORD,
+            output_size: if outcome == Nonempty { 1 } else { 0 },
+            phase: if outcome == Nonempty { PageCheck } else { Error },
+            error: match outcome {
+                Nonempty => NoError, CompressPassword => Password, CompressOther => Other, CompressEmpty => Empty
+            } }
+    }
+
+    // Only check the page limit after compression returns a nonempty result.
+    action page_check(self) -> State {
+        require self.phase == PageCheck;
+        if self.pages > 2000 { Self { ..self, phase: Error, error: Pages } }
+        else { Self { ..self, phase: Done, input_bytes: self.size,
+            output_bytes: self.output_size, result_pages: self.pages } }
+    }
+
+    action next(self) -> State {
+        any {
+            self.validate(), any success: Bool { self.load(success) },
+            any outcome: InfoResult { self.info(outcome) },
+            any outcome: CompressResult { self.compress(outcome) }, self.page_check(),
+            { require self.phase == Done || self.phase == Error; self }
+        }
+    }
+
+    fn valid(self) -> Bool { (self.mime || self.suffix) && self.size > 0 && self.size <= 31457280 }
+    fn validation(self) -> Bool {
+        self.phase == Validate || (if !(self.mime || self.suffix) { self.phase == Error && self.error == InvalidFile }
+            else if self.size == 0 || self.size > 31457280 { self.phase == Error && self.error == Size }
+            else { self.error != InvalidFile && self.error != Size })
+    }
+    fn call_order(self) -> Bool {
+        (!self.loaded || self.valid()) && (!self.info_called || self.loaded) && (!self.compress_called || self.info_called)
+    }
+    fn forwarded_password(self) -> Bool {
+        (!self.info_called || self.info_password == self.password)
+            && (!self.compress_called || self.compress_password == self.password)
+    }
+    fn error_stages(self) -> Bool {
+        (self.error != LoadFailed || (self.valid() && !self.loaded))
+            && ((self.error != Password && self.error != Other) || self.info_called)
+            && (self.error != Empty || (self.compress_called && self.output_size == 0))
+            && (self.error != Pages || (self.compress_called && self.output_size > 0 && self.pages > 2000))
+    }
+    fn result_contract(self) -> Bool {
+        self.phase != Done || (self.valid() && self.compress_called && self.output_size > 0 && self.pages <= 2000
+            && self.input_bytes == self.size && self.output_bytes == self.output_size && self.result_pages == self.pages)
+    }
+    fn negative_page_limit_before_compression(self) -> Bool { !(self.compress_called && self.pages > 2000) }
+}
+
+model pdf_compress {
+    const DROP_PASSWORD = false;
+    init = State::init;
+    next = State::next;
+    invariants = [State::validation, State::call_order, State::forwarded_password, State::error_stages, State::result_contract];
+}
+
+model drops_compression_password {
+    ..pdf_compress;
+    const DROP_PASSWORD = true;
+    expect = invariant(State::forwarded_password);
+}
+
+model over_limit_compression_is_reachable {
+    ..pdf_compress;
+    invariants = [State::negative_page_limit_before_compression];
+    expect = invariant(State::negative_page_limit_before_compression);
+}

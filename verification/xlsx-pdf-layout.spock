@@ -1,0 +1,61 @@
+// Per-sheet pagination in packages/xlsx-pdf-core/src/layout.rs and
+// SheetData::data_rows in model.rs. Includes four supported page heights,
+// both font thresholds, zero and maximum columns, and row counts 0..151.
+// Header presence is independent, including for zero rows. Dimensions are
+// exact hundredths of a point, not Rust f32. No parsing, content, rendering,
+// widths, cross-sheet limits, or runtime behavior is checked.
+struct State { page_height: Int, cols: Int, row_count: Int, header: Bool }
+
+impl State {
+    action init() -> State {
+        any page_height in {59528, 61200, 79200, 84189}, cols in {0, 1, 10, 11, 16, 17, 1024},
+            row_count in 0..=151, header: Bool { State { page_height, cols, row_count, header } }
+    }
+
+    action next(self) -> State { self }
+
+    fn header_rows(self) -> Int { if self.header { 1 } else { 0 } }
+
+    fn data_per_page(self) -> Int {
+        let effective_cols = if self.cols < 1 { 1 } else { self.cols };
+        let font_size = if effective_cols <= 10 { 750 } else if effective_cols <= 16 { 650 } else { 550 };
+        let row_height = font_size + 500;
+        let raw_capacity = (self.page_height - 5200 - 2800) / row_height;
+        let capacity = if raw_capacity < 1 { 1 } else { raw_capacity };
+        let headers = self.header_rows();
+        let after_header = if capacity < headers { 0 } else { capacity - headers };
+        if after_header < 1 { 1 } else { after_header }
+    }
+
+    fn data_rows(self) -> Int {
+        let headers = self.header_rows();
+        if self.row_count < headers { 0 } else { self.row_count - headers }
+    }
+
+    fn pagination(self) -> Bool {
+        let rows = self.data_rows();
+        let capacity = self.data_per_page();
+        let pages = if rows == 0 { 1 } else { (rows + capacity - 1) / capacity };
+        capacity >= 1 && pages >= 1 && pages * capacity >= rows &&
+            (rows == 0 ==> pages == 1) && (rows > 0 ==> (pages - 1) * capacity < rows)
+    }
+
+    fn floor_division_covers_rows(self) -> Bool {
+        let rows = self.data_rows();
+        let capacity = self.data_per_page();
+        let pages = if rows == 0 { 1 } else { rows / capacity };
+        pages >= 1 && pages * capacity >= rows
+    }
+}
+
+model xlsx_pdf_layout {
+    init = State::init;
+    next = State::next;
+    invariants = [State::pagination];
+}
+
+model rounds_page_count_down {
+    ..xlsx_pdf_layout;
+    invariants = [State::floor_division_covers_rows];
+    expect = invariant(State::floor_division_covers_rows);
+}

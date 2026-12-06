@@ -1,0 +1,93 @@
+// Each batch has zero to three successful outputs. The four input names are
+// a.png, a-2.png, .env, and a. Candidates represent exact, case-sensitive
+// strings after sanitization. This does not model ZIP or general string parsing.
+type Index = 0..3;
+type Count = 0..4;
+type Suffix = 1..4;
+type Name = | Png | SuffixedPng | Dotfile | Bare
+const BROKEN: Bool;
+
+fn candidate(name: Name, suffix: Int) -> Int {
+    if name == Png { if suffix == 1 { 10 } else { 10 + suffix } }
+    else if name == SuffixedPng { if suffix == 1 { 12 } else { 120 + suffix } }
+    else if name == Dotfile { if suffix == 1 { 200 } else { 200 + suffix } }
+    else { if suffix == 1 { 300 } else { 300 + suffix } }
+}
+
+struct State {
+    count: Int,
+    cursor: Int,
+    inputs: Map<Int, Name>,
+    sources: Map<Int, Name>,
+    outputs: Map<Int, Int>,
+}
+
+impl State {
+    action init() -> State {
+        any count: Count {
+            any a: Name {
+                any b: Name {
+                    any c: Name {
+                        State { count, cursor: 0, inputs: {0 -> a, 1 -> b, 2 -> c},
+                            sources: {i -> Png for i: Index}, outputs: {i -> 0 for i: Index} }
+                    }
+                }
+            }
+        }
+    }
+
+    fn used(self, name: Int, before: Int) -> Bool {
+        any i: Index { i < before && self.outputs[i] == name }
+    }
+
+    action next(self) -> State {
+        require self.cursor < self.count;
+        let name = self.inputs[self.cursor];
+        let original = candidate(name, 1);
+        let second = candidate(name, 2);
+        let chosen = if !self.used(original, self.cursor) { original }
+            else if BROKEN || !self.used(second, self.cursor) { second }
+            else { candidate(name, 3) };
+        Self { ..self, cursor: self.cursor + 1,
+            sources: self.sources.update(self.cursor, name),
+            outputs: self.outputs.update(self.cursor, chosen) }
+    }
+
+    fn unique(self) -> Bool {
+        all i: Index { i >= self.cursor || !self.used(self.outputs[i], i) }
+    }
+
+    fn preserved(self) -> Bool {
+        self.cursor >= 0 && self.cursor <= self.count && all i: Index {
+            if i < self.cursor { self.sources[i] == self.inputs[i] && self.outputs[i] != 0 }
+            else { self.outputs[i] == 0 }
+        }
+    }
+
+    fn first_available(self) -> Bool {
+        all i: Index {
+            i >= self.cursor || any suffix: Suffix {
+                self.outputs[i] == candidate(self.inputs[i], suffix) && all earlier: Suffix {
+                    earlier >= suffix || self.used(candidate(self.inputs[i], earlier), i)
+                }
+            }
+        }
+    }
+}
+
+model batch_names {
+    const BROKEN = false;
+    init = State::init;
+    next = State::next;
+    invariants = [State::unique, State::preserved, State::first_available];
+    deadlock = false;
+}
+
+model reuses_suffix {
+    const BROKEN = true;
+    init = State::init;
+    next = State::next;
+    invariants = [State::unique];
+    deadlock = false;
+    expect = invariant(State::unique);
+}

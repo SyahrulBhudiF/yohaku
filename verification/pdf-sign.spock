@@ -1,0 +1,62 @@
+// Idealized drawImage geometry in units of one quarter. Page boxes are
+// positive; rotation is counterclockwise about the image draw origin.
+const OMIT_HEIGHT: Bool;
+
+struct State {
+    page: Int, count: Int, x: Int, y: Int, width: Int, height: Int,
+    box_width: Int, box_height: Int, rotation: Int,
+}
+
+impl State {
+    action init() -> State {
+        let components = -1..=5;
+        let sizes = {1, 2, 5};
+        any page in 0..4, count in 1..3, x in components, y in components,
+            width in components, height in components, box_width in sizes,
+            box_height in sizes, rotation in {0, 90, 180, 270} {
+            State { page, count, x, y, width, height, box_width, box_height, rotation }
+        }
+    }
+
+    action next(self) -> State { self }
+
+    fn accepted(self) -> Bool {
+        self.page >= 1 && self.page <= self.count && self.x >= 0 && self.y >= 0
+            && self.width > 0 && self.height > 0
+            && self.x + self.width <= 4 && self.y + self.height <= 4
+    }
+
+    fn contained(self) -> Bool {
+        if !self.accepted() { true } else {
+            let r = self.rotation;
+            let sideways = r == 90 || r == 270;
+            let w = self.width * (if sideways { self.box_height } else { self.box_width });
+            let h = self.height * (if sideways { self.box_width } else { self.box_height });
+            let y_end = self.y + self.height;
+            let ox = self.box_width * (if r == 90 { y_end }
+                else if r == 180 { 4 - self.x } else if r == 270 { 4 - y_end } else { self.x });
+            let oy = self.box_height * (if r == 90 { self.x }
+                else if r == 180 { y_end } else if r == 270 { 4 - self.x }
+                else if OMIT_HEIGHT { 4 - self.y } else { 4 - y_end });
+
+            let left = ox - (if r == 90 { h } else if r == 180 { w } else { 0 });
+            let right = ox + (if r == 0 { w } else if r == 270 { h } else { 0 });
+            let bottom = oy - (if r == 180 { h } else if r == 270 { w } else { 0 });
+            let top = oy + (if r == 0 { h } else if r == 90 { w } else { 0 });
+            left >= 0 && right <= 4 * self.box_width && bottom >= 0 && top <= 4 * self.box_height
+        }
+    }
+}
+
+model pdf_sign {
+    const OMIT_HEIGHT = false;
+    init = State::init;
+    next = State::next;
+    invariants = [State::contained];
+}
+
+model missing_height {
+    ..pdf_sign;
+    const OMIT_HEIGHT = true;
+    expect = invariant(State::contained);
+}

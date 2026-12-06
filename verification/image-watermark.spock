@@ -1,0 +1,89 @@
+// Non-tiled watermarkPlacements in src/libs/utils/watermark.ts, not TypeScript.
+// Four dimensions and both axes vary independently. Coordinates are doubled;
+// the margin table is Math.round(min(width, height) * 0.04) on this domain.
+// Oversized marks are excluded only from containment. This describes nominal
+// unrotated rectangles, not glyphs, rotation, tiling, or floating point.
+const DIMENSIONS: Set<Int> = {1, 10, 25, 50, 100};
+type Anchor = | Low | Middle | High
+struct State { width: Int, height: Int, mark_width: Int, mark_height: Int, horizontal: Anchor, vertical: Anchor }
+
+fn coordinate(axis: Anchor, image: Int, mark: Int, margin: Int) -> Int {
+    match axis {
+        Low => 2 * margin + mark,
+        Middle => image,
+        High => 2 * image - 2 * margin - mark,
+    }
+}
+
+fn axis_contains(center: Int, image: Int, mark: Int, margin: Int) -> Bool {
+    center - mark >= 2 * margin && center + mark <= 2 * (image - margin)
+}
+
+fn edge_distance(axis: Anchor, center: Int, image: Int, mark: Int, margin: Int) -> Bool {
+    match axis {
+        Low => center - mark == 2 * margin,
+        Middle => center == image,
+        High => 2 * image - center - mark == 2 * margin,
+    }
+}
+
+impl State {
+    action init() -> State {
+        any width in DIMENSIONS, height in DIMENSIONS, mark_width in DIMENSIONS, mark_height in DIMENSIONS,
+            horizontal: Anchor, vertical: Anchor {
+            State { width, height, mark_width, mark_height, horizontal, vertical }
+        }
+    }
+
+    action next(self) -> State { self }
+
+    fn margin(self) -> Int {
+        let smaller = if self.width < self.height { self.width } else { self.height };
+        if smaller == 100 { 4 } else if smaller == 50 { 2 } else if smaller == 25 { 1 } else { 0 }
+    }
+
+    fn fits(self) -> Bool {
+        self.mark_width + 2 * self.margin() <= self.width && self.mark_height + 2 * self.margin() <= self.height
+    }
+
+    fn margin_containment(self) -> Bool {
+        let m = self.margin();
+        self.fits() ==> (axis_contains(coordinate(self.horizontal, self.width, self.mark_width, m), self.width, self.mark_width, m) &&
+            axis_contains(coordinate(self.vertical, self.height, self.mark_height, m), self.height, self.mark_height, m))
+    }
+
+    fn anchor_coordinates(self) -> Bool {
+        let m = self.margin();
+        edge_distance(self.horizontal, coordinate(self.horizontal, self.width, self.mark_width, m), self.width, self.mark_width, m) &&
+            edge_distance(self.vertical, coordinate(self.vertical, self.height, self.mark_height, m), self.height, self.mark_height, m)
+    }
+
+    fn missing_horizontal_margin(self) -> Bool {
+        let x = coordinate(self.horizontal, self.width, self.mark_width, 0);
+        self.fits() ==> axis_contains(x, self.width, self.mark_width, self.margin())
+    }
+
+    fn missing_half_width(self) -> Bool {
+        let m = self.margin();
+        let x = if self.horizontal == Low { 2 * m } else { coordinate(self.horizontal, self.width, self.mark_width, m) };
+        self.fits() ==> axis_contains(x, self.width, self.mark_width, m)
+    }
+}
+
+model image_watermark {
+    init = State::init;
+    next = State::next;
+    invariants = [State::margin_containment, State::anchor_coordinates];
+}
+
+model omits_horizontal_margin {
+    ..image_watermark;
+    invariants = [State::missing_horizontal_margin];
+    expect = invariant(State::missing_horizontal_margin);
+}
+
+model omits_half_width {
+    ..image_watermark;
+    invariants = [State::missing_half_width];
+    expect = invariant(State::missing_half_width);
+}

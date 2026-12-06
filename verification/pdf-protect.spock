@@ -1,0 +1,89 @@
+// One invocation with immutable input; qpdf outcomes abstract failure, empty,
+// and nonempty results, without making any claim about encryption correctness.
+type Mode = | Protect | Unlock
+type Phase = | Validate | Load | Call | Done | Error
+type Result = | Failure | Empty | Nonempty
+const OMIT_OWNER_PASSWORD: Bool;
+
+struct State {
+    mode: Mode, pdf: Bool, size: Int, length: Int, matches: Bool, phase: Phase,
+    called: Bool, user_password: Bool, owner_password: Bool, bits: Int, output_size: Int,
+}
+
+impl State {
+    action init() -> State {
+        any mode: Mode, pdf: Bool, size in {0, 1, 31457280, 31457281},
+            length in {0, 1, 7, 8, 128, 129}, matches: Bool {
+            State { mode, pdf, size, length, matches, phase: Validate, called: false,
+                user_password: false, owner_password: false, bits: 0, output_size: 0 }
+        }
+    }
+
+    action validate(self) -> State {
+        require self.phase == Validate;
+        let phase = if !self.pdf || self.size == 0 || self.size > 31457280 { Error }
+            else if self.length > 128 || (self.mode == Protect && self.length < 8)
+                || (self.mode == Unlock && self.length < 1) { Error }
+            else if self.mode == Protect && !self.matches { Error }
+            else { Load };
+        Self { ..self, phase }
+    }
+
+    action load(self, success: Bool) -> State {
+        require self.phase == Load;
+        Self { ..self, phase: if success { Call } else { Error } }
+    }
+
+    action call(self, result: Result) -> State {
+        require self.phase == Call;
+        let protect = self.mode == Protect;
+        Self { ..self, called: true, user_password: true,
+            owner_password: protect && !OMIT_OWNER_PASSWORD, bits: if protect { 256 } else { 0 },
+            output_size: if result == Nonempty { 1 } else { 0 },
+            phase: if result == Nonempty { Done } else { Error } }
+    }
+
+    action next(self) -> State {
+        any {
+            self.validate(), any success: Bool { self.load(success) },
+            any result: Result { self.call(result) },
+            { require self.phase == Done || self.phase == Error; self }
+        }
+    }
+
+    fn valid_input(self) -> Bool {
+        self.pdf && self.size > 0 && self.size <= 31457280 && self.length <= 128
+            && (if self.mode == Protect { self.length >= 8 && self.matches } else { self.length >= 1 })
+    }
+
+    fn calls_only_valid(self) -> Bool { !self.called || self.valid_input() }
+    fn validation_correct(self) -> Bool { self.phase == Validate || self.valid_input() || self.phase == Error }
+    fn qpdf_arguments(self) -> Bool {
+        !self.called || (self.user_password && (if self.mode == Protect { self.owner_password && self.bits == 256 }
+            else { !self.owner_password && self.bits == 0 }))
+    }
+    fn output_requires_nonempty_call(self) -> Bool { self.phase != Done || (self.called && self.output_size > 0) }
+    fn negative_confirmation_ignored(self) -> Bool {
+        self.phase == Validate || self.mode != Protect || self.phase != Error || self.matches
+            || !(self.pdf && self.size > 0 && self.size <= 31457280 && self.length >= 8 && self.length <= 128)
+    }
+}
+
+model pdf_protect {
+    const OMIT_OWNER_PASSWORD = false;
+    init = State::init;
+    next = State::next;
+    invariants = [State::calls_only_valid, State::validation_correct, State::qpdf_arguments, State::output_requires_nonempty_call];
+}
+
+model omits_owner_password {
+    ..pdf_protect;
+    const OMIT_OWNER_PASSWORD = true;
+    expect = invariant(State::qpdf_arguments);
+}
+
+model confirmation_can_reject {
+    ..pdf_protect;
+    invariants = [State::negative_confirmation_ignored];
+    expect = invariant(State::negative_confirmation_ignored);
+}
