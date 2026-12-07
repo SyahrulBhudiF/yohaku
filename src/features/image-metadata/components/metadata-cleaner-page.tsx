@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { FileDropzone } from "@/features/document-tools/components/file-dropzone"
 import { InlineError } from "@/features/tools/components/inline-error"
+import { DownloadButton } from "@/features/tools/components/download-button"
 import { ToolPageHeader } from "@/features/tools/components/tool-page-header"
 import { useLocale } from "@/libs/stores/locale"
 import { formatBytes } from "@/libs/utils/format"
@@ -177,19 +178,14 @@ export function MetadataCleanerPage() {
                   </div>
                 ))}
               </dl>
-              <Button
-                render={
-                  <a
-                    href={result.url}
-                    download={result.fileName}
-                    aria-label={`${id ? "Unduh" : "Download"} ${result.fileName}`}
-                  />
-                }
-                nativeButton={false}
+              <DownloadButton
+                url={result.url}
+                fileName={result.fileName}
+                label={`${id ? "Unduh" : "Download"} ${result.fileName}`}
                 className="self-start"
               >
                 <DownloadIcon /> {id ? "Unduh" : "Download"} {result.fileName}
-              </Button>
+              </DownloadButton>
             </CardContent>
           )}
         </Card>

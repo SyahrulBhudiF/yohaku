@@ -11,6 +11,7 @@ import { Slider } from "@/components/ui/slider"
 import { FileDropzone } from "@/features/document-tools/components/file-dropzone"
 import { InlineError } from "@/features/tools/components/inline-error"
 import { ProcessingErrorMessage } from "@/components/processing-error-message"
+import { DownloadButton } from "@/features/tools/components/download-button"
 import { ToolPageHeader } from "@/features/tools/components/tool-page-header"
 import {
   MAX_WATERMARK_BYTES,
@@ -504,19 +505,14 @@ export function WatermarkPage() {
                 className="max-h-96 w-full object-contain"
               />
             </div>
-            <Button
-              render={
-                <a
-                  href={result.url}
-                  download={result.fileName}
-                  aria-label={`${t("Download", "Unduh")} ${result.fileName}`}
-                />
-              }
-              nativeButton={false}
+            <DownloadButton
+              url={result.url}
+              fileName={result.fileName}
+              label={`${t("Download", "Unduh")} ${result.fileName}`}
               className="self-start"
             >
               <DownloadIcon /> {t("Download", "Unduh")} {result.fileName}
-            </Button>
+            </DownloadButton>
           </CardContent>
         </Card>
       )}

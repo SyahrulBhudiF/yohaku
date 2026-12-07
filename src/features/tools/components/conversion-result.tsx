@@ -1,9 +1,9 @@
 import { DownloadIcon } from "lucide-react"
 import type { ReactNode } from "react"
 
-import { Button } from "@/components/ui/button"
 import { useLocale } from "@/libs/stores/locale"
 import { formatBytes } from "@/libs/utils/format"
+import { DownloadButton } from "./download-button"
 
 interface ConversionResultProps {
   readonly url: string
@@ -40,14 +40,10 @@ export function ConversionResult({
         {detail ? ` · ${detail}` : ""}
       </p>
       {children}
-      <Button
-        className="mt-3"
-        render={<a href={url} download={fileName} aria-label={download} />}
-        nativeButton={false}
-      >
+      <DownloadButton className="mt-3" url={url} fileName={fileName} label={download}>
         <DownloadIcon aria-hidden="true" />
         {download}
-      </Button>
+      </DownloadButton>
     </section>
   )
 }

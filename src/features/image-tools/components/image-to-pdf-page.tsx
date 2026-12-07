@@ -15,6 +15,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Slider } from "@/components/ui/slider"
+import { DownloadButton } from "@/features/tools/components/download-button"
 import { ToolPageHeader } from "@/features/tools/components/tool-page-header"
 import { PdfProcessingError } from "@/infrastructure/errors/pdf"
 import { MAX_IMAGE_BYTES } from "@/libs/schemas/image"
@@ -378,19 +379,14 @@ export function ImageToPdfPage() {
                     ))}
                   </ul>
                 )}
-                <Button
-                  render={
-                    <a
-                      href={result.url}
-                      download={result.fileName}
-                      aria-label={`${id ? "Unduh" : "Download"} ${result.fileName}`}
-                    />
-                  }
-                  nativeButton={false}
+                <DownloadButton
+                  url={result.url}
+                  fileName={result.fileName}
+                  label={`${id ? "Unduh" : "Download"} ${result.fileName}`}
                   className="self-start"
                 >
                   <DownloadIcon /> {id ? "Unduh" : "Download"} {result.fileName}
-                </Button>
+                </DownloadButton>
               </CardContent>
             </Card>
           )}

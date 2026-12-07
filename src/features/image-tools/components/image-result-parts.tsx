@@ -2,6 +2,7 @@ import { DownloadIcon, FileImageIcon, XIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { DownloadButton } from "@/features/tools/components/download-button"
 import { useLocale } from "@/libs/stores/locale"
 import { cn } from "@/libs/utils/cn"
 import { formatBytes } from "@/libs/utils/format"
@@ -95,13 +96,14 @@ export function ImageResultCard({
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         {children}
-        <Button
-          render={<a href={result.url} download={result.fileName} aria-label={download} />}
-          nativeButton={false}
+        <DownloadButton
+          url={result.url}
+          fileName={result.fileName}
+          label={download}
           className="self-start"
         >
           <DownloadIcon /> {download}
-        </Button>
+        </DownloadButton>
       </CardContent>
     </Card>
   )

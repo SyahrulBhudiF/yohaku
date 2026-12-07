@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { FileDropzone } from "@/features/document-tools/components/file-dropzone"
 import { InlineError } from "@/features/tools/components/inline-error"
+import { DownloadButton } from "@/features/tools/components/download-button"
 import { ToolPageHeader } from "@/features/tools/components/tool-page-header"
 import { useLocale } from "@/libs/stores/locale"
 import { formatBytes } from "@/libs/utils/format"
@@ -154,12 +155,9 @@ export function FaviconPage() {
                 }
                 className="size-20 rounded-md bg-white object-contain ring-1 ring-outline-variant"
               />
-              <Button
-                render={<a href={result.url} download={result.fileName} aria-label={download} />}
-                nativeButton={false}
-              >
+              <DownloadButton url={result.url} fileName={result.fileName} label={download}>
                 <DownloadIcon /> {download}
-              </Button>
+              </DownloadButton>
             </div>
             <ul className="grid gap-1 text-sm sm:grid-cols-2">
               {result.files.map((entry) => (

@@ -13,6 +13,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import { DownloadButton } from "@/features/tools/components/download-button"
 import { ToolPageHeader } from "@/features/tools/components/tool-page-header"
 import {
   ExcelPdfFormSchema,
@@ -285,19 +286,14 @@ export function ExcelToPdfPage() {
                   </CardDescription>
                 </CardHeader>
                 <CardContent>
-                  <Button
-                    render={
-                      <a
-                        href={result.url}
-                        download={result.fileName}
-                        aria-label={`${id ? "Unduh" : "Download"} ${result.fileName}`}
-                      />
-                    }
-                    nativeButton={false}
+                  <DownloadButton
+                    url={result.url}
+                    fileName={result.fileName}
+                    label={`${id ? "Unduh" : "Download"} ${result.fileName}`}
                     className="self-start"
                   >
                     <DownloadIcon /> {id ? "Unduh" : "Download"} {result.fileName}
-                  </Button>
+                  </DownloadButton>
                 </CardContent>
               </Card>
             )}

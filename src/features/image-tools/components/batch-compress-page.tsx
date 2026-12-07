@@ -15,6 +15,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Slider } from "@/components/ui/slider"
+import { DownloadButton } from "@/features/tools/components/download-button"
 import { ToolPageHeader } from "@/features/tools/components/tool-page-header"
 import { BatchImageError } from "@/infrastructure/errors/image"
 import {
@@ -406,19 +407,14 @@ export function BatchCompressPage() {
                   ))}
                 </ul>
               )}
-              <Button
+              <DownloadButton
                 className="mt-3"
-                render={
-                  <a
-                    href={result.url}
-                    download={result.fileName}
-                    aria-label={`${id ? "Unduh" : "Download"} ${result.fileName}`}
-                  />
-                }
-                nativeButton={false}
+                url={result.url}
+                fileName={result.fileName}
+                label={`${id ? "Unduh" : "Download"} ${result.fileName}`}
               >
                 <DownloadIcon /> {id ? "Unduh" : "Download"} {result.fileName}
-              </Button>
+              </DownloadButton>
             </section>
           )}
         </>
