@@ -8,18 +8,20 @@ import {
   type FileBatchEntry,
   type FileBatchOutput,
 } from "@/libs/schemas/file-batch"
+import { interruptOnAbort } from "@/libs/utils/abort-signal"
 import { createZipWriter } from "@/libs/utils/zip"
 
 export type FileBatchRunOptions = {
   readonly previous?: FileBatchOutput
   readonly onSettled?: (index: number, ok: boolean) => void
+  readonly signal?: AbortSignal
 }
 
 export const processFileBatch = <E extends { readonly message: string }, R>(
   files: ReadonlyArray<File>,
   fileName: string,
   convert: (file: File) => Effect.Effect<{ readonly blob: Blob; readonly fileName: string }, E, R>,
-  { previous, onSettled }: FileBatchRunOptions = {},
+  { previous, onSettled, signal }: FileBatchRunOptions = {},
 ) =>
   Effect.gen(function* () {
     const selected = yield* Schema.decodeEffect(FileBatchInputSchema)(files).pipe(
@@ -108,4 +110,4 @@ export const processFileBatch = <E extends { readonly message: string }, R>(
       failures,
       ...(failures.length > 0 ? { retryEntries: entries } : {}),
     } satisfies FileBatchOutput
-  })
+  }).pipe(interruptOnAbort(signal))

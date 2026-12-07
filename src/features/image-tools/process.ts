@@ -16,6 +16,7 @@ import {
 import { traceInWorker } from "@/libs/utils/image-codec/worker-client"
 import { vectorizeImage } from "@/libs/utils/image-vectorizer"
 import { createZipWriter } from "@/libs/utils/zip"
+import { interruptOnAbort } from "@/libs/utils/abort-signal"
 import type { PdfImageInput } from "@/libs/utils/pdf/images-to-pdf"
 import { jpegOrientation } from "@/libs/utils/image-codec/jpeg"
 import {
@@ -290,6 +291,7 @@ export type ImagePdfRunOptions = {
   readonly retain?: ReadonlyArray<ImagePdfRetained>
   readonly onPrepared?: (entry: ImagePdfRetained) => void
   readonly onSettled?: (id: string, ok: boolean) => void
+  readonly signal?: AbortSignal
 }
 
 export interface ImageToPdfOutput {
@@ -520,7 +522,7 @@ const imageToPdfProgram = (input: ImageToPdfInput, run: ImagePdfRunOptions = {})
       pdfs,
       failures,
     }
-  })
+  }).pipe(interruptOnAbort(run.signal))
 
 export const processImagesToPdf = (
   input: ImageToPdfInput,

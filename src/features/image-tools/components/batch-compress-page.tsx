@@ -1,7 +1,7 @@
 import { useForm } from "@tanstack/react-form"
 import { useMutation } from "@tanstack/react-query"
 import { Schema } from "effect"
-import { DownloadIcon, ImagesIcon, Loader2Icon, Trash2Icon } from "lucide-react"
+import { DownloadIcon, ImagesIcon, Trash2Icon } from "lucide-react"
 import { useRef, useState } from "react"
 
 import { ProcessingErrorMessage } from "@/components/processing-error-message"
@@ -36,6 +36,7 @@ import {
 } from "../batch-process"
 import { useBatchCompressStore } from "../batch-store"
 import { prepareImageFiles } from "../process"
+import { useBatchCancel } from "../use-batch-cancel"
 import { BatchImageGrid } from "./batch-image-grid"
 import { BatchProgress } from "./batch-progress"
 import { Dropzone } from "@/components/dropzone"
@@ -53,6 +54,7 @@ export function BatchCompressPage() {
   const [error, setError] = useState<string | null>(null)
   const [settled, setSettled] = useState<Record<string, boolean>>({})
   const retained = useRef(new Map<string, BatchImageRetained>())
+  const runCancel = useBatchCancel()
   const compress = useMutation<
     BatchCompressOutput,
     BatchImageError,
@@ -60,6 +62,7 @@ export function BatchCompressPage() {
   >({
     mutationFn: ({ input, run }) => compressImages(input, run),
     onSuccess: setResult,
+    onSettled: () => runCancel.finish(),
   })
   const addFilesMutation = useMutation({ mutationFn: prepareImageFiles })
   const form = useForm({
@@ -75,6 +78,7 @@ export function BatchCompressPage() {
         setError(null)
         retained.current.clear()
         setSettled({})
+        runCancel.reset()
       },
     },
     onSubmit: ({ value }) => {
@@ -89,9 +93,13 @@ export function BatchCompressPage() {
   const errorFailures = compress.error?.failures ?? []
   const failures = result?.failures ?? []
   const errorMessage =
+    (runCancel.canceled
+      ? null
+      : compress.error && !compress.error.failures?.length
+        ? compress.error.message
+        : null) ??
     error ??
-    addFilesMutation.error?.message ??
-    (compress.error && !compress.error.failures?.length ? compress.error.message : null)
+    addFilesMutation.error?.message
   const saved = result ? Math.round((1 - result.outputBytes / result.inputBytes) * 100) : 0
   const originalLabel = id ? "Pertahankan format asli" : "Keep original"
   const qualityLabel = id ? "Kualitas" : "Quality"
@@ -105,15 +113,19 @@ export function BatchCompressPage() {
     setError(null)
     retained.current.clear()
     setSettled({})
+    runCancel.reset()
   }
 
   const runCompression = (values: BatchImageFormValues) => {
     setError(null)
     clearResult()
+    const signal = runCancel.start()
+
     compress.mutate({
       input: { files, format: values.format, quality: values.quality },
       run: {
         ...(retained.current.size > 0 ? { retain: [...retained.current.values()] } : {}),
+        signal,
         onPrepared: (entry) => retained.current.set(entry.id, entry),
         onSettled: (id, ok) => setSettled((current) => ({ ...current, [id]: ok })),
       },
@@ -335,6 +347,11 @@ export function BatchCompressPage() {
             <Button variant="ghost" onClick={handleReset} disabled={compress.isPending}>
               <Trash2Icon /> {id ? "Hapus semua" : "Clear"}
             </Button>
+            {compress.isPending && (
+              <Button variant="secondary" onClick={runCancel.cancel}>
+                {id ? "Batalkan" : "Cancel"}
+              </Button>
+            )}
             {(failures.length > 0 || errorFailures.length > 0) && !compress.isPending && (
               <Button variant="secondary" onClick={() => runCompression(form.state.values)}>
                 {id ? "Coba ulang gambar yang gagal" : "Retry failed images"}
@@ -345,16 +362,20 @@ export function BatchCompressPage() {
               onClick={() => void form.handleSubmit()}
               disabled={compress.isPending || addFilesMutation.isPending}
             >
-              {compress.isPending ? <Loader2Icon className="animate-spin" /> : <ImagesIcon />}
-              {compress.isPending
-                ? id
-                  ? "Mengompres…"
-                  : "Compressing…"
-                : id
-                  ? `Kompres ${files.length} gambar`
-                  : `Compress ${files.length} ${files.length === 1 ? "image" : "images"}`}
+              <ImagesIcon />
+              {id
+                ? `Kompres ${files.length} gambar`
+                : `Compress ${files.length} ${files.length === 1 ? "image" : "images"}`}
             </Button>
           </div>
+
+          {runCancel.canceled && !compress.isPending && (
+            <output className="block text-sm text-muted-foreground">
+              {id
+                ? "Kompresi dibatalkan. Gambar tetap dipilih."
+                : "Compression canceled. Your images are still selected."}
+            </output>
+          )}
 
           {result && (
             <section className="rounded-xl bg-tertiary-container p-4 text-on-tertiary-container">

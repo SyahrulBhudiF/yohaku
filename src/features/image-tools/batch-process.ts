@@ -3,6 +3,7 @@ import { Effect, Result, Schema } from "effect"
 import { BatchImageError } from "@/infrastructure/errors/image"
 import { runEffect } from "@/infrastructure/runtime"
 import { imageWorkerLimit } from "@/libs/utils/image-codec"
+import { interruptOnAbort } from "@/libs/utils/abort-signal"
 import { createZipWriter } from "@/libs/utils/zip"
 import {
   BatchCompressInputSchema,
@@ -31,6 +32,7 @@ export type BatchImageRunOptions = {
   readonly retain?: ReadonlyArray<BatchImageRetained>
   readonly onPrepared?: (entry: BatchImageRetained) => void
   readonly onSettled?: (id: string, ok: boolean) => void
+  readonly signal?: AbortSignal
 }
 
 const uniqueName = (name: string, used: Set<string>) => {
@@ -194,7 +196,7 @@ const program = (mode: ImageToolMode, input: BatchConvertInput, run: BatchImageR
       items,
       failures,
     }
-  })
+  }).pipe(interruptOnAbort(run.signal))
 
 export const compressImages = (
   input: BatchCompressInput,

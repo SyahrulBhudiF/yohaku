@@ -4,6 +4,7 @@ import { VideoToMp3Error } from "@/infrastructure/errors/video"
 import { runEffect } from "@/infrastructure/runtime"
 import { processFileBatch, type FileBatchRunOptions } from "@/infrastructure/services/file-batch"
 import { MAX_VIDEO_BYTES } from "@/libs/schemas/video"
+import { interruptOnAbort } from "@/libs/utils/abort-signal"
 import { isMediaFile } from "./validation"
 
 export interface VideoToMp3Output {
@@ -19,7 +20,7 @@ interface PendingRequest {
   readonly onProgress: (progress: number) => void
 }
 
-type WorkerErrorCode = "no-audio" | "unsupported" | "memory" | "processing" | "worker"
+type WorkerErrorCode = "no-audio" | "unsupported" | "memory" | "processing" | "worker" | "canceled"
 
 type WorkerResponse =
   | { readonly id: number; readonly type: "progress"; readonly progress: number }
@@ -44,6 +45,37 @@ const failAll = (instance: Worker) => {
   pending.clear()
   worker = null
   instance.terminate()
+}
+
+const cancelAll = () => {
+  const instance = worker
+
+  if (!instance) return
+
+  worker = null
+
+  for (const request of pending.values()) request.reject("canceled")
+
+  pending.clear()
+  instance.terminate()
+}
+
+const withCancel = <A>(run: () => Promise<A>, signal?: AbortSignal) => {
+  const promise = run()
+
+  if (!signal) return promise
+
+  // Stop the worker only after the Effect has been interrupted, so the
+  // termination cannot turn a cancellation into a conversion failure.
+  const stop = () => {
+    void promise.catch(() => undefined).finally(cancelAll)
+  }
+  const onAbort = () => stop()
+
+  if (signal.aborted) stop()
+  else signal.addEventListener("abort", onAbort, { once: true })
+
+  return promise.finally(() => signal.removeEventListener("abort", onAbort))
 }
 
 const getWorker = () => {
@@ -102,6 +134,8 @@ const errorMessage = (code: WorkerErrorCode) => {
       return "The video could not be converted. Check that the file is valid and try another video."
     case "worker":
       return "The audio conversion worker stopped unexpectedly. Try again with the same file."
+    case "canceled":
+      return "Conversion canceled."
   }
 }
 
@@ -126,7 +160,9 @@ const program = (file: File, onProgress: (progress: number) => void) =>
         new VideoToMp3Error({
           message: errorMessage(
             typeof cause === "string" &&
-              ["no-audio", "unsupported", "memory", "processing", "worker"].includes(cause)
+              ["no-audio", "unsupported", "memory", "processing", "worker", "canceled"].includes(
+                cause,
+              )
               ? (cause as WorkerErrorCode)
               : "processing",
           ),
@@ -146,7 +182,13 @@ const program = (file: File, onProgress: (progress: number) => void) =>
 export const convertVideoToMp3 = (
   file: File,
   onProgress: (progress: number) => void,
-): Promise<VideoToMp3Output> => runEffect(program(file, onProgress))
+  signal?: AbortSignal,
+): Promise<VideoToMp3Output> =>
+  withCancel(() => runEffect(program(file, onProgress).pipe(interruptOnAbort(signal))), signal)
 
 export const convertVideoToMp3Batch = (files: ReadonlyArray<File>, run?: FileBatchRunOptions) =>
-  runEffect(processFileBatch(files, "audio-files.zip", (file) => program(file, () => {}), run))
+  withCancel(
+    () =>
+      runEffect(processFileBatch(files, "audio-files.zip", (file) => program(file, () => {}), run)),
+    run?.signal,
+  )

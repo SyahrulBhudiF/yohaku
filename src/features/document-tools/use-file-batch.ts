@@ -14,7 +14,9 @@ export function useFileBatch(convert: ConvertBatch | undefined) {
   const [files, setFiles] = useState<ReadonlyArray<File>>([])
   const [url, setUrl] = useState<string | null>(null)
   const [settled, setSettled] = useState<ReadonlyArray<boolean | undefined>>([])
+  const [canceled, setCanceled] = useState(false)
   const objectUrl = useRef<string | null>(null)
+  const controller = useRef<AbortController | null>(null)
   const mutation = useMutation<FileBatchOutput, FileBatchError | Error, FileBatchRunOptions>({
     ...(convert ? { mutationFn: (options) => convert(files, options) } : {}),
     gcTime: 0,
@@ -38,22 +40,30 @@ export function useFileBatch(convert: ConvertBatch | undefined) {
   )
 
   const select = (selected: ReadonlyArray<File>) => {
+    controller.current?.abort()
+    controller.current = null
+
     if (objectUrl.current) URL.revokeObjectURL(objectUrl.current)
 
     objectUrl.current = null
     mutation.reset()
     setUrl(null)
     setSettled([])
+    setCanceled(false)
     setFiles(selected)
   }
 
   const run = () => {
     const failed = new Set(retryBase?.failures.map(({ index }) => index))
+    const next = new AbortController()
 
+    controller.current = next
+    setCanceled(false)
     setSettled(retryBase ? files.map((_, index) => (failed.has(index) ? undefined : true)) : [])
     mutation.mutate(
       {
         ...(retryBase ? { previous: retryBase } : {}),
+        signal: next.signal,
         onSettled: (index, ok) =>
           setSettled((current) => {
             const next = [...current]
@@ -71,10 +81,34 @@ export function useFileBatch(convert: ConvertBatch | undefined) {
 
           objectUrl.current = nextUrl
           setUrl(nextUrl)
+          controller.current = null
+        },
+        onError: () => {
+          controller.current = null
         },
       },
     )
   }
 
-  return { files, select, mutation, result, failures, settled, url, run }
+  const cancel = () => {
+    controller.current?.abort()
+    controller.current = null
+    setCanceled(true)
+    setSettled([])
+  }
+
+  const aborted = Boolean(mutation.variables?.signal?.aborted)
+
+  return {
+    files,
+    select,
+    mutation,
+    result,
+    failures,
+    settled,
+    canceled: canceled || aborted,
+    url,
+    run,
+    cancel,
+  }
 }

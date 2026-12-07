@@ -42,6 +42,7 @@ import {
   type ProcessImageOutput,
 } from "../process"
 import { useImagePreview } from "../use-image-preview"
+import { useBatchCancel } from "../use-batch-cancel"
 import { Dropzone } from "@/components/dropzone"
 import { BatchImageGrid } from "./batch-image-grid"
 import { BatchProgress } from "./batch-progress"
@@ -121,6 +122,7 @@ export function ImageTool({
   const prepare = useMutation({ mutationFn: prepareImageFiles })
   const [settled, setSettled] = useState<Record<string, boolean>>({})
   const retained = useRef(new Map<string, BatchImageRetained>())
+  const runCancel = useBatchCancel()
   const mutation = useMutation<
     ProcessImageOutput | BatchCompressOutput,
     BatchImageError | ImageProcessingError,
@@ -132,6 +134,7 @@ export function ImageTool({
         setResult(output)
       }
     },
+    onSettled: () => runCancel.finish(),
   })
   const form = useForm({
     defaultValues: {
@@ -145,6 +148,7 @@ export function ImageTool({
         mutation.reset()
         retained.current.clear()
         setSettled({})
+        runCancel.reset()
       },
     },
     onSubmit: ({ value }) => {
@@ -167,6 +171,7 @@ export function ImageTool({
     mutation.reset()
     retained.current.clear()
     setSettled({})
+    runCancel.reset()
     preloadImageToolFormat(format)
 
     prepare.mutate(
@@ -207,7 +212,11 @@ export function ImageTool({
   const errorFailures =
     mutation.error && "failures" in mutation.error ? (mutation.error.failures ?? []) : []
   const error =
-    (mutation.error && errorFailures.length === 0 ? mutation.error.message : null) ??
+    (runCancel.canceled
+      ? null
+      : mutation.error && errorFailures.length === 0
+        ? mutation.error.message
+        : null) ??
     prepare.error?.message ??
     prepare.data?.errors[0]
   const handleReset = () => {
@@ -215,15 +224,19 @@ export function ImageTool({
     prepare.reset()
     retained.current.clear()
     setSettled({})
+    runCancel.reset()
     reset()
   }
 
   const runSelection = (values: ImageToolFormValues) => {
     clearResult()
+    const signal = runCancel.start()
+
     mutation.mutate({
       input: { files, ...values },
       run: {
         ...(retained.current.size > 0 ? { retain: [...retained.current.values()] } : {}),
+        signal,
         onPrepared: (entry) => retained.current.set(entry.id, entry),
         onSettled: (id, ok) => setSettled((current) => ({ ...current, [id]: ok })),
       },
@@ -288,6 +301,7 @@ export function ImageTool({
             prepare.reset()
             retained.current.clear()
             setSettled({})
+            runCancel.reset()
             removeFile(id)
           }}
         />
@@ -499,6 +513,11 @@ export function ImageTool({
               <Button variant="ghost" onClick={handleReset} disabled={busy}>
                 <XIcon /> {id ? (single ? "Hapus" : "Hapus semua") : single ? "Remove" : "Clear"}
               </Button>
+              {mutation.isPending && (
+                <Button variant="secondary" onClick={runCancel.cancel}>
+                  {id ? "Batalkan" : "Cancel"}
+                </Button>
+              )}
               {((batchResult && batchResult.failures.length > 0) || errorFailures.length > 0) &&
                 !busy && (
                   <Button variant="secondary" onClick={() => runSelection(form.state.values)}>
@@ -516,6 +535,14 @@ export function ImageTool({
                     : `${actionLabel} ${files.length} ${id ? "gambar" : "images"}`}
               </Button>
             </div>
+
+            {runCancel.canceled && !mutation.isPending && (
+              <output className="block text-sm text-muted-foreground">
+                {id
+                  ? "Pemrosesan dibatalkan. Gambar tetap dipilih."
+                  : "Processing canceled. Your images are still selected."}
+              </output>
+            )}
           </CardContent>
         </Card>
       )}

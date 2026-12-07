@@ -36,6 +36,7 @@ import {
   type ImagePdfRunOptions,
 } from "../process"
 import { useImageToPdfStore, type ImagePdfFileEntry } from "../store"
+import { useBatchCancel } from "../use-batch-cancel"
 import { Dropzone } from "@/components/dropzone"
 import { ImageGrid } from "./image-grid"
 import { BatchProgress } from "./batch-progress"
@@ -54,6 +55,7 @@ export function ImageToPdfPage() {
   const qualityLabel = id ? "Kualitas konversi" : "Re-encode quality"
   const { files, result, addFiles, removeFile, setFiles, setResult, clearResult, reset } =
     useImageToPdfStore()
+  const runCancel = useBatchCancel()
   const createPdf = useMutation<
     ImageToPdfOutput,
     PdfProcessingError,
@@ -61,6 +63,7 @@ export function ImageToPdfPage() {
   >({
     mutationFn: ({ input, run }) => processImagesToPdf(input, run),
     onSuccess: setResult,
+    onSettled: () => runCancel.finish(),
   })
   const addFilesMutation = useMutation({ mutationFn: prepareImageFiles })
   const [error, setError] = useState<string | null>(null)
@@ -93,12 +96,14 @@ export function ImageToPdfPage() {
   const values = form.state.values
   const totalBytes = files.reduce((total, file) => total + file.size, 0)
   const outputCount = values.mode === "one" ? 1 : files.length
-  const errorFailures = createPdf.error?.failures ?? []
+  const errorFailures = runCancel.canceled ? [] : (createPdf.error?.failures ?? [])
   const resultFailures = result?.failures ?? []
   const errorMessage =
     error ??
     addFilesMutation.error?.message ??
-    (createPdf.error && !createPdf.error.failures?.length ? createPdf.error.message : null)
+    (createPdf.error && !createPdf.error.failures?.length && !runCancel.canceled
+      ? createPdf.error.message
+      : null)
 
   const resetMutation = () => {
     createPdf.reset()
@@ -106,15 +111,19 @@ export function ImageToPdfPage() {
     setError(null)
     retained.current.clear()
     setSettled({})
+    runCancel.reset()
   }
 
   const runConversion = (values: ImagePdfFormValues) => {
     setError(null)
     clearResult()
+    const signal = runCancel.start()
+
     createPdf.mutate({
       input: { files, mode: values.mode, pageSize: values.pageSize, quality: values.quality },
       run: {
         ...(retained.current.size > 0 ? { retain: [...retained.current.values()] } : {}),
+        signal,
         onPrepared: (entry) => retained.current.set(entry.id, entry),
         onSettled: (id, ok) => setSettled((current) => ({ ...current, [id]: ok })),
       },
@@ -390,6 +399,11 @@ export function ImageToPdfPage() {
             <Button variant="ghost" onClick={handleReset} disabled={createPdf.isPending}>
               <Trash2Icon /> {id ? "Hapus semua" : "Clear all"}
             </Button>
+            {createPdf.isPending && (
+              <Button variant="secondary" onClick={runCancel.cancel}>
+                {id ? "Batalkan" : "Cancel"}
+              </Button>
+            )}
             {(errorFailures.length > 0 || resultFailures.length > 0) && !createPdf.isPending && (
               <Button variant="secondary" onClick={() => runConversion(form.state.values)}>
                 {id ? "Coba ulang gambar yang gagal" : "Retry failed images"}
@@ -410,6 +424,14 @@ export function ImageToPdfPage() {
                     : `Create ${outputCount} PDFs`}
             </Button>
           </div>
+
+          {runCancel.canceled && !createPdf.isPending && (
+            <output className="block text-sm text-muted-foreground">
+              {id
+                ? "Pembuatan PDF dibatalkan. Gambar tetap dipilih."
+                : "PDF creation canceled. Your images are still selected."}
+            </output>
+          )}
         </>
       )}
     </div>

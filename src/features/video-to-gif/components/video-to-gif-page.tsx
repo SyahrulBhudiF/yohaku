@@ -25,7 +25,7 @@ export function VideoToGifPage() {
   const locale = useLocale((state) => state.locale)
   const id = locale === "id"
   const model = useVideoToGif()
-  const error = model.selectionError ?? model.convert.error?.message
+  const error = model.canceled ? null : (model.selectionError ?? model.convert.error?.message)
   const form = useForm({
     defaultValues: {
       startSeconds: 0,
@@ -43,7 +43,7 @@ export function VideoToGifPage() {
     onSubmit: ({ value }) => {
       if (!model.file) return
 
-      model.convert.mutate({ selectedFile: model.file, options: value })
+      model.run(model.file, value)
     },
   })
 
@@ -219,22 +219,23 @@ export function VideoToGifPage() {
               <ProgressValue />
             </Progress>
           )}
-          {!model.result && (
-            <Button
-              type="submit"
-              className="self-end"
-              disabled={model.convert.isPending}
-              aria-busy={model.convert.isPending}
-            >
+          {!model.result && !model.convert.isPending && (
+            <Button type="submit" className="self-end">
               <FilmIcon />
-              {model.convert.isPending
-                ? id
-                  ? "Mengonversi ke GIF…"
-                  : "Converting to GIF…"
-                : id
-                  ? "Konversi ke GIF"
-                  : "Convert to GIF"}
+              {id ? "Konversi ke GIF" : "Convert to GIF"}
             </Button>
+          )}
+          {model.convert.isPending && (
+            <Button type="button" className="self-end" variant="secondary" onClick={model.cancel}>
+              {id ? "Batalkan" : "Cancel"}
+            </Button>
+          )}
+          {model.canceled && !model.convert.isPending && (
+            <output className="block text-sm text-muted-foreground">
+              {id
+                ? "Konversi dibatalkan. Video tetap dipilih."
+                : "Conversion canceled. Your video is still selected."}
+            </output>
           )}
         </form>
       )}

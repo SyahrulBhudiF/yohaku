@@ -14,6 +14,7 @@ import {
 } from "@/libs/schemas/video-gif"
 import { isAnimatedGif } from "./gif-validation"
 import { isVideoFile } from "./validation"
+import { interruptOnAbort } from "@/libs/utils/abort-signal"
 
 type WorkerErrorCode =
   | "unsupported"
@@ -23,6 +24,7 @@ type WorkerErrorCode =
   | "invalid-output"
   | "processing"
   | "worker"
+  | "canceled"
 
 interface PendingRequest {
   readonly resolve: (bytes: ArrayBuffer) => void
@@ -51,6 +53,37 @@ const failAll = (instance: Worker) => {
   pending.clear()
   worker = null
   instance.terminate()
+}
+
+const cancelAll = () => {
+  const instance = worker
+
+  if (!instance) return
+
+  worker = null
+
+  for (const request of pending.values()) request.reject("canceled")
+
+  pending.clear()
+  instance.terminate()
+}
+
+const withCancel = <A>(run: () => Promise<A>, signal?: AbortSignal) => {
+  const promise = run()
+
+  if (!signal) return promise
+
+  // Stop the worker only after the Effect has been interrupted, so the
+  // termination cannot turn a cancellation into a conversion failure.
+  const stop = () => {
+    void promise.catch(() => undefined).finally(cancelAll)
+  }
+  const onAbort = () => stop()
+
+  if (signal.aborted) stop()
+  else signal.addEventListener("abort", onAbort, { once: true })
+
+  return promise.finally(() => signal.removeEventListener("abort", onAbort))
 }
 
 const getWorker = () => {
@@ -117,6 +150,8 @@ const errorMessage = (code: WorkerErrorCode) => {
       return "The video could not be converted. Check that it is valid and try another clip."
     case "worker":
       return "The conversion worker stopped unexpectedly. Try again with the same video."
+    case "canceled":
+      return "Conversion canceled."
   }
 }
 
@@ -124,80 +159,88 @@ export const convertVideoToGif = (
   file: File,
   options: unknown,
   onProgress: (progress: number) => void,
+  signal?: AbortSignal,
 ): Promise<VideoToGifOutput> =>
-  runEffect(
-    Effect.gen(function* () {
-      const values = yield* Effect.mapError(
-        Schema.decodeUnknownEffect(VideoGifFormSchema)(options),
-        () => new VideoToGifError({ message: "Choose valid trim and GIF settings." }),
-      )
+  withCancel(
+    () =>
+      runEffect(
+        Effect.gen(function* () {
+          const values = yield* Effect.mapError(
+            Schema.decodeUnknownEffect(VideoGifFormSchema)(options),
+            () => new VideoToGifError({ message: "Choose valid trim and GIF settings." }),
+          )
 
-      if (!isVideoFile(file)) {
-        return yield* new VideoToGifError({ message: "Choose a video file." })
-      }
+          if (!isVideoFile(file)) {
+            return yield* new VideoToGifError({ message: "Choose a video file." })
+          }
 
-      if (file.size === 0 || file.size > MAX_VIDEO_GIF_INPUT_BYTES) {
-        return yield* new VideoToGifError({
-          message:
-            file.size === 0
-              ? "This video file is empty."
-              : `Video files can be at most ${MAX_VIDEO_GIF_INPUT_BYTES / 1024 / 1024} MB.`,
-        })
-      }
+          if (file.size === 0 || file.size > MAX_VIDEO_GIF_INPUT_BYTES) {
+            return yield* new VideoToGifError({
+              message:
+                file.size === 0
+                  ? "This video file is empty."
+                  : `Video files can be at most ${MAX_VIDEO_GIF_INPUT_BYTES / 1024 / 1024} MB.`,
+            })
+          }
 
-      const clipDuration = values.endSeconds - values.startSeconds
+          const clipDuration = values.endSeconds - values.startSeconds
 
-      if (
-        clipDuration <= 0 ||
-        clipDuration > MAX_VIDEO_GIF_SECONDS ||
-        Math.ceil(clipDuration * values.fps) > MAX_VIDEO_GIF_FRAMES
-      ) {
-        return yield* new VideoToGifError({
-          message: `Choose an end time after the start time, within a ${MAX_VIDEO_GIF_SECONDS}-second clip and ${MAX_VIDEO_GIF_FRAMES} frames.`,
-        })
-      }
+          if (
+            clipDuration <= 0 ||
+            clipDuration > MAX_VIDEO_GIF_SECONDS ||
+            Math.ceil(clipDuration * values.fps) > MAX_VIDEO_GIF_FRAMES
+          ) {
+            return yield* new VideoToGifError({
+              message: `Choose an end time after the start time, within a ${MAX_VIDEO_GIF_SECONDS}-second clip and ${MAX_VIDEO_GIF_FRAMES} frames.`,
+            })
+          }
 
-      const bytes = yield* Effect.tryPromise({
-        try: () => convertInWorker(file, values, onProgress),
-        catch: (cause) =>
-          new VideoToGifError({
-            message: errorMessage(
-              typeof cause === "string" &&
-                [
-                  "unsupported",
-                  "duration",
-                  "too-many-frames",
-                  "memory",
-                  "invalid-output",
-                  "processing",
-                  "worker",
-                ].includes(cause)
-                ? (cause as WorkerErrorCode)
-                : "processing",
+          const bytes = yield* Effect.tryPromise({
+            try: () => convertInWorker(file, values, onProgress),
+            catch: (cause) =>
+              new VideoToGifError({
+                message: errorMessage(
+                  typeof cause === "string" &&
+                    [
+                      "unsupported",
+                      "duration",
+                      "too-many-frames",
+                      "memory",
+                      "invalid-output",
+                      "processing",
+                      "worker",
+                      "canceled",
+                    ].includes(cause)
+                    ? (cause as WorkerErrorCode)
+                    : "processing",
+                ),
+              }),
+          })
+
+          if (
+            bytes.byteLength === 0 ||
+            bytes.byteLength > MAX_VIDEO_GIF_OUTPUT_BYTES ||
+            !isAnimatedGif(new Uint8Array(bytes))
+          ) {
+            return yield* new VideoToGifError({
+              message: "The conversion did not produce a valid animated GIF.",
+            })
+          }
+
+          const blob = new Blob([bytes], { type: "image/gif" })
+          const baseName = file.name.replace(/\.[^.]+$/, "") || "video"
+
+          return yield* Schema.decodeEffect(VideoToGifOutputSchema)({
+            blob,
+            fileName: `${baseName}.gif`,
+            inputBytes: file.size,
+            outputBytes: blob.size,
+          }).pipe(
+            Effect.mapError(
+              () => new VideoToGifError({ message: "Could not create the GIF output." }),
             ),
-          }),
-      })
-
-      if (
-        bytes.byteLength === 0 ||
-        bytes.byteLength > MAX_VIDEO_GIF_OUTPUT_BYTES ||
-        !isAnimatedGif(new Uint8Array(bytes))
-      ) {
-        return yield* new VideoToGifError({
-          message: "The conversion did not produce a valid animated GIF.",
-        })
-      }
-
-      const blob = new Blob([bytes], { type: "image/gif" })
-      const baseName = file.name.replace(/\.[^.]+$/, "") || "video"
-
-      return yield* Schema.decodeEffect(VideoToGifOutputSchema)({
-        blob,
-        fileName: `${baseName}.gif`,
-        inputBytes: file.size,
-        outputBytes: blob.size,
-      }).pipe(
-        Effect.mapError(() => new VideoToGifError({ message: "Could not create the GIF output." })),
-      )
-    }),
+          )
+        }).pipe(interruptOnAbort(signal)),
+      ),
+    signal,
   )

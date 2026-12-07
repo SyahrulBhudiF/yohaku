@@ -15,7 +15,7 @@ export function VideoToMp3Page() {
   const locale = useLocale((state) => state.locale)
   const id = locale === "id"
   const model = useVideoToMp3()
-  const error = model.selectionError ?? model.convert.error?.message
+  const error = model.canceled ? null : (model.selectionError ?? model.convert.error?.message)
 
   return (
     <div lang={locale} className="mx-auto flex w-full max-w-3xl flex-col gap-6">
@@ -64,22 +64,23 @@ export function VideoToMp3Page() {
           <ProgressValue />
         </Progress>
       )}
-      {model.file && !model.result && (
-        <Button
-          className="self-end"
-          disabled={model.convert.isPending}
-          onClick={() => model.convert.mutate(model.file!)}
-          aria-busy={model.convert.isPending}
-        >
+      {model.file && !model.result && !model.convert.isPending && (
+        <Button className="self-end" onClick={() => model.run(model.file!)}>
           <AudioLinesIcon />
-          {model.convert.isPending
-            ? id
-              ? "Mengonversi ke MP3…"
-              : "Converting to MP3…"
-            : id
-              ? "Konversi ke MP3"
-              : "Convert to MP3"}
+          {id ? "Konversi ke MP3" : "Convert to MP3"}
         </Button>
+      )}
+      {model.convert.isPending && (
+        <Button className="self-end" variant="secondary" onClick={model.cancel}>
+          {id ? "Batalkan" : "Cancel"}
+        </Button>
+      )}
+      {model.canceled && !model.convert.isPending && (
+        <output className="block text-sm text-muted-foreground">
+          {id
+            ? "Konversi dibatalkan. File tetap dipilih."
+            : "Conversion canceled. Your file is still selected."}
+        </output>
       )}
       {model.result && (
         <ConversionResult

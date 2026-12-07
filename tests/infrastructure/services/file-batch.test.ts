@@ -103,3 +103,53 @@ it("rejects over-limit batches before starting a converter", async () => {
   ).rejects.toMatchObject({ _tag: "FileBatchError" })
   expect(started).toBe(0)
 })
+
+it("stops scheduling conversions when the signal aborts", async () => {
+  const files = Array.from({ length: 8 }, (_, index) => new File([`${index}`], `${index}.txt`))
+  const controller = new AbortController()
+  let started = 0
+  const running = Effect.runPromise(
+    processFileBatch(
+      files,
+      "files.zip",
+      (file) =>
+        Effect.gen(function* () {
+          started += 1
+          yield* Effect.sleep("20 millis")
+
+          return { blob: file, fileName: file.name }
+        }),
+      { signal: controller.signal },
+    ),
+  )
+
+  await Effect.runPromise(Effect.sleep("35 millis"))
+  controller.abort()
+
+  await expect(running).rejects.toBeDefined()
+  expect(started).toBeLessThan(files.length)
+})
+
+it("does not start a conversion when the signal is already aborted", async () => {
+  const controller = new AbortController()
+  let started = 0
+
+  controller.abort()
+
+  await expect(
+    Effect.runPromise(
+      processFileBatch(
+        [new File(["a"], "a.txt"), new File(["b"], "b.txt")],
+        "files.zip",
+        (file) =>
+          Effect.sync(() => {
+            started += 1
+
+            return { blob: file, fileName: file.name }
+          }),
+        { signal: controller.signal },
+      ),
+    ),
+  ).rejects.toBeDefined()
+  expect(started).toBe(0)
+})

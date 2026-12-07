@@ -44,6 +44,7 @@ export function FileDropzone({
   const id = lang === "id"
   const { error, isPending } = batch.mutation
   const { result: data, failures } = batch
+  const { canceled } = batch
   const errorFailures = error && "failures" in error ? error.failures : undefined
   const settledCount = batch.settled.filter((status) => status !== undefined).length
   const progressText = id
@@ -125,13 +126,20 @@ export function FileDropzone({
             </CardContent>
           </Card>
           {batchOptions && !data && <fieldset disabled={isPending}>{batchOptions}</fieldset>}
-          {error && (
+          {error && !canceled && (
             <div
               role="alert"
               className="whitespace-pre-line rounded-lg bg-error-container p-3 text-sm text-on-error-container"
             >
               {errorFiles || <ProcessingErrorMessage>{error.message}</ProcessingErrorMessage>}
             </div>
+          )}
+          {canceled && !isPending && (
+            <output className="block text-sm text-muted-foreground">
+              {id
+                ? "Batch dibatalkan. File tetap dipilih."
+                : "Batch canceled. Your files are still selected."}
+            </output>
           )}
           {!isPending && data && batch.url && completion && (
             <div
@@ -157,26 +165,22 @@ export function FileDropzone({
             >
               {id ? "Hapus pilihan" : "Clear files"}
             </Button>
-            {(!data || isPending || Boolean(failures?.length)) && (
-              <Button
-                type="button"
-                disabled={isPending}
-                aria-busy={isPending}
-                onClick={() => {
-                  focusAfter.current = "success"
-                  batch.run()
-                }}
-              >
-                {isPending
-                  ? id
-                    ? "Mengonversi file…"
-                    : "Converting files…"
-                  : failures?.length
-                    ? retryLabel
-                    : id
-                      ? "Konversi ke ZIP"
-                      : "Convert to ZIP"}
+            {isPending ? (
+              <Button type="button" variant="secondary" onClick={batch.cancel}>
+                {id ? "Batalkan" : "Cancel"}
               </Button>
+            ) : (
+              (!data || Boolean(failures?.length)) && (
+                <Button
+                  type="button"
+                  onClick={() => {
+                    focusAfter.current = "success"
+                    batch.run()
+                  }}
+                >
+                  {failures?.length ? retryLabel : id ? "Konversi ke ZIP" : "Convert to ZIP"}
+                </Button>
+              )
             )}
           </div>
         </>
