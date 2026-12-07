@@ -107,7 +107,7 @@ export function CsvExcelPage() {
             form.setFieldValue("sheet", "")
           }}
           onRemove={model.clear}
-          convertBatch={(files) => convertCsvExcelBatch(files, mode)}
+          convertBatch={(files, run) => convertCsvExcelBatch(files, mode, run)}
         />
 
         {mode === "excel-to-csv" && model.file && (

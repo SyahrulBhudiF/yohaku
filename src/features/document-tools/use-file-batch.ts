@@ -2,18 +2,32 @@ import { useMutation } from "@tanstack/react-query"
 import { useEffect, useRef, useState } from "react"
 
 import type { FileBatchError } from "@/infrastructure/errors/file-batch"
+import type { FileBatchRunOptions } from "@/infrastructure/services/file-batch"
 import type { FileBatchOutput } from "@/libs/schemas/file-batch"
 
-export type ConvertBatch = (files: ReadonlyArray<File>) => Promise<FileBatchOutput>
+export type ConvertBatch = (
+  files: ReadonlyArray<File>,
+  options: FileBatchRunOptions,
+) => Promise<FileBatchOutput>
 
 export function useFileBatch(convert: ConvertBatch | undefined) {
   const [files, setFiles] = useState<ReadonlyArray<File>>([])
   const [url, setUrl] = useState<string | null>(null)
+  const [settled, setSettled] = useState<ReadonlyArray<boolean | undefined>>([])
   const objectUrl = useRef<string | null>(null)
-  const mutation = useMutation<FileBatchOutput, FileBatchError | Error, ReadonlyArray<File>>({
-    ...(convert ? { mutationFn: convert } : {}),
+  const mutation = useMutation<FileBatchOutput, FileBatchError | Error, FileBatchRunOptions>({
+    ...(convert ? { mutationFn: (options) => convert(files, options) } : {}),
     gcTime: 0,
   })
+  // Keep earlier successes available for a retry, but never present them as the
+  // latest result when the latest run failed.
+  const retryBase = mutation.data ?? mutation.variables?.previous
+  const result = mutation.error ? undefined : retryBase
+  const failures = mutation.error
+    ? "failures" in mutation.error
+      ? mutation.error.failures
+      : undefined
+    : result?.failures
 
   // architecture: external synchronization
   useEffect(
@@ -29,16 +43,38 @@ export function useFileBatch(convert: ConvertBatch | undefined) {
     objectUrl.current = null
     mutation.reset()
     setUrl(null)
+    setSettled([])
     setFiles(selected)
   }
 
-  const run = () =>
-    mutation.mutate(files, {
-      onSuccess: ({ blob }) => {
-        objectUrl.current = URL.createObjectURL(blob)
-        setUrl(objectUrl.current)
-      },
-    })
+  const run = () => {
+    const failed = new Set(retryBase?.failures.map(({ index }) => index))
 
-  return { files, select, mutation, url, run }
+    setSettled(retryBase ? files.map((_, index) => (failed.has(index) ? undefined : true)) : [])
+    mutation.mutate(
+      {
+        ...(retryBase ? { previous: retryBase } : {}),
+        onSettled: (index, ok) =>
+          setSettled((current) => {
+            const next = [...current]
+
+            next[index] = ok
+
+            return next
+          }),
+      },
+      {
+        onSuccess: ({ blob }) => {
+          if (objectUrl.current) URL.revokeObjectURL(objectUrl.current)
+
+          const nextUrl = URL.createObjectURL(blob)
+
+          objectUrl.current = nextUrl
+          setUrl(nextUrl)
+        },
+      },
+    )
+  }
+
+  return { files, select, mutation, result, failures, settled, url, run }
 }

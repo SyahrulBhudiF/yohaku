@@ -12,6 +12,12 @@ export const FileBatchFailuresSchema = Schema.Array(
   Schema.Struct({ index: Schema.Int, name: Schema.String, message: Schema.String }),
 )
 
+const FileBatchEntrySchema = Schema.Struct({
+  index: Schema.Int,
+  blob: Schema.instanceOf(Blob),
+  fileName: Schema.String,
+})
+
 export const FileBatchOutputSchema = Schema.Struct({
   blob: Schema.instanceOf(Blob),
   fileName: Schema.String,
@@ -19,6 +25,8 @@ export const FileBatchOutputSchema = Schema.Struct({
   outputBytes: Schema.Int,
   completed: Schema.Int,
   failures: FileBatchFailuresSchema,
+  retryEntries: Schema.optional(Schema.Array(FileBatchEntrySchema)),
 })
 
 export type FileBatchOutput = typeof FileBatchOutputSchema.Type
+export type FileBatchEntry = typeof FileBatchEntrySchema.Type

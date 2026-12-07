@@ -6,6 +6,7 @@ import { ProcessingErrorMessage } from "@/components/processing-error-message"
 import { Dropzone } from "@/components/dropzone"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
+import { Progress } from "@/components/ui/progress"
 import { ConversionResult } from "@/features/tools/components/conversion-result"
 import { MAX_BATCH_BYTES, MAX_BATCH_FILES } from "@/libs/schemas/file-batch"
 import { useLocale } from "@/libs/stores/locale"
@@ -41,17 +42,28 @@ export function FileDropzone({
   const focusAfter = useRef<"selection" | "clear" | "success" | null>(null)
   const lang = useLocale((state) => state.locale)
   const id = lang === "id"
-  const { data, error, isPending } = batch.mutation
-  const failures = data?.failures ?? (error && "failures" in error ? error.failures : undefined)
-  const failedFiles = failures && failures.length > 0 && (
+  const { error, isPending } = batch.mutation
+  const { result: data, failures } = batch
+  const errorFailures = error && "failures" in error ? error.failures : undefined
+  const settledCount = batch.settled.filter((status) => status !== undefined).length
+  const progressText = id
+    ? `${settledCount} dari ${batch.files.length} file selesai diproses`
+    : `${settledCount} of ${batch.files.length} files processed`
+  const retryLabel = id ? "Coba ulang file yang gagal" : "Retry failed files"
+  const statusLabels = id
+    ? { succeeded: "Berhasil", failed: "Gagal", waiting: "Belum selesai" }
+    : { succeeded: "Succeeded", failed: "Failed", waiting: "Not finished" }
+  const failureList = (list: ReadonlyArray<{ index: number; name: string; message: string }>) => (
     <ul className="mt-2 text-sm" aria-label={id ? "File yang dilewati" : "Skipped files"}>
-      {failures.map(({ index, name, message }) => (
+      {list.map(({ index, name, message }) => (
         <li key={index} className="break-words">
           {name}: <ProcessingErrorMessage>{message}</ProcessingErrorMessage>
         </li>
       ))}
     </ul>
   )
+  const failedFiles = failures && failures.length > 0 && failureList(failures)
+  const errorFiles = errorFailures && errorFailures.length > 0 && failureList(errorFailures)
   const completion = data
     ? id
       ? `${data.completed} dari ${batch.files.length} file berhasil dikonversi`
@@ -71,11 +83,7 @@ export function FileDropzone({
   return (
     <div className="flex flex-col gap-3" lang={lang}>
       <output className="sr-only">
-        {isPending
-          ? id
-            ? "Mengonversi file…"
-            : "Converting files…"
-          : (completion ?? (batch.files.length > 1 ? selectedCount : ""))}
+        {isPending ? progressText : (completion ?? (batch.files.length > 1 ? selectedCount : ""))}
       </output>
       {batch.files.length > 1 ? (
         <>
@@ -84,13 +92,33 @@ export function FileDropzone({
               <p ref={(node) => focusOn("selection", node)} tabIndex={-1} className="font-medium">
                 {selectedCount}
               </p>
+              {isPending && (
+                <Progress
+                  className="mt-3 text-sm text-muted-foreground"
+                  value={settledCount}
+                  max={batch.files.length}
+                  aria-label={id ? "Progres batch" : "Batch progress"}
+                  getAriaValueText={() => progressText}
+                >
+                  {progressText}
+                </Progress>
+              )}
               <ul
                 className="mt-1 max-h-48 overflow-auto text-sm text-muted-foreground"
                 aria-label={id ? "File yang dipilih" : "Selected files"}
               >
                 {batch.files.map((selected, index) => (
-                  <li key={index} className="break-all">
-                    {selected.name}
+                  <li key={index} className="flex justify-between gap-2">
+                    <span className="min-w-0 break-all">{selected.name}</span>
+                    {isPending && (
+                      <span className="shrink-0">
+                        {batch.settled[index] === true
+                          ? statusLabels.succeeded
+                          : batch.settled[index] === false
+                            ? statusLabels.failed
+                            : statusLabels.waiting}
+                      </span>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -102,10 +130,10 @@ export function FileDropzone({
               role="alert"
               className="whitespace-pre-line rounded-lg bg-error-container p-3 text-sm text-on-error-container"
             >
-              {failedFiles || <ProcessingErrorMessage>{error.message}</ProcessingErrorMessage>}
+              {errorFiles || <ProcessingErrorMessage>{error.message}</ProcessingErrorMessage>}
             </div>
           )}
-          {data && batch.url && completion && (
+          {!isPending && data && batch.url && completion && (
             <div
               ref={(node) => {
                 if (node && document.activeElement === document.body) focusOn("success", node)
@@ -117,7 +145,7 @@ export function FileDropzone({
               </ConversionResult>
             </div>
           )}
-          <div className="flex justify-end gap-2">
+          <div className="flex flex-wrap justify-end gap-2">
             <Button
               type="button"
               variant="ghost"
@@ -129,7 +157,7 @@ export function FileDropzone({
             >
               {id ? "Hapus pilihan" : "Clear files"}
             </Button>
-            {!data && (
+            {(!data || isPending || Boolean(failures?.length)) && (
               <Button
                 type="button"
                 disabled={isPending}
@@ -143,9 +171,11 @@ export function FileDropzone({
                   ? id
                     ? "Mengonversi file…"
                     : "Converting files…"
-                  : id
-                    ? "Konversi ke ZIP"
-                    : "Convert to ZIP"}
+                  : failures?.length
+                    ? retryLabel
+                    : id
+                      ? "Konversi ke ZIP"
+                      : "Convert to ZIP"}
               </Button>
             )}
           </div>

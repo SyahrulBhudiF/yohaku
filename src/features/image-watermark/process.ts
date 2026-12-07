@@ -2,7 +2,7 @@ import { Effect, Result, Schema } from "effect"
 
 import { FileTooLargeError, ImageProcessingError } from "@/infrastructure/errors/image"
 import { runEffect } from "@/infrastructure/runtime"
-import { processFileBatch } from "@/infrastructure/services/file-batch"
+import { processFileBatch, type FileBatchRunOptions } from "@/infrastructure/services/file-batch"
 import {
   MAX_WATERMARK_BYTES,
   MAX_WATERMARK_LOGO_BYTES,
@@ -179,6 +179,7 @@ export const watermarkImage = (input: WatermarkImageInput): Promise<WatermarkOut
 export const watermarkImageBatch = (
   files: ReadonlyArray<File>,
   input: Omit<WatermarkImageInput, "file">,
+  run?: FileBatchRunOptions,
 ) =>
   runEffect(
     Effect.gen(function* () {
@@ -190,8 +191,11 @@ export const watermarkImageBatch = (
 
       yield* validateMark({ logo: input.logo, options })
 
-      return yield* processFileBatch(files, "watermarked-images.zip", (file) =>
-        program({ file, logo: input.logo, options }),
+      return yield* processFileBatch(
+        files,
+        "watermarked-images.zip",
+        (file) => program({ file, logo: input.logo, options }),
+        run,
       )
     }),
   )

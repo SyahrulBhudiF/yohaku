@@ -2,7 +2,7 @@ import { Effect, Schema } from "effect"
 
 import { PdfFormFlattenError } from "@/infrastructure/errors/pdf"
 import { runEffect } from "@/infrastructure/runtime"
-import { processFileBatch } from "@/infrastructure/services/file-batch"
+import { processFileBatch, type FileBatchRunOptions } from "@/infrastructure/services/file-batch"
 import { isPdfFile } from "@/features/pdf-tools/validation"
 import {
   MAX_PDF_BYTES,
@@ -77,5 +77,5 @@ const program = (file: File) =>
 export const processPdfFormFlatten = (file: File): Promise<PdfFormFlattenOutput> =>
   runEffect(program(file))
 
-export const processPdfFormFlattenBatch = (files: ReadonlyArray<File>) =>
-  runEffect(processFileBatch(files, "flattened-pdfs.zip", program))
+export const processPdfFormFlattenBatch = (files: ReadonlyArray<File>, run?: FileBatchRunOptions) =>
+  runEffect(processFileBatch(files, "flattened-pdfs.zip", program, run))

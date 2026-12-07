@@ -2,7 +2,7 @@ import { useForm } from "@tanstack/react-form"
 import { useMutation } from "@tanstack/react-query"
 import { Schema } from "effect"
 import { DownloadIcon, ImagesIcon, Loader2Icon, Trash2Icon } from "lucide-react"
-import { useState } from "react"
+import { useRef, useState } from "react"
 
 import { ProcessingErrorMessage } from "@/components/processing-error-message"
 import { Button } from "@/components/ui/button"
@@ -16,7 +16,10 @@ import {
 } from "@/components/ui/select"
 import { Slider } from "@/components/ui/slider"
 import { ToolPageHeader } from "@/features/tools/components/tool-page-header"
+import { BatchImageError } from "@/infrastructure/errors/image"
 import {
+  type BatchCompressInput,
+  type BatchCompressOutput,
   BatchImageFormSchema,
   IMAGE_FORMATS,
   MAX_IMAGE_FILES,
@@ -26,10 +29,15 @@ import {
 import { useLocale } from "@/libs/stores/locale"
 import { formatBytes } from "@/libs/utils/format"
 import { preloadImageCodec } from "@/libs/utils/image-codec"
-import { compressImages } from "../batch-process"
+import {
+  compressImages,
+  type BatchImageRetained,
+  type BatchImageRunOptions,
+} from "../batch-process"
 import { useBatchCompressStore } from "../batch-store"
 import { prepareImageFiles } from "../process"
 import { BatchImageGrid } from "./batch-image-grid"
+import { BatchProgress } from "./batch-progress"
 import { Dropzone } from "@/components/dropzone"
 
 const isImageFormat = Schema.is(Schema.Literals(IMAGE_FORMATS))
@@ -43,8 +51,14 @@ export function BatchCompressPage() {
   const { files, result, addFiles, removeFile, setResult, clearResult, reset } =
     useBatchCompressStore()
   const [error, setError] = useState<string | null>(null)
-  const compress = useMutation({
-    mutationFn: compressImages,
+  const [settled, setSettled] = useState<Record<string, boolean>>({})
+  const retained = useRef(new Map<string, BatchImageRetained>())
+  const compress = useMutation<
+    BatchCompressOutput,
+    BatchImageError,
+    { readonly input: BatchCompressInput; readonly run: BatchImageRunOptions }
+  >({
+    mutationFn: ({ input, run }) => compressImages(input, run),
     onSuccess: setResult,
   })
   const addFilesMutation = useMutation({ mutationFn: prepareImageFiles })
@@ -59,6 +73,8 @@ export function BatchCompressPage() {
         clearResult()
         compress.reset()
         setError(null)
+        retained.current.clear()
+        setSettled({})
       },
     },
     onSubmit: ({ value }) => {
@@ -66,12 +82,16 @@ export function BatchCompressPage() {
         return
       }
 
-      setError(null)
-      compress.mutate({ files, format: value.format, quality: value.quality })
+      runCompression(value)
     },
   })
   const totalBytes = files.reduce((total, file) => total + file.size, 0)
-  const errorMessage = error ?? addFilesMutation.error?.message ?? compress.error?.message ?? null
+  const errorFailures = compress.error?.failures ?? []
+  const failures = result?.failures ?? []
+  const errorMessage =
+    error ??
+    addFilesMutation.error?.message ??
+    (compress.error && !compress.error.failures?.length ? compress.error.message : null)
   const saved = result ? Math.round((1 - result.outputBytes / result.inputBytes) * 100) : 0
   const originalLabel = id ? "Pertahankan format asli" : "Keep original"
   const qualityLabel = id ? "Kualitas" : "Quality"
@@ -83,6 +103,21 @@ export function BatchCompressPage() {
     compress.reset()
     addFilesMutation.reset()
     setError(null)
+    retained.current.clear()
+    setSettled({})
+  }
+
+  const runCompression = (values: BatchImageFormValues) => {
+    setError(null)
+    clearResult()
+    compress.mutate({
+      input: { files, format: values.format, quality: values.quality },
+      run: {
+        ...(retained.current.size > 0 ? { retain: [...retained.current.values()] } : {}),
+        onPrepared: (entry) => retained.current.set(entry.id, entry),
+        onSettled: (id, ok) => setSettled((current) => ({ ...current, [id]: ok })),
+      },
+    })
   }
 
   const handleFiles = (incoming: ReadonlyArray<File>) => {
@@ -167,6 +202,21 @@ export function BatchCompressPage() {
         </p>
       )}
 
+      {errorFailures.length > 0 && (
+        <div
+          role="alert"
+          className="flex flex-col gap-2 rounded-md bg-error-container px-4 py-3 text-sm text-on-error-container"
+        >
+          <ul className="flex flex-col gap-1">
+            {errorFailures.map((failure) => (
+              <li key={failure.id} className="break-words">
+                {failure.name}: <ProcessingErrorMessage>{failure.message}</ProcessingErrorMessage>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       {files.length > 0 && (
         <>
           <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -186,6 +236,8 @@ export function BatchCompressPage() {
             disabled={compress.isPending}
             onRemove={handleRemove}
           />
+
+          {compress.isPending && <BatchProgress files={files} settled={settled} unit="images" />}
 
           <Card>
             <CardHeader>
@@ -283,6 +335,11 @@ export function BatchCompressPage() {
             <Button variant="ghost" onClick={handleReset} disabled={compress.isPending}>
               <Trash2Icon /> {id ? "Hapus semua" : "Clear"}
             </Button>
+            {(failures.length > 0 || errorFailures.length > 0) && !compress.isPending && (
+              <Button variant="secondary" onClick={() => runCompression(form.state.values)}>
+                {id ? "Coba ulang gambar yang gagal" : "Retry failed images"}
+              </Button>
+            )}
             <Button
               type="button"
               onClick={() => void form.handleSubmit()}

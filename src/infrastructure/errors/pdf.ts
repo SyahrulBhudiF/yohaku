@@ -12,6 +12,9 @@ export class PdfProcessingError extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("PdfProcessingError", {
   message: Schema.String,
+  failures: Schema.optional(
+    Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String, message: Schema.String })),
+  ),
 }) {}
 
 export class PdfCompressionError extends Schema.TaggedError<

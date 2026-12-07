@@ -20,4 +20,7 @@ export class BatchImageError extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("BatchImageError", {
   message: Schema.String,
+  failures: Schema.optional(
+    Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String, message: Schema.String })),
+  ),
 }) {}

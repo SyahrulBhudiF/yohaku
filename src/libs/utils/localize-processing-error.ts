@@ -394,6 +394,18 @@ export function localizeProcessingError(message: string, locale: "en" | "id"): s
 
   if (csvHeader) return `Judul kolom "${csvHeader[1]}" muncul lebih dari sekali dalam CSV.`
 
+  const readFile = /^Could not read (.+)\.$/.exec(message)
+
+  if (readFile) return `File ${readFile[1]} tidak bisa dibaca.`
+
+  const fileTooLarge = /^(.+) is larger than (\d+) MB\.$/.exec(message)
+
+  if (fileTooLarge) return `Ukuran ${fileTooLarge[1]} melebihi ${fileTooLarge[2]} MB.`
+
+  const unreadableImage = /^(.+) is not a readable image\.$/.exec(message)
+
+  if (unreadableImage) return `${unreadableImage[1]} bukan gambar yang bisa dibaca.`
+
   const requiredField = /^Complete the required field “([\s\S]*)”\.$/.exec(message)
 
   if (requiredField) return `Isi kolom wajib “${requiredField[1]}”.`

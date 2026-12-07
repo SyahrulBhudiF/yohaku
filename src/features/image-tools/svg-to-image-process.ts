@@ -2,7 +2,7 @@ import { Effect, Schema } from "effect"
 
 import { SvgToImageError } from "@/infrastructure/errors/svg-to-image"
 import { runEffect } from "@/infrastructure/runtime"
-import { processFileBatch } from "@/infrastructure/services/file-batch"
+import { processFileBatch, type FileBatchRunOptions } from "@/infrastructure/services/file-batch"
 import {
   MAX_SVG_BYTES,
   MAX_SVG_PIXELS,
@@ -221,14 +221,18 @@ const program = (input: ConvertSvgToImageInput) =>
 export const convertSvgToImage = (input: ConvertSvgToImageInput): Promise<SvgToImageOutput> =>
   runEffect(program(input))
 
-export const convertSvgToImageBatch = (files: ReadonlyArray<File>, options: SvgToImageFormValues) =>
+export const convertSvgToImageBatch = (
+  files: ReadonlyArray<File>,
+  options: SvgToImageFormValues,
+  run?: FileBatchRunOptions,
+) =>
   runEffect(
     Schema.decodeEffect(SvgToImageFormSchema)(options).pipe(
       Effect.mapError(
         () => new SvgToImageError({ message: "Choose valid image output settings." }),
       ),
       Effect.flatMap((settings) =>
-        processFileBatch(files, "svg-images.zip", (file) => program({ ...settings, file })),
+        processFileBatch(files, "svg-images.zip", (file) => program({ ...settings, file }), run),
       ),
     ),
   )

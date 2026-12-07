@@ -2,7 +2,7 @@ import { useForm, useStore as useFormStore } from "@tanstack/react-form"
 import { useMutation } from "@tanstack/react-query"
 import { Schema } from "effect"
 import { ArrowRightIcon, DownloadIcon, Loader2Icon, XIcon } from "lucide-react"
-import { useState } from "react"
+import { useRef, useState } from "react"
 
 import { ProcessingErrorMessage } from "@/components/processing-error-message"
 import { Button } from "@/components/ui/button"
@@ -16,23 +16,35 @@ import {
 } from "@/components/ui/select"
 import { Slider } from "@/components/ui/slider"
 import { ToolPageHeader } from "@/features/tools/components/tool-page-header"
+import { BatchImageError, ImageProcessingError } from "@/infrastructure/errors/image"
 import {
   IMAGE_FORMATS,
   ImageToolFormSchema,
   MAX_IMAGE_FILES,
   MAX_IMAGE_TOTAL_BYTES,
+  type BatchCompressOutput,
   type BatchConvertInput,
   type ImageToolFormValues,
 } from "@/libs/schemas/image"
 import { useLocale } from "@/libs/stores/locale"
 import { formatBytes } from "@/libs/utils/format"
 import { isPreviewableImageMime } from "@/libs/utils/image-preview"
-import { processImageSelection } from "../batch-process"
+import {
+  processImageSelection,
+  type BatchImageRetained,
+  type BatchImageRunOptions,
+} from "../batch-process"
 import type { ImageToolStore } from "../batch-store"
-import { prepareImageFiles, preloadImageToolFormat, type ImageToolMode } from "../process"
+import {
+  prepareImageFiles,
+  preloadImageToolFormat,
+  type ImageToolMode,
+  type ProcessImageOutput,
+} from "../process"
 import { useImagePreview } from "../use-image-preview"
 import { Dropzone } from "@/components/dropzone"
 import { BatchImageGrid } from "./batch-image-grid"
+import { BatchProgress } from "./batch-progress"
 
 interface ImageToolProps {
   readonly mode: ImageToolMode
@@ -107,10 +119,16 @@ export function ImageTool({
   const imageResult = result && "mimeType" in result ? result : null
   const preview = useImagePreview(single?.file ?? null, single?.previewUrl ?? null)
   const prepare = useMutation({ mutationFn: prepareImageFiles })
-  const mutation = useMutation({
-    mutationFn: (input: BatchConvertInput) => processImageSelection(mode, input),
+  const [settled, setSettled] = useState<Record<string, boolean>>({})
+  const retained = useRef(new Map<string, BatchImageRetained>())
+  const mutation = useMutation<
+    ProcessImageOutput | BatchCompressOutput,
+    BatchImageError | ImageProcessingError,
+    { readonly input: BatchConvertInput; readonly run: BatchImageRunOptions }
+  >({
+    mutationFn: ({ input, run }) => processImageSelection(mode, input, run),
     onSuccess: (output, input) => {
-      if (useStore.getState().files === input.files) {
+      if (useStore.getState().files === input.input.files) {
         setResult(output)
       }
     },
@@ -125,6 +143,8 @@ export function ImageTool({
       onChange: () => {
         clearResult()
         mutation.reset()
+        retained.current.clear()
+        setSettled({})
       },
     },
     onSubmit: ({ value }) => {
@@ -133,7 +153,7 @@ export function ImageTool({
       }
 
       clearResult()
-      mutation.mutate({ files, ...value })
+      runSelection(value)
     },
   })
   const format = useFormStore(form.store, (state) => state.values.format)
@@ -145,6 +165,8 @@ export function ImageTool({
   const qualityLabel = id ? "Kualitas" : "Quality"
   const handleFiles = (incoming: ReadonlyArray<File>) => {
     mutation.reset()
+    retained.current.clear()
+    setSettled({})
     preloadImageToolFormat(format)
 
     prepare.mutate(
@@ -182,11 +204,30 @@ export function ImageTool({
           : id
             ? `${-saved}% lebih besar`
             : `${-saved}% larger`
-  const error = mutation.error?.message ?? prepare.error?.message ?? prepare.data?.errors[0]
+  const errorFailures =
+    mutation.error && "failures" in mutation.error ? (mutation.error.failures ?? []) : []
+  const error =
+    (mutation.error && errorFailures.length === 0 ? mutation.error.message : null) ??
+    prepare.error?.message ??
+    prepare.data?.errors[0]
   const handleReset = () => {
     mutation.reset()
     prepare.reset()
+    retained.current.clear()
+    setSettled({})
     reset()
+  }
+
+  const runSelection = (values: ImageToolFormValues) => {
+    clearResult()
+    mutation.mutate({
+      input: { files, ...values },
+      run: {
+        ...(retained.current.size > 0 ? { retain: [...retained.current.values()] } : {}),
+        onPrepared: (entry) => retained.current.set(entry.id, entry),
+        onSettled: (id, ok) => setSettled((current) => ({ ...current, [id]: ok })),
+      },
+    })
   }
 
   return (
@@ -221,6 +262,21 @@ export function ImageTool({
         </p>
       )}
 
+      {errorFailures.length > 0 && (
+        <div
+          role="alert"
+          className="flex flex-col gap-2 rounded-md bg-error-container px-4 py-3 text-sm text-on-error-container"
+        >
+          <ul className="flex flex-col gap-1">
+            {errorFailures.map((failure) => (
+              <li key={failure.id} className="break-words">
+                {failure.name}: <ProcessingErrorMessage>{failure.message}</ProcessingErrorMessage>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       {files.length > 1 && (
         <BatchImageGrid
           files={files}
@@ -230,9 +286,15 @@ export function ImageTool({
           onRemove={(id) => {
             mutation.reset()
             prepare.reset()
+            retained.current.clear()
+            setSettled({})
             removeFile(id)
           }}
         />
+      )}
+
+      {mutation.isPending && files.length > 1 && (
+        <BatchProgress files={files} settled={settled} unit="images" />
       )}
 
       {files.length > 0 && (
@@ -437,6 +499,12 @@ export function ImageTool({
               <Button variant="ghost" onClick={handleReset} disabled={busy}>
                 <XIcon /> {id ? (single ? "Hapus" : "Hapus semua") : single ? "Remove" : "Clear"}
               </Button>
+              {((batchResult && batchResult.failures.length > 0) || errorFailures.length > 0) &&
+                !busy && (
+                  <Button variant="secondary" onClick={() => runSelection(form.state.values)}>
+                    {id ? "Coba ulang gambar yang gagal" : "Retry failed images"}
+                  </Button>
+                )}
               <Button type="submit" form="image-tool-form" disabled={busy}>
                 {mutation.isPending && <Loader2Icon className="animate-spin" />}
                 {mutation.isPending

@@ -2,7 +2,7 @@ import { Effect } from "effect"
 
 import { VideoToMp3Error } from "@/infrastructure/errors/video"
 import { runEffect } from "@/infrastructure/runtime"
-import { processFileBatch } from "@/infrastructure/services/file-batch"
+import { processFileBatch, type FileBatchRunOptions } from "@/infrastructure/services/file-batch"
 import { MAX_VIDEO_BYTES } from "@/libs/schemas/video"
 import { isMediaFile } from "./validation"
 
@@ -148,5 +148,5 @@ export const convertVideoToMp3 = (
   onProgress: (progress: number) => void,
 ): Promise<VideoToMp3Output> => runEffect(program(file, onProgress))
 
-export const convertVideoToMp3Batch = (files: ReadonlyArray<File>) =>
-  runEffect(processFileBatch(files, "audio-files.zip", (file) => program(file, () => {})))
+export const convertVideoToMp3Batch = (files: ReadonlyArray<File>, run?: FileBatchRunOptions) =>
+  runEffect(processFileBatch(files, "audio-files.zip", (file) => program(file, () => {}), run))

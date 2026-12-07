@@ -3,7 +3,7 @@ import { Effect, Schema } from "effect"
 import { isPdfFile } from "@/features/pdf-tools/validation"
 import { PdfCompressionError, PdfInvalidFileError } from "@/infrastructure/errors/pdf"
 import { runEffect } from "@/infrastructure/runtime"
-import { processFileBatch } from "@/infrastructure/services/file-batch"
+import { processFileBatch, type FileBatchRunOptions } from "@/infrastructure/services/file-batch"
 import { PdfProcessor } from "@/infrastructure/services/pdf-processor"
 import {
   CompressPdfInputSchema,
@@ -53,22 +53,26 @@ export const compressPdfFile = (input: CompressPdfInput): Promise<CompressPdfOut
     }),
   )
 
-export const compressPdfBatch = (files: ReadonlyArray<File>) =>
+export const compressPdfBatch = (files: ReadonlyArray<File>, run?: FileBatchRunOptions) =>
   runEffect(
     Effect.gen(function* () {
       const processor = yield* PdfProcessor
       const compress = yield* processor.batchCompressor
 
-      return yield* processFileBatch(files, "compressed-pdfs.zip", (file) =>
-        compressFile(file, compress).pipe(
-          Effect.mapError((error) =>
-            error._tag === "PdfPasswordError"
-              ? new PdfCompressionError({
-                  message: "Compress password-protected PDFs individually.",
-                })
-              : error,
+      return yield* processFileBatch(
+        files,
+        "compressed-pdfs.zip",
+        (file) =>
+          compressFile(file, compress).pipe(
+            Effect.mapError((error) =>
+              error._tag === "PdfPasswordError"
+                ? new PdfCompressionError({
+                    message: "Compress password-protected PDFs individually.",
+                  })
+                : error,
+            ),
           ),
-        ),
+        run,
       )
     }).pipe(Effect.scoped),
   )

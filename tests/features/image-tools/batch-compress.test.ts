@@ -2,7 +2,11 @@ import { assert, describe, it } from "@effect/vitest"
 import { unzipSync } from "fflate"
 import { beforeAll } from "vitest"
 
-import { compressImages, processImageSelection } from "@/features/image-tools/batch-process"
+import {
+  compressImages,
+  processImageSelection,
+  type BatchImageRetained,
+} from "@/features/image-tools/batch-process"
 import { BatchImageError } from "@/infrastructure/errors/image"
 import type { BatchImageInputFile } from "@/libs/schemas/image"
 import { decodeImage } from "@/libs/utils/image-codec"
@@ -84,5 +88,55 @@ describe("batch image conversion", () => {
       result.failures.map(({ id }) => id),
       ["bad"],
     )
+  })
+})
+
+describe("batch image retry", () => {
+  it("reuses earlier results and processes only the image that failed", async () => {
+    const good = await entry("good", "good.png", 64)
+    const bytes = await makePng(80)
+    const flaky = new File([bytes], "flaky.png", { type: "image/png" })
+    const read = flaky.arrayBuffer.bind(flaky)
+    let reads = 0
+
+    flaky.arrayBuffer = async () => {
+      reads += 1
+
+      if (reads === 1) throw new Error("Transient read failure")
+
+      return read()
+    }
+
+    const flakyEntry: BatchImageInputFile = {
+      id: "flaky",
+      file: flaky,
+      name: flaky.name,
+      size: flaky.size,
+    }
+    const retained: Array<BatchImageRetained> = []
+    const settled: Array<string> = []
+    const first = await compressImages(
+      { files: [good, flakyEntry], format: "webp", quality: 60 },
+      {
+        onPrepared: (item) => retained.push(item),
+        onSettled: (id) => settled.push(id),
+      },
+    )
+
+    assert.deepEqual(
+      first.failures.map(({ id }) => id),
+      ["flaky"],
+    )
+
+    const second = await compressImages(
+      { files: [good, flakyEntry], format: "webp", quality: 60 },
+      { retain: retained, onSettled: (id) => settled.push(id) },
+    )
+    const zip = unzipSync(new Uint8Array(await second.blob.arrayBuffer()))
+
+    assert.deepEqual(Object.keys(zip), ["good-compressed.webp", "flaky-compressed.webp"])
+    assert.deepEqual(second.failures, [])
+    assert.strictEqual(settled.filter((id) => id === "good").length, 1)
+    assert.strictEqual(settled.filter((id) => id === "flaky").length, 2)
   })
 })

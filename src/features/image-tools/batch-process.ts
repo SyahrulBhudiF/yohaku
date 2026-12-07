@@ -18,6 +18,21 @@ import {
 } from "@/libs/schemas/image"
 import { processImageToolEffect, type ImageToolMode, type ProcessImageOutput } from "./process"
 
+export type BatchImageRetained = {
+  readonly id: string
+  readonly blob: Blob
+  readonly fileName: string
+  readonly mimeType: string
+  readonly inputBytes: number
+  readonly outputBytes: number
+}
+
+export type BatchImageRunOptions = {
+  readonly retain?: ReadonlyArray<BatchImageRetained>
+  readonly onPrepared?: (entry: BatchImageRetained) => void
+  readonly onSettled?: (id: string, ok: boolean) => void
+}
+
 const uniqueName = (name: string, used: Set<string>) => {
   if (!used.has(name)) {
     used.add(name)
@@ -41,7 +56,7 @@ const uniqueName = (name: string, used: Set<string>) => {
   return next
 }
 
-const program = (mode: ImageToolMode, input: BatchConvertInput) =>
+const program = (mode: ImageToolMode, input: BatchConvertInput, run: BatchImageRunOptions = {}) =>
   Effect.gen(function* () {
     if (input.files.length === 0) {
       return yield* new BatchImageError({ message: "Add at least one image." })
@@ -68,11 +83,27 @@ const program = (mode: ImageToolMode, input: BatchConvertInput) =>
       })
     }
 
+    const retained = new Map((run.retain ?? []).map((entry) => [entry.id, entry]))
     const outcomes = yield* Effect.forEach(
       decoded.files,
-      (entry) =>
-        Effect.map(
-          Effect.result(
+      (entry) => {
+        const kept = retained.get(entry.id)
+
+        if (kept) {
+          return Effect.succeed({
+            entry,
+            result: Result.succeed({
+              blob: kept.blob,
+              fileName: kept.fileName,
+              mimeType: kept.mimeType,
+              originalBytes: kept.inputBytes,
+              resultBytes: kept.outputBytes,
+            } satisfies ProcessImageOutput),
+          })
+        }
+
+        return Effect.result(
+          Effect.suspend(() =>
             processImageToolEffect({
               mode,
               file: entry.file,
@@ -80,8 +111,13 @@ const program = (mode: ImageToolMode, input: BatchConvertInput) =>
               quality: decoded.quality,
             }),
           ),
-          (result) => ({ entry, result }),
-        ),
+        ).pipe(
+          Effect.tap((result) =>
+            Effect.sync(() => run.onSettled?.(entry.id, Result.isSuccess(result))),
+          ),
+          Effect.map((result) => ({ entry, result })),
+        )
+      },
       // The bounded pool overlaps independent conversions without loading the
       // whole batch's decoded pixels into memory at once.
       { concurrency: imageWorkerLimit() },
@@ -105,6 +141,7 @@ const program = (mode: ImageToolMode, input: BatchConvertInput) =>
     if (successes.length === 0) {
       return yield* new BatchImageError({
         message: failures[0]?.message ?? `Could not ${mode} any of these images.`,
+        failures,
       })
     }
 
@@ -124,6 +161,14 @@ const program = (mode: ImageToolMode, input: BatchConvertInput) =>
 
       writer.add(fileName, bytes)
       outputBytes += output.resultBytes
+      run.onPrepared?.({
+        id: success.entry.id,
+        blob: output.blob,
+        fileName: output.fileName,
+        mimeType: output.mimeType,
+        inputBytes: output.originalBytes,
+        outputBytes: output.resultBytes,
+      })
       items.push({
         id: success.entry.id,
         fileName,
@@ -151,12 +196,15 @@ const program = (mode: ImageToolMode, input: BatchConvertInput) =>
     }
   })
 
-export const compressImages = (input: BatchCompressInput): Promise<BatchCompressOutput> =>
-  runEffect(program("compress", input))
+export const compressImages = (
+  input: BatchCompressInput,
+  run?: BatchImageRunOptions,
+): Promise<BatchCompressOutput> => runEffect(program("compress", input, run))
 
 export const processImageSelection = (
   mode: ImageToolMode,
   input: BatchConvertInput,
+  run?: BatchImageRunOptions,
 ): Promise<ProcessImageOutput | BatchCompressOutput> => {
   const file = input.files[0]?.file
 
@@ -164,5 +212,5 @@ export const processImageSelection = (
     ? runEffect(
         processImageToolEffect({ mode, file, format: input.format, quality: input.quality }),
       )
-    : runEffect(program(mode, input))
+    : runEffect(program(mode, input, run))
 }

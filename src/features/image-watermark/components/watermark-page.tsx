@@ -433,7 +433,7 @@ export function WatermarkPage() {
         disabled={mutation.isPending}
         onSelect={handleSelect}
         onRemove={handleRemove}
-        convertBatch={(files) => watermarkImageBatch(files, { logo, options: values })}
+        convertBatch={(files, run) => watermarkImageBatch(files, { logo, options: values }, run)}
         batchOptions={
           <Card>
             <CardContent>{options}</CardContent>

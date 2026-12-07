@@ -101,7 +101,7 @@ export function JsonCsvPage() {
           }
           onSelect={model.selectFile}
           onRemove={model.clear}
-          convertBatch={(files) => convertJsonCsvBatch(files, mode)}
+          convertBatch={(files, run) => convertJsonCsvBatch(files, mode, run)}
         />
 
         <p className="text-sm text-muted-foreground">

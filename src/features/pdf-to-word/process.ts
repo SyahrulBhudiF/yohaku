@@ -3,7 +3,7 @@ import { Effect } from "effect"
 import { PdfToWordError } from "@/infrastructure/errors/document-conversion"
 import { PdfInvalidFileError } from "@/infrastructure/errors/pdf"
 import { runEffect } from "@/infrastructure/runtime"
-import { processFileBatch } from "@/infrastructure/services/file-batch"
+import { processFileBatch, type FileBatchRunOptions } from "@/infrastructure/services/file-batch"
 import { extractPdfTextRows } from "@/libs/utils/pdf/extract-text-rows"
 import { MAX_PDF_BYTES } from "@/libs/schemas/pdf"
 import { isPdfFile } from "@/features/pdf-tools/validation"
@@ -56,5 +56,5 @@ const program = (file: File) =>
 
 export const convertPdfToWord = (file: File): Promise<PdfToWordOutput> => runEffect(program(file))
 
-export const convertPdfToWordBatch = (files: ReadonlyArray<File>) =>
-  runEffect(processFileBatch(files, "pdf-to-word.zip", program))
+export const convertPdfToWordBatch = (files: ReadonlyArray<File>, run?: FileBatchRunOptions) =>
+  runEffect(processFileBatch(files, "pdf-to-word.zip", program, run))

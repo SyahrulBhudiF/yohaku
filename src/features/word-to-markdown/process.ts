@@ -2,7 +2,7 @@ import { Effect } from "effect"
 
 import { WordToMarkdownError } from "@/infrastructure/errors/document-conversion"
 import { runEffect } from "@/infrastructure/runtime"
-import { processFileBatch } from "@/infrastructure/services/file-batch"
+import { processFileBatch, type FileBatchRunOptions } from "@/infrastructure/services/file-batch"
 import { MAX_DOCX_BYTES, MAX_DOCX_DOCUMENT_XML_BYTES } from "@/libs/schemas/document"
 import type { DocumentConversionOutput } from "@/features/document-tools/types"
 
@@ -50,5 +50,5 @@ const convertWordToMarkdownEffect = (file: File) =>
 
 export const convertWordToMarkdown = (file: File) => runEffect(convertWordToMarkdownEffect(file))
 
-export const convertWordToMarkdownBatch = (files: ReadonlyArray<File>) =>
-  runEffect(processFileBatch(files, "word-to-markdown.zip", convertWordToMarkdownEffect))
+export const convertWordToMarkdownBatch = (files: ReadonlyArray<File>, run?: FileBatchRunOptions) =>
+  runEffect(processFileBatch(files, "word-to-markdown.zip", convertWordToMarkdownEffect, run))

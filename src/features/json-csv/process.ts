@@ -2,7 +2,7 @@ import { Effect, Schema } from "effect"
 
 import { JsonCsvError } from "@/infrastructure/errors/json-csv"
 import { runEffect } from "@/infrastructure/runtime"
-import { processFileBatch } from "@/infrastructure/services/file-batch"
+import { processFileBatch, type FileBatchRunOptions } from "@/infrastructure/services/file-batch"
 import {
   JsonCsvOutputSchema,
   MAX_JSON_CSV_BYTES,
@@ -84,5 +84,8 @@ const program = (input: ConvertJsonCsvInput) =>
 export const convertJsonCsv = (input: ConvertJsonCsvInput): Promise<JsonCsvOutput> =>
   runEffect(program(input))
 
-export const convertJsonCsvBatch = (files: ReadonlyArray<File>, mode: JsonCsvMode) =>
-  runEffect(processFileBatch(files, `${mode}.zip`, (file) => program({ file, mode })))
+export const convertJsonCsvBatch = (
+  files: ReadonlyArray<File>,
+  mode: JsonCsvMode,
+  run?: FileBatchRunOptions,
+) => runEffect(processFileBatch(files, `${mode}.zip`, (file) => program({ file, mode }), run))

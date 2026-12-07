@@ -21,6 +21,11 @@ export interface ImagePdfResult {
   readonly inputBytes: number
   readonly images: number
   readonly pdfs: number
+  readonly failures: ReadonlyArray<{
+    readonly id: string
+    readonly name: string
+    readonly message: string
+  }>
 }
 
 type ImagePdfResultInput = Omit<ImagePdfResult, "url"> & { readonly blob: Blob }

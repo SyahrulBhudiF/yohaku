@@ -14,6 +14,8 @@ describe("localizeProcessingError", () => {
       'Judul kolom "City: North" muncul lebih dari sekali dalam CSV.',
     ],
     ["Images can be at most 12.5 MB each.", "Ukuran gambar maksimal 12.5 MB per file."],
+    ["Could not read holiday photo.png.", "File holiday photo.png tidak bisa dibaca."],
+    ["scan.png is not a readable image.", "scan.png bukan gambar yang bisa dibaca."],
   ])("translates %s without losing details", (message, translated) => {
     expect(localizeProcessingError(message, "id")).toBe(translated)
     expect(localizeProcessingError(message, "en")).toBe(message)

@@ -196,7 +196,7 @@ export function ExcelToPdfPage() {
               ? `XLSX atau XLSM · maksimal ${MAX_EXCEL_BYTES / 1024 / 1024} MB per file`
               : `XLSX or XLSM · up to ${MAX_EXCEL_BYTES / 1024 / 1024} MB per file`
           }
-          convertBatch={(files) => processExcelToPdfBatch(files, form.state.values)}
+          convertBatch={(files, run) => processExcelToPdfBatch(files, form.state.values, run)}
           batchOptions={options}
         />
       ) : (

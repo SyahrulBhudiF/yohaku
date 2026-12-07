@@ -3,7 +3,7 @@ import { Effect } from "effect"
 import { PdfToExcelError } from "@/infrastructure/errors/document-conversion"
 import { PdfInvalidFileError } from "@/infrastructure/errors/pdf"
 import { runEffect } from "@/infrastructure/runtime"
-import { processFileBatch } from "@/infrastructure/services/file-batch"
+import { processFileBatch, type FileBatchRunOptions } from "@/infrastructure/services/file-batch"
 import { MAX_PDF_BYTES } from "@/libs/schemas/pdf"
 import { extractPdfTextRows } from "@/libs/utils/pdf/extract-text-rows"
 import { isPdfFile } from "@/features/pdf-tools/validation"
@@ -56,5 +56,5 @@ const program = (file: File) =>
 
 export const convertPdfToExcel = (file: File): Promise<PdfToExcelOutput> => runEffect(program(file))
 
-export const convertPdfToExcelBatch = (files: ReadonlyArray<File>) =>
-  runEffect(processFileBatch(files, "pdf-to-excel.zip", program))
+export const convertPdfToExcelBatch = (files: ReadonlyArray<File>, run?: FileBatchRunOptions) =>
+  runEffect(processFileBatch(files, "pdf-to-excel.zip", program, run))

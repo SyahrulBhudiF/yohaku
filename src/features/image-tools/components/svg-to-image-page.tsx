@@ -171,7 +171,7 @@ export function SvgToImagePage() {
           }
           onSelect={model.selectFile}
           onRemove={model.clear}
-          convertBatch={(files) => convertSvgToImageBatch(files, form.state.values)}
+          convertBatch={(files, run) => convertSvgToImageBatch(files, form.state.values, run)}
           batchOptions={options}
         />
       ) : (

@@ -2,7 +2,7 @@ import { assert, describe, it } from "@effect/vitest"
 import { unzipSync } from "fflate"
 import { beforeAll } from "vitest"
 
-import { processImagesToPdf } from "@/features/image-tools/process"
+import { processImagesToPdf, type ImagePdfRetained } from "@/features/image-tools/process"
 import type { ImagePdfFileEntry } from "@/features/image-tools/store"
 import { initImageCodecs, makePng } from "../../support/image-codecs"
 import { initImagePdf } from "../../support/image-pdf"
@@ -139,5 +139,83 @@ describe("processImagesToPdf", () => {
 
     assert.isNotNull(error)
     assert.isTrue((error.message ?? "").includes("not a readable image"))
+  })
+
+  it("keeps successful PDFs when one image fails and retries only that image", async () => {
+    const good = await makeEntry("good.png")
+    const flaky = await makeEntry("flaky.png")
+    const read = flaky.file.arrayBuffer.bind(flaky.file)
+    let reads = 0
+
+    flaky.file.arrayBuffer = async () => {
+      reads += 1
+
+      if (reads === 1) throw new Error("Transient read failure")
+
+      return read()
+    }
+
+    const retained: Array<ImagePdfRetained> = []
+    const first = await processImagesToPdf(
+      { files: [good, flaky], mode: "separate", pageSize: "fit", quality: 90 },
+      { onPrepared: (entry) => retained.push(entry) },
+    )
+
+    assert.strictEqual(first.pdfs, 1)
+    assert.deepEqual(
+      first.failures.map(({ id }) => id),
+      ["flaky.png"],
+    )
+
+    const second = await processImagesToPdf(
+      { files: [good, flaky], mode: "separate", pageSize: "fit", quality: 90 },
+      { retain: retained },
+    )
+    const zip = unzipSync(new Uint8Array(await second.blob.arrayBuffer()))
+
+    assert.deepEqual(Object.keys(zip).sort(), ["flaky.pdf", "good.pdf"])
+    assert.deepEqual(second.failures, [])
+    assert.strictEqual(second.pdfs, 2)
+    assert.strictEqual(reads, 2)
+  })
+
+  it("reports failed images in one-PDF mode and reuses prepared images on retry", async () => {
+    const good = await makeEntry("good.png")
+    const flaky = await makeEntry("flaky.png")
+    const read = flaky.file.arrayBuffer.bind(flaky.file)
+    let reads = 0
+
+    flaky.file.arrayBuffer = async () => {
+      reads += 1
+
+      if (reads === 1) throw new Error("Transient read failure")
+
+      return read()
+    }
+
+    const retained: Array<ImagePdfRetained> = []
+    const error = await processImagesToPdf(
+      { files: [good, flaky], mode: "one", pageSize: "fit", quality: 90 },
+      { onPrepared: (entry) => retained.push(entry) },
+    ).then(
+      () => null,
+      (cause: { readonly _tag?: string; readonly failures?: ReadonlyArray<{ id: string }> }) =>
+        cause,
+    )
+
+    assert.strictEqual(error?._tag, "PdfProcessingError")
+    assert.deepEqual(
+      error?.failures?.map(({ id }) => id),
+      ["flaky.png"],
+    )
+
+    const output = await processImagesToPdf(
+      { files: [good, flaky], mode: "one", pageSize: "fit", quality: 90 },
+      { retain: retained },
+    )
+    const document = await loadPdf(new Uint8Array(await output.blob.arrayBuffer()))
+
+    assert.strictEqual(document.getPageCount(), 2)
+    assert.strictEqual(reads, 2)
   })
 })

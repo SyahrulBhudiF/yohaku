@@ -2,7 +2,7 @@ import { Effect, Schema } from "effect"
 
 import { ExcelProcessingError } from "@/infrastructure/errors/excel"
 import { runEffect } from "@/infrastructure/runtime"
-import { processFileBatch } from "@/infrastructure/services/file-batch"
+import { processFileBatch, type FileBatchRunOptions } from "@/infrastructure/services/file-batch"
 import { ExcelPdfFormSchema, MAX_EXCEL_BYTES, type ExcelPdfFormValues } from "@/libs/schemas/excel"
 import { convertXlsxToPdf } from "@/libs/utils/xlsx-pdf"
 import { MarkdownFileReadError } from "@/infrastructure/errors/document-conversion"
@@ -53,12 +53,16 @@ const program = (input: ExcelToPdfInput) =>
 export const processExcelToPdf = (input: ExcelToPdfInput): Promise<ExcelToPdfOutput> =>
   runEffect(program(input))
 
-export const processExcelToPdfBatch = (files: ReadonlyArray<File>, options: ExcelPdfFormValues) =>
+export const processExcelToPdfBatch = (
+  files: ReadonlyArray<File>,
+  options: ExcelPdfFormValues,
+  run?: FileBatchRunOptions,
+) =>
   runEffect(
     Schema.decodeEffect(ExcelPdfFormSchema)(options).pipe(
       Effect.mapError(() => new ExcelProcessingError({ message: "Choose a valid PDF layout." })),
       Effect.flatMap((layout) =>
-        processFileBatch(files, "excel-to-pdf.zip", (file) => program({ ...layout, file })),
+        processFileBatch(files, "excel-to-pdf.zip", (file) => program({ ...layout, file }), run),
       ),
     ),
   )

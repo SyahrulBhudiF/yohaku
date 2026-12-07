@@ -2,7 +2,7 @@ import { useForm } from "@tanstack/react-form"
 import { useMutation } from "@tanstack/react-query"
 import { Schema } from "effect"
 import { DownloadIcon, FilePlus2Icon, Loader2Icon, Trash2Icon } from "lucide-react"
-import { useState } from "react"
+import { useRef, useState } from "react"
 
 import { ProcessingErrorMessage } from "@/components/processing-error-message"
 import { Button } from "@/components/ui/button"
@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/select"
 import { Slider } from "@/components/ui/slider"
 import { ToolPageHeader } from "@/features/tools/components/tool-page-header"
+import { PdfProcessingError } from "@/infrastructure/errors/pdf"
 import { MAX_IMAGE_BYTES } from "@/libs/schemas/image"
 import {
   ImagePdfFormSchema,
@@ -26,10 +27,18 @@ import {
 import { useLocale } from "@/libs/stores/locale"
 import { preloadImageCodec } from "@/libs/utils/image-codec"
 import { formatBytes } from "@/libs/utils/format"
-import { prepareImageFiles, processImagesToPdf } from "../process"
+import {
+  prepareImageFiles,
+  processImagesToPdf,
+  type ImageToPdfInput,
+  type ImageToPdfOutput,
+  type ImagePdfRetained,
+  type ImagePdfRunOptions,
+} from "../process"
 import { useImageToPdfStore, type ImagePdfFileEntry } from "../store"
 import { Dropzone } from "@/components/dropzone"
 import { ImageGrid } from "./image-grid"
+import { BatchProgress } from "./batch-progress"
 
 export function ImageToPdfPage() {
   const locale = useLocale((state) => state.locale)
@@ -45,12 +54,18 @@ export function ImageToPdfPage() {
   const qualityLabel = id ? "Kualitas konversi" : "Re-encode quality"
   const { files, result, addFiles, removeFile, setFiles, setResult, clearResult, reset } =
     useImageToPdfStore()
-  const createPdf = useMutation({
-    mutationFn: processImagesToPdf,
+  const createPdf = useMutation<
+    ImageToPdfOutput,
+    PdfProcessingError,
+    { readonly input: ImageToPdfInput; readonly run: ImagePdfRunOptions }
+  >({
+    mutationFn: ({ input, run }) => processImagesToPdf(input, run),
     onSuccess: setResult,
   })
   const addFilesMutation = useMutation({ mutationFn: prepareImageFiles })
   const [error, setError] = useState<string | null>(null)
+  const [settled, setSettled] = useState<Record<string, boolean>>({})
+  const retained = useRef(new Map<string, ImagePdfRetained>())
   const form = useForm({
     defaultValues: {
       mode: "one",
@@ -63,6 +78,8 @@ export function ImageToPdfPage() {
         clearResult()
         createPdf.reset()
         setError(null)
+        retained.current.clear()
+        setSettled({})
       },
     },
     onSubmit: ({ value }) => {
@@ -70,24 +87,38 @@ export function ImageToPdfPage() {
         return
       }
 
-      setError(null)
-      createPdf.mutate({
-        files,
-        mode: value.mode,
-        pageSize: value.pageSize,
-        quality: value.quality,
-      })
+      runConversion(value)
     },
   })
   const values = form.state.values
   const totalBytes = files.reduce((total, file) => total + file.size, 0)
   const outputCount = values.mode === "one" ? 1 : files.length
-  const errorMessage = error ?? addFilesMutation.error?.message ?? createPdf.error?.message ?? null
+  const errorFailures = createPdf.error?.failures ?? []
+  const resultFailures = result?.failures ?? []
+  const errorMessage =
+    error ??
+    addFilesMutation.error?.message ??
+    (createPdf.error && !createPdf.error.failures?.length ? createPdf.error.message : null)
 
   const resetMutation = () => {
     createPdf.reset()
     addFilesMutation.reset()
     setError(null)
+    retained.current.clear()
+    setSettled({})
+  }
+
+  const runConversion = (values: ImagePdfFormValues) => {
+    setError(null)
+    clearResult()
+    createPdf.mutate({
+      input: { files, mode: values.mode, pageSize: values.pageSize, quality: values.quality },
+      run: {
+        ...(retained.current.size > 0 ? { retain: [...retained.current.values()] } : {}),
+        onPrepared: (entry) => retained.current.set(entry.id, entry),
+        onSettled: (id, ok) => setSettled((current) => ({ ...current, [id]: ok })),
+      },
+    })
   }
 
   const handleFiles = (incoming: ReadonlyArray<File>) => {
@@ -176,6 +207,21 @@ export function ImageToPdfPage() {
         </p>
       )}
 
+      {errorFailures.length > 0 && (
+        <div
+          role="alert"
+          className="flex flex-col gap-2 rounded-md bg-error-container px-4 py-3 text-sm text-on-error-container"
+        >
+          <ul className="flex flex-col gap-1">
+            {errorFailures.map((failure) => (
+              <li key={failure.id} className="break-words">
+                {failure.name}: <ProcessingErrorMessage>{failure.message}</ProcessingErrorMessage>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       {files.length > 0 && (
         <>
           <ImageGrid
@@ -184,6 +230,8 @@ export function ImageToPdfPage() {
             onReorder={handleReorder}
             onRemove={handleRemove}
           />
+
+          {createPdf.isPending && <BatchProgress files={files} settled={settled} unit="images" />}
 
           <form
             id="image-to-pdf-form"
@@ -308,6 +356,19 @@ export function ImageToPdfPage() {
                 </CardDescription>
               </CardHeader>
               <CardContent>
+                {resultFailures.length > 0 && (
+                  <ul
+                    className="mb-3 flex flex-col gap-1 text-sm"
+                    aria-label={id ? "Gambar yang dilewati" : "Skipped images"}
+                  >
+                    {resultFailures.map((failure) => (
+                      <li key={failure.id} className="break-words">
+                        {failure.name}:{" "}
+                        <ProcessingErrorMessage>{failure.message}</ProcessingErrorMessage>
+                      </li>
+                    ))}
+                  </ul>
+                )}
                 <Button
                   render={
                     <a
@@ -329,6 +390,11 @@ export function ImageToPdfPage() {
             <Button variant="ghost" onClick={handleReset} disabled={createPdf.isPending}>
               <Trash2Icon /> {id ? "Hapus semua" : "Clear all"}
             </Button>
+            {(errorFailures.length > 0 || resultFailures.length > 0) && !createPdf.isPending && (
+              <Button variant="secondary" onClick={() => runConversion(form.state.values)}>
+                {id ? "Coba ulang gambar yang gagal" : "Retry failed images"}
+              </Button>
+            )}
             <Button type="submit" form="image-to-pdf-form" disabled={createPdf.isPending}>
               {createPdf.isPending && <Loader2Icon className="animate-spin" />}
               {createPdf.isPending

@@ -2,7 +2,7 @@ import { Effect, Schema } from "effect"
 
 import { CsvExcelError } from "@/infrastructure/errors/csv-excel"
 import { runEffect } from "@/infrastructure/runtime"
-import { processFileBatch } from "@/infrastructure/services/file-batch"
+import { processFileBatch, type FileBatchRunOptions } from "@/infrastructure/services/file-batch"
 import {
   CsvExcelOutputSchema,
   CsvExcelSheetsSchema,
@@ -152,5 +152,8 @@ const program = (input: ConvertCsvExcelInput) =>
 export const convertCsvExcel = (input: ConvertCsvExcelInput): Promise<CsvExcelOutput> =>
   runEffect(program(input))
 
-export const convertCsvExcelBatch = (files: ReadonlyArray<File>, mode: CsvExcelMode) =>
-  runEffect(processFileBatch(files, `${mode}.zip`, (file) => program({ file, mode })))
+export const convertCsvExcelBatch = (
+  files: ReadonlyArray<File>,
+  mode: CsvExcelMode,
+  run?: FileBatchRunOptions,
+) => runEffect(processFileBatch(files, `${mode}.zip`, (file) => program({ file, mode }), run))

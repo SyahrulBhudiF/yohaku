@@ -2,7 +2,7 @@ import { Effect } from "effect"
 
 import { PowerPointProcessingError } from "@/infrastructure/errors/powerpoint"
 import { runEffect } from "@/infrastructure/runtime"
-import { processFileBatch } from "@/infrastructure/services/file-batch"
+import { processFileBatch, type FileBatchRunOptions } from "@/infrastructure/services/file-batch"
 import { MAX_PPTX_BYTES } from "@/libs/schemas/powerpoint"
 import { convertPptxToPdf } from "@/libs/utils/pptx-pdf"
 import { isPptxFile } from "./validation"
@@ -55,5 +55,5 @@ const program = (file: File) =>
 export const processPowerPointToPdf = (file: File): Promise<PowerPointToPdfOutput> =>
   runEffect(program(file))
 
-export const processPowerPointBatch = (files: ReadonlyArray<File>) =>
-  runEffect(processFileBatch(files, "powerpoint-to-pdf.zip", program))
+export const processPowerPointBatch = (files: ReadonlyArray<File>, run?: FileBatchRunOptions) =>
+  runEffect(processFileBatch(files, "powerpoint-to-pdf.zip", program, run))

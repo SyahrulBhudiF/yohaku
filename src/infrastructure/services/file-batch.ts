@@ -5,14 +5,21 @@ import {
   FileBatchInputSchema,
   MAX_BATCH_BYTES,
   MAX_BATCH_FILES,
+  type FileBatchEntry,
   type FileBatchOutput,
 } from "@/libs/schemas/file-batch"
 import { createZipWriter } from "@/libs/utils/zip"
+
+export type FileBatchRunOptions = {
+  readonly previous?: FileBatchOutput
+  readonly onSettled?: (index: number, ok: boolean) => void
+}
 
 export const processFileBatch = <E extends { readonly message: string }, R>(
   files: ReadonlyArray<File>,
   fileName: string,
   convert: (file: File) => Effect.Effect<{ readonly blob: Blob; readonly fileName: string }, E, R>,
+  { previous, onSettled }: FileBatchRunOptions = {},
 ) =>
   Effect.gen(function* () {
     const selected = yield* Schema.decodeEffect(FileBatchInputSchema)(files).pipe(
@@ -28,10 +35,24 @@ export const processFileBatch = <E extends { readonly message: string }, R>(
       })
     }
 
-    const results = yield* Effect.forEach(selected, (file) => Effect.result(convert(file)), {
-      concurrency: 2,
-    })
+    const retained = new Map(previous?.retryEntries?.map((entry) => [entry.index, entry]))
+    const results = yield* Effect.forEach(
+      selected,
+      (file, index) => {
+        const entry = retained.get(index)
+
+        return entry
+          ? Effect.succeed(Result.succeed(entry))
+          : Effect.result(Effect.suspend(() => convert(file))).pipe(
+              Effect.tap((result) =>
+                Effect.sync(() => onSettled?.(index, Result.isSuccess(result))),
+              ),
+            )
+      },
+      { concurrency: 2 },
+    )
     const failures: Array<FileBatchOutput["failures"][number]> = []
+    const entries: FileBatchEntry[] = []
     const zip = createZipWriter()
     const names = new Set<string>()
 
@@ -42,6 +63,8 @@ export const processFileBatch = <E extends { readonly message: string }, R>(
       }
 
       const output = result.success
+
+      entries.push({ index, blob: output.blob, fileName: output.fileName })
       const data = yield* Effect.tryPromise({
         try: () => output.blob.arrayBuffer(),
         catch: () =>
@@ -83,5 +106,6 @@ export const processFileBatch = <E extends { readonly message: string }, R>(
       outputBytes: blob.size,
       completed: names.size,
       failures,
+      ...(failures.length > 0 ? { retryEntries: entries } : {}),
     } satisfies FileBatchOutput
   })
