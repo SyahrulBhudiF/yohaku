@@ -1,4 +1,4 @@
-import { resizeImageData } from "./image-resize"
+import { downscaleImageData, resizeImageData } from "./image-resize"
 
 export interface IcoImage {
   readonly size: number
@@ -14,15 +14,20 @@ export const fitImageOnSquare = (source: ImageData, size: number): ImageData => 
   const scale = Math.min(side / source.width, side / source.height)
   const width = Math.max(1, Math.min(side, Math.round(source.width * scale)))
   const height = Math.max(1, Math.min(side, Math.round(source.height * scale)))
-  const resized = resizeImageData(source, {
-    width,
-    height,
-    mode: "stretch",
-    crop: { x: 0, y: 0, width: 1, height: 1 },
-    rotate: 0,
-    flipX: false,
-    flipY: false,
-  })
+  // Bilinear sampling skips thin strokes when an image shrinks, so average
+  // every covered source pixel instead. Upscaling keeps the smoother resampler.
+  const resized =
+    scale < 1
+      ? downscaleImageData(source, width, height)
+      : resizeImageData(source, {
+          width,
+          height,
+          mode: "stretch",
+          crop: { x: 0, y: 0, width: 1, height: 1 },
+          rotate: 0,
+          flipX: false,
+          flipY: false,
+        })
   const square = new ImageData(new Uint8ClampedArray(side * side * 4), side, side)
   const offsetX = Math.floor((side - width) / 2)
   const offsetY = Math.floor((side - height) / 2)

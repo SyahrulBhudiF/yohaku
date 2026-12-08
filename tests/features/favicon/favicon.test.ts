@@ -5,6 +5,7 @@ import { beforeAll, expect } from "vitest"
 import { generateFavicons } from "@/features/favicon/process"
 import { MAX_FAVICON_BYTES } from "@/libs/schemas/favicon"
 import { buildIco, buildWebManifest, fitImageOnSquare } from "@/libs/utils/favicon"
+import { downscaleImageData } from "@/libs/utils/image-resize"
 import { initImageCodecs, makePng } from "../../support/image-codecs"
 
 beforeAll(initImageCodecs, 60_000)
@@ -24,6 +25,46 @@ describe("favicon helpers", () => {
     assert.strictEqual(square.height, 4)
     assert.strictEqual(square.data[3], 0)
     assert.strictEqual(square.data[(1 * 4 + 1) * 4 + 3], 255)
+  })
+
+  it("averages thin strokes instead of dropping them when shrinking", () => {
+    const side = 256
+    const source = new ImageData(new Uint8ClampedArray(side * side * 4), side, side)
+
+    for (let y = 0; y < side; y++) {
+      for (let x = 0; x < side; x++) {
+        const value = (x + y) % 2 === 0 ? 255 : 0
+        const index = (y * side + x) * 4
+
+        source.data[index] = value
+        source.data[index + 1] = value
+        source.data[index + 2] = value
+        source.data[index + 3] = 255
+      }
+    }
+
+    const square = fitImageOnSquare(source, 16)
+    let minimum = 255
+    let maximum = 0
+
+    for (let index = 0; index < square.data.length; index += 4) {
+      minimum = Math.min(minimum, square.data[index]!)
+      maximum = Math.max(maximum, square.data[index]!)
+    }
+
+    // A one-pixel checkerboard averages to half the light, not half the sRGB code.
+    assert.isAtLeast(minimum, 180)
+    assert.isAtMost(maximum, 196)
+  })
+
+  it("keeps colors of transparent edges from bleeding to black", () => {
+    const source = new ImageData(new Uint8ClampedArray(2 * 2 * 4), 2, 2)
+
+    source.data.set([255, 0, 0, 255], 0)
+
+    const pixel = downscaleImageData(source, 1, 1).data
+
+    assert.deepEqual(Array.from(pixel), [255, 0, 0, 64])
   })
 
   it("builds an ICO directory with byte offsets", () => {

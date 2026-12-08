@@ -333,6 +333,82 @@ export const resizeImageData = (source: ImageData, options: ResizeOptions): Imag
   return output
 }
 
+const TO_LINEAR = Float32Array.from({ length: 256 }, (_, index) => {
+  const value = index / 255
+
+  return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
+})
+const TO_SRGB = Uint8ClampedArray.from({ length: 4096 }, (_, index) => {
+  const value = index / 4095
+  const encoded = value <= 0.0031308 ? 12.92 * value : 1.055 * value ** (1 / 2.4) - 0.055
+
+  return Math.round(encoded * 255)
+})
+const toSrgb = (linear: number) => TO_SRGB[Math.min(4095, Math.max(0, Math.round(linear * 4095)))]!
+
+/**
+ * Averages every source pixel that falls inside a destination pixel. Samples
+ * mix in linear light so thin bright strokes stay visible when an image shrinks
+ * many times; bilinear sampling skips them entirely.
+ */
+export const downscaleImageData = (source: ImageData, width: number, height: number): ImageData => {
+  const outputWidth = Math.max(1, Math.round(width))
+  const outputHeight = Math.max(1, Math.round(height))
+
+  if (outputWidth >= source.width && outputHeight >= source.height) {
+    return source
+  }
+
+  const output = new ImageData(
+    new Uint8ClampedArray(outputWidth * outputHeight * 4),
+    outputWidth,
+    outputHeight,
+  )
+  const data = source.data
+  const target = output.data
+  const scaleX = source.width / outputWidth
+  const scaleY = source.height / outputHeight
+
+  for (let y = 0; y < outputHeight; y++) {
+    const top = Math.floor(y * scaleY)
+    const bottom = Math.min(source.height, Math.max(top + 1, Math.ceil((y + 1) * scaleY)))
+
+    for (let x = 0; x < outputWidth; x++) {
+      const left = Math.floor(x * scaleX)
+      const right = Math.min(source.width, Math.max(left + 1, Math.ceil((x + 1) * scaleX)))
+      let red = 0
+      let green = 0
+      let blue = 0
+      let alpha = 0
+
+      for (let sourceY = top; sourceY < bottom; sourceY++) {
+        let index = (sourceY * source.width + left) * 4
+
+        for (let sourceX = left; sourceX < right; sourceX++) {
+          const coverage = data[index + 3]! / 255
+
+          red += TO_LINEAR[data[index]!]! * coverage
+          green += TO_LINEAR[data[index + 1]!]! * coverage
+          blue += TO_LINEAR[data[index + 2]!]! * coverage
+          alpha += coverage
+          index += 4
+        }
+      }
+
+      const out = (y * outputWidth + x) * 4
+
+      if (alpha > 0) {
+        target[out] = toSrgb(red / alpha)
+        target[out + 1] = toSrgb(green / alpha)
+        target[out + 2] = toSrgb(blue / alpha)
+        target[out + 3] = (alpha / ((right - left) * (bottom - top))) * 255
+      }
+    }
+  }
+
+  return output
+}
+
 /** Downscales an image so neither side exceeds `maxSide`; returns the input when it fits. */
 export const fitImageDataWithin = (image: ImageData, maxSide: number): ImageData => {
   const longest = Math.max(image.width, image.height)
