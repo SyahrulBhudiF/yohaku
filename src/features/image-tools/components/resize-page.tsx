@@ -39,8 +39,9 @@ import { CROP_ASPECT, computeResizeGeometry, cropRectForAspect } from "@/libs/ut
 import { prepareResizeFile, resizeImage, type ResizeFileInfo } from "../resize-process"
 import { useResizeStore } from "../store"
 import { Dropzone } from "@/components/dropzone"
-import { ImageCropEditor } from "./image-crop-editor"
-import { Checkerboard, ImageFileCard, ImageResultCard } from "./image-result-parts"
+import { ImageFileCard } from "./image-result-parts"
+import { ResizeCropSection } from "./resize-crop-section"
+import { ResizeResultPreview } from "./resize-result-preview"
 import { useImagePreview } from "../use-image-preview"
 
 const CROP_LABEL: Record<ImageCropAspect, string> = {
@@ -292,41 +293,31 @@ export function ResizePage() {
             }}
           >
             {source && currentPreviewUrl && (
-              <div className="flex flex-col gap-2">
-                <div className="flex items-center justify-between gap-3">
-                  <span className="text-sm font-medium">{id ? "Potong" : "Crop"}</span>
-                  <span className="text-xs text-muted-foreground">
-                    {id ? "Geser kotak atau tarik tepinya" : "Drag the box or a handle"}
-                  </span>
-                </div>
-                <form.Field name="crop">
-                  {(field) => (
-                    <ImageCropEditor
-                      src={currentPreviewUrl}
-                      sourceWidth={source.width}
-                      sourceHeight={source.height}
-                      crop={field.state.value}
-                      aspect={CROP_ASPECT[values.cropAspect]}
-                      disabled={resize.isPending}
-                      onChange={(next) => {
-                        form.setFieldValue("crop", next)
+              <form.Field name="crop">
+                {(field) => (
+                  <ResizeCropSection
+                    id={id}
+                    src={currentPreviewUrl}
+                    sourceWidth={source.width}
+                    sourceHeight={source.height}
+                    crop={field.state.value}
+                    aspect={CROP_ASPECT[values.cropAspect]}
+                    disabled={resize.isPending}
+                    onChange={(next) => {
+                      form.setFieldValue("crop", next)
 
-                        if (values.lockAspect && values.width > 0) {
-                          const aspect = (next.width * source.width) / (next.height * source.height)
+                      if (values.lockAspect && values.width > 0) {
+                        const aspect = (next.width * source.width) / (next.height * source.height)
 
-                          form.setFieldValue(
-                            "height",
-                            Math.max(
-                              1,
-                              Math.min(MAX_RESIZE_SIDE, Math.round(values.width / aspect)),
-                            ),
-                          )
-                        }
-                      }}
-                    />
-                  )}
-                </form.Field>
-              </div>
+                        form.setFieldValue(
+                          "height",
+                          Math.max(1, Math.min(MAX_RESIZE_SIDE, Math.round(values.width / aspect))),
+                        )
+                      }
+                    }}
+                  />
+                )}
+              </form.Field>
             )}
 
             <div className="grid gap-6 sm:grid-cols-2">
@@ -617,25 +608,7 @@ export function ResizePage() {
               </InlineError>
             )}
 
-            {result && (
-              <ImageResultCard
-                result={result}
-                title={id ? "Gambar siap diunduh" : "Resized image ready"}
-                description={`${source?.width ?? result.width}×${source?.height ?? result.height} → ${result.width}×${result.height}`}
-              >
-                <Checkerboard className="flex max-h-72 min-h-40 items-center justify-center">
-                  <img
-                    src={result.url}
-                    alt={
-                      id
-                        ? `Pratinjau ${result.fileName} setelah diubah ukurannya`
-                        : `Resized preview of ${result.fileName}`
-                    }
-                    className="max-h-72 w-full object-contain"
-                  />
-                </Checkerboard>
-              </ImageResultCard>
-            )}
+            {result && <ResizeResultPreview id={id} result={result} source={source} />}
 
             <div className="flex justify-end">
               <Button type="submit" disabled={resize.isPending || prepare.isPending || tooLarge}>
