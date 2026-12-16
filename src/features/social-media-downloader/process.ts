@@ -227,49 +227,46 @@ const mapResolveFailure = (cause: unknown, platform: SocialMediaPlatform) => {
   })
 }
 
-export const resolveSocialMedia = (
-  input: string,
-): Effect.Effect<ResolvedSocialMedia, SocialMediaDownloaderError> =>
-  Effect.gen(function* () {
-    const parsed = parseSocialMediaUrl(input)
+export const resolveSocialMedia = Effect.fn("SocialMedia.resolve")(function* (input: string) {
+  const parsed = parseSocialMediaUrl(input)
 
-    if (!parsed.ok) {
-      return yield* new SocialMediaDownloaderError({ message: parsed.message })
-    }
+  if (!parsed.ok) {
+    return yield* new SocialMediaDownloaderError({ message: parsed.message })
+  }
 
-    const raw = yield* Effect.tryPromise({
-      try: () => resolveWithRetry(parsed.url),
-      catch: (cause) => mapResolveFailure(cause, parsed.platform),
-    })
-    const info = decodeSocialMediaInfo(raw)
-
-    if (!info || info.is_live) {
-      return yield* new SocialMediaDownloaderError({
-        message: "This link did not return a downloadable on-demand video.",
-      })
-    }
-
-    const videoFormat = selectProgressiveVideo(info)
-    const audioFormat = selectAudioSource(info)
-    const mergedVideo = videoFormat ? null : selectMergedVideo(info)
-
-    if (!videoFormat && !mergedVideo && !audioFormat) {
-      return yield* new SocialMediaDownloaderError({
-        message: "No public video or audio stream was available for this link.",
-      })
-    }
-
-    const videoId = parsed.platform === "youtube" ? new URL(parsed.url).searchParams.get("v") : null
-
-    return {
-      info,
-      platform: parsed.platform,
-      videoId,
-      videoFormat,
-      audioFormat,
-      mergedVideo,
-    }
+  const raw = yield* Effect.tryPromise({
+    try: () => resolveWithRetry(parsed.url),
+    catch: (cause) => mapResolveFailure(cause, parsed.platform),
   })
+  const info = decodeSocialMediaInfo(raw)
+
+  if (!info || info.is_live) {
+    return yield* new SocialMediaDownloaderError({
+      message: "This link did not return a downloadable on-demand video.",
+    })
+  }
+
+  const videoFormat = selectProgressiveVideo(info)
+  const audioFormat = selectAudioSource(info)
+  const mergedVideo = videoFormat ? null : selectMergedVideo(info)
+
+  if (!videoFormat && !mergedVideo && !audioFormat) {
+    return yield* new SocialMediaDownloaderError({
+      message: "No public video or audio stream was available for this link.",
+    })
+  }
+
+  const videoId = parsed.platform === "youtube" ? new URL(parsed.url).searchParams.get("v") : null
+
+  return {
+    info,
+    platform: parsed.platform,
+    videoId,
+    videoFormat,
+    audioFormat,
+    mergedVideo,
+  }
+})
 
 const downloadFormatResponse = (
   format: SocialMediaFormat,
@@ -423,9 +420,10 @@ const downloadMergedVideo = (
     const { video, audio, container } = request.merge
     const videoResponse = yield* Effect.tryPromise({
       try: () => downloadFormatResponse(video, request.platform, request.fileName, request.videoId),
-      catch: () =>
+      catch: (cause) =>
         new SocialMediaDownloaderError({
           message: "Could not connect to the media download service. Try again in a moment.",
+          cause,
         }),
     })
 
@@ -440,9 +438,10 @@ const downloadMergedVideo = (
         readResponse(videoResponse, MAX_SOCIAL_MEDIA_MERGE_BYTES, (progress) =>
           onProgress({ phase: "download", progress: progress * 0.4 }),
         ),
-      catch: () =>
+      catch: (cause) =>
         new SocialMediaDownloaderError({
           message: "The video download was interrupted. Check your connection and try again.",
+          cause,
         }),
     })
 
@@ -454,9 +453,10 @@ const downloadMergedVideo = (
 
     const audioResponse = yield* Effect.tryPromise({
       try: () => downloadFormatResponse(audio, request.platform, request.fileName, request.videoId),
-      catch: () =>
+      catch: (cause) =>
         new SocialMediaDownloaderError({
           message: "Could not connect to the media download service. Try again in a moment.",
+          cause,
         }),
     })
 
@@ -471,9 +471,10 @@ const downloadMergedVideo = (
         readResponse(audioResponse, MAX_SOCIAL_MEDIA_MERGE_BYTES, (progress) =>
           onProgress({ phase: "download", progress: 0.4 + progress * 0.4 }),
         ),
-      catch: () =>
+      catch: (cause) =>
         new SocialMediaDownloaderError({
           message: "The audio download was interrupted. Check your connection and try again.",
+          cause,
         }),
     })
 
@@ -520,10 +521,11 @@ const downloadMergedVideo = (
 
           return bytes.byteLength
         },
-        catch: () =>
+        catch: (cause) =>
           new SocialMediaDownloaderError({
             message:
               "Could not save this video to the selected location. Choose another location and retry.",
+            cause,
           }),
       })
 
@@ -551,9 +553,10 @@ export const downloadSocialMedia = (
     const response = yield* Effect.tryPromise({
       try: () =>
         downloadFormatResponse(request.format, request.platform, request.fileName, request.videoId),
-      catch: () =>
+      catch: (cause) =>
         new SocialMediaDownloaderError({
           message: "Could not connect to the media download service. Try again in a moment.",
+          cause,
         }),
     })
 

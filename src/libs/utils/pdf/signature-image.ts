@@ -42,8 +42,9 @@ export const normalizeSignatureImage = (
 ): Effect.Effect<SignatureImage, PdfProcessingError> =>
   Effect.tryPromise({
     try: () => normalizeImage(source),
-    catch: () =>
+    catch: (cause) =>
       new PdfProcessingError({
         message: "Could not read the signature image. Choose a valid PNG, JPEG, or WebP.",
+        cause,
       }),
   })

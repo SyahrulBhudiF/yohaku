@@ -56,8 +56,8 @@ const createOcr = (quality: PdfOcrQuality) => {
           },
         }),
       ),
-    catch: () =>
-      new PdfOcrError({ message: "Could not start OCR. Check your connection and retry." }),
+    catch: (cause) =>
+      new PdfOcrError({ message: "Could not start OCR. Check your connection and retry.", cause }),
   })
 }
 
@@ -92,7 +92,7 @@ export class PdfOcr extends Context.Service<
       quality: PdfOcrQuality,
     ) => Effect.Effect<ReadonlyArray<ReadonlyArray<PdfOcrLine>>, PdfOcrError>
   }
->()("tools/PdfOcr") {
+>()("yohaku/infrastructure/services/PdfOcr") {
   static readonly layer = Layer.effect(
     PdfOcr,
     Effect.gen(function* () {
@@ -123,41 +123,47 @@ export class PdfOcr extends Context.Service<
           return engine
         }).pipe(Effect.uninterruptible)
 
-      return PdfOcr.of({
-        prepare: (quality) => enginePermit.withPermit(getOcr(quality)).pipe(Effect.asVoid),
-        recognizePages: (images, quality) =>
-          enginePermit.withPermit(
-            Effect.gen(function* () {
-              const ocr = yield* getOcr(quality)
-              const results = yield* Effect.tryPromise({
-                try: () => ocr.predict(images, { textRecScoreThresh: 0.45 }),
-                catch: () =>
-                  new PdfOcrError({ message: "Could not recognize text on these pages." }),
-              }).pipe(Effect.uninterruptible)
-              const lines = results.map((result) => {
-                const pageLines: PdfOcrLine[] = []
+      const prepare = Effect.fn("PdfOcr.prepare")(function* (quality: PdfOcrQuality) {
+        return yield* enginePermit.withPermit(getOcr(quality)).pipe(Effect.asVoid)
+      })
+      const recognizePages = Effect.fn("PdfOcr.recognizePages")(function* (
+        images: ReadonlyArray<ImageBitmap>,
+        quality: PdfOcrQuality,
+      ) {
+        return yield* enginePermit.withPermit(
+          Effect.gen(function* () {
+            const ocr = yield* getOcr(quality)
+            const results = yield* Effect.tryPromise({
+              try: () => ocr.predict(images, { textRecScoreThresh: 0.45 }),
+              catch: (cause) =>
+                new PdfOcrError({ message: "Could not recognize text on these pages.", cause }),
+            }).pipe(Effect.uninterruptible)
+            const lines = results.map((result) => {
+              const pageLines: PdfOcrLine[] = []
 
-                for (const item of result.items) {
-                  const text = item.text.trim()
+              for (const item of result.items) {
+                const text = item.text.trim()
 
-                  if (text.length > 0 && item.poly.length > 0) {
-                    pageLines.push({ ...getBounds(item.poly), text, score: item.score })
-                  }
+                if (text.length > 0 && item.poly.length > 0) {
+                  pageLines.push({ ...getBounds(item.poly), text, score: item.score })
                 }
-
-                return pageLines
-              })
-
-              if (lines.length !== images.length || !isPdfOcrPages(lines)) {
-                return yield* new PdfOcrError({
-                  message: "The OCR engine returned invalid text data.",
-                })
               }
 
-              return lines
-            }),
-          ),
+              return pageLines
+            })
+
+            if (lines.length !== images.length || !isPdfOcrPages(lines)) {
+              return yield* new PdfOcrError({
+                message: "The OCR engine returned invalid text data.",
+              })
+            }
+
+            return lines
+          }),
+        )
       })
+
+      return PdfOcr.of({ prepare, recognizePages })
     }),
   )
 }

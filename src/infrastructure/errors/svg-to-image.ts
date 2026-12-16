@@ -5,4 +5,5 @@ export class SvgToImageError extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("SvgToImageError", {
   message: Schema.String,
+  cause: Schema.optional(Schema.Defect()),
 }) {}

@@ -94,4 +94,15 @@ describe("compressPdfBatch", () => {
       ],
     })
   })
+
+  it("keeps the library failure as the error cause", async () => {
+    const file = new File(["not a pdf"], "broken.pdf", { type: "application/pdf" })
+    const error = await compressPdfFile({ file }).then(
+      () => null,
+      (cause: { readonly _tag?: string; readonly cause?: unknown }) => cause,
+    )
+
+    expect(error?._tag).toBe("PdfCompressionError")
+    expect(error?.cause).toBeDefined()
+  })
 })

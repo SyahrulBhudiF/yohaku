@@ -5,6 +5,7 @@ export class PdfPasswordError extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("PdfPasswordError", {
   message: Schema.String,
+  cause: Schema.optional(Schema.Defect()),
 }) {}
 
 export class PdfProcessingError extends Schema.TaggedError<
@@ -12,6 +13,7 @@ export class PdfProcessingError extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("PdfProcessingError", {
   message: Schema.String,
+  cause: Schema.optional(Schema.Defect()),
   failures: Schema.optional(
     Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String, message: Schema.String })),
   ),
@@ -22,6 +24,7 @@ export class PdfCompressionError extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("PdfCompressionError", {
   message: Schema.String,
+  cause: Schema.optional(Schema.Defect()),
 }) {}
 
 export class PdfInvalidFileError extends Schema.TaggedError<
@@ -29,6 +32,7 @@ export class PdfInvalidFileError extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("PdfInvalidFileError", {
   message: Schema.String,
+  cause: Schema.optional(Schema.Defect()),
 }) {}
 
 export class PdfOcrError extends Schema.TaggedError<
@@ -36,6 +40,7 @@ export class PdfOcrError extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("PdfOcrError", {
   message: Schema.String,
+  cause: Schema.optional(Schema.Defect()),
 }) {}
 
 export class PdfReorganizationError extends Schema.TaggedError<
@@ -43,6 +48,7 @@ export class PdfReorganizationError extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("PdfReorganizationError", {
   message: Schema.String,
+  cause: Schema.optional(Schema.Defect()),
 }) {}
 
 export class PdfEncryptionError extends Schema.TaggedError<
@@ -50,6 +56,7 @@ export class PdfEncryptionError extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("PdfEncryptionError", {
   message: Schema.String,
+  cause: Schema.optional(Schema.Defect()),
 }) {}
 
 export class PdfDecryptionError extends Schema.TaggedError<
@@ -57,6 +64,7 @@ export class PdfDecryptionError extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("PdfDecryptionError", {
   message: Schema.String,
+  cause: Schema.optional(Schema.Defect()),
 }) {}
 
 export class PdfAnnotateError extends Schema.TaggedError<
@@ -64,6 +72,7 @@ export class PdfAnnotateError extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("PdfAnnotateError", {
   message: Schema.String,
+  cause: Schema.optional(Schema.Defect()),
 }) {}
 
 export class PdfFormFillError extends Schema.TaggedError<
@@ -71,6 +80,7 @@ export class PdfFormFillError extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("PdfFormFillError", {
   message: Schema.String,
+  cause: Schema.optional(Schema.Defect()),
 }) {}
 
 export class PdfFormFlattenError extends Schema.TaggedError<
@@ -78,4 +88,5 @@ export class PdfFormFlattenError extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("PdfFormFlattenError", {
   message: Schema.String,
+  cause: Schema.optional(Schema.Defect()),
 }) {}

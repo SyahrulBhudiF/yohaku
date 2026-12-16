@@ -44,42 +44,41 @@ const validateFile = (file: File, mode: JsonCsvMode) =>
     }
   })
 
-const program = (input: ConvertJsonCsvInput) =>
-  Effect.gen(function* () {
-    yield* validateFile(input.file, input.mode)
+const program = Effect.fn("JsonCsv.convert")(function* (input: ConvertJsonCsvInput) {
+  yield* validateFile(input.file, input.mode)
 
-    const source = yield* Effect.tryPromise({
-      try: () => input.file.text(),
-      catch: () => new JsonCsvError({ message: "Could not read this file." }),
-    })
-    const converted = yield* Effect.try({
-      try: () => (input.mode === "json-to-csv" ? jsonToCsv(source) : csvToJson(source)),
-      catch: (cause) =>
-        cause instanceof JsonCsvError
-          ? cause
-          : new JsonCsvError({
-              message:
-                input.mode === "json-to-csv"
-                  ? "Could not convert this JSON into CSV."
-                  : "Could not convert this CSV into JSON.",
-            }),
-    })
-    const isCsvOutput = input.mode === "json-to-csv"
-    const mimeType = isCsvOutput ? "text/csv;charset=utf-8" : "application/json;charset=utf-8"
-    const blob = new Blob([isCsvOutput ? `\uFEFF${converted.content}` : converted.content], {
-      type: mimeType,
-    })
-
-    return yield* Schema.decodeEffect(JsonCsvOutputSchema)({
-      blob,
-      fileName: `${fileBaseName(input.file.name)}.${isCsvOutput ? "csv" : "json"}`,
-      mimeType,
-      inputBytes: input.file.size,
-      outputBytes: blob.size,
-      rows: converted.rows,
-      columns: converted.columns,
-    }).pipe(Effect.mapError(() => new JsonCsvError({ message: "Could not prepare the result." })))
+  const source = yield* Effect.tryPromise({
+    try: () => input.file.text(),
+    catch: (cause) => new JsonCsvError({ message: "Could not read this file.", cause }),
   })
+  const converted = yield* Effect.try({
+    try: () => (input.mode === "json-to-csv" ? jsonToCsv(source) : csvToJson(source)),
+    catch: (cause) =>
+      cause instanceof JsonCsvError
+        ? cause
+        : new JsonCsvError({
+            message:
+              input.mode === "json-to-csv"
+                ? "Could not convert this JSON into CSV."
+                : "Could not convert this CSV into JSON.",
+          }),
+  })
+  const isCsvOutput = input.mode === "json-to-csv"
+  const mimeType = isCsvOutput ? "text/csv;charset=utf-8" : "application/json;charset=utf-8"
+  const blob = new Blob([isCsvOutput ? `\uFEFF${converted.content}` : converted.content], {
+    type: mimeType,
+  })
+
+  return yield* Schema.decodeEffect(JsonCsvOutputSchema)({
+    blob,
+    fileName: `${fileBaseName(input.file.name)}.${isCsvOutput ? "csv" : "json"}`,
+    mimeType,
+    inputBytes: input.file.size,
+    outputBytes: blob.size,
+    rows: converted.rows,
+    columns: converted.columns,
+  }).pipe(Effect.mapError(() => new JsonCsvError({ message: "Could not prepare the result." })))
+})
 
 export const convertJsonCsv = (input: ConvertJsonCsvInput): Promise<JsonCsvOutput> =>
   runEffect(program(input))

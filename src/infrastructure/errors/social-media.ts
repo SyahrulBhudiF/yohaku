@@ -5,4 +5,5 @@ export class SocialMediaDownloaderError extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("SocialMediaDownloaderError", {
   message: Schema.String,
+  cause: Schema.optional(Schema.Defect()),
 }) {}

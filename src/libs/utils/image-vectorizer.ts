@@ -46,9 +46,10 @@ export const vectorizeImage = (
   Effect.gen(function* () {
     const image = yield* Effect.tryPromise({
       try: () => decodeImageData(file, MAX_VECTOR_SIDE),
-      catch: () =>
+      catch: (cause) =>
         new ImageProcessingError({
           message: "Could not read this image. Try a PNG, JPEG, or WebP.",
+          cause,
         }),
     })
 
@@ -64,7 +65,8 @@ export const vectorizeImage = (
 
         return module.default
       },
-      catch: () => new ImageProcessingError({ message: "Could not load the SVG vectorizer." }),
+      catch: (cause) =>
+        new ImageProcessingError({ message: "Could not load the SVG vectorizer.", cause }),
     })
 
     const svg = yield* Effect.try({
@@ -73,7 +75,7 @@ export const vectorizeImage = (
           { data: image.data, width: image.width, height: image.height },
           VECTOR_OPTIONS[preset],
         ),
-      catch: () => new ImageProcessingError({ message: "Could not trace this image." }),
+      catch: (cause) => new ImageProcessingError({ message: "Could not trace this image.", cause }),
     })
 
     return { svg, width: image.width, height: image.height }

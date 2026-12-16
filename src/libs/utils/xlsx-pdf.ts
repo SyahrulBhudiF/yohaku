@@ -35,7 +35,8 @@ export const preloadXlsxPdf = (): Promise<void> => {
 const ensureLoaded = () =>
   Effect.tryPromise({
     try: preloadXlsxPdf,
-    catch: () => new ExcelProcessingError({ message: "Could not load the Excel converter." }),
+    catch: (cause) =>
+      new ExcelProcessingError({ message: "Could not load the Excel converter.", cause }),
   })
 
 export const convertXlsxToPdf = (

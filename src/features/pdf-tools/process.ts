@@ -348,12 +348,13 @@ export const renderPdfImages = (input: RenderPdfImagesInput): Promise<RenderPdfI
     Effect.gen(function* () {
       const loaded = yield* Effect.tryPromise({
         try: () => getPdfDocument(input.file.id, input.file.file, input.file.password),
-        catch: () => new PdfProcessingError({ message: "Could not open this PDF." }),
+        catch: (cause) => new PdfProcessingError({ message: "Could not open this PDF.", cause }),
       })
       const { canvasToBlob, createPdfRenderCanvas, renderPdfPage, renderPdfPageToCanvas } =
         yield* Effect.tryPromise({
           try: () => import("@/libs/utils/pdf/pdfjs"),
-          catch: () => new PdfProcessingError({ message: "Could not load the PDF renderer." }),
+          catch: (cause) =>
+            new PdfProcessingError({ message: "Could not load the PDF renderer.", cause }),
         })
       const pages = [...new Set(input.pages)].sort((a, b) => a - b)
 
@@ -405,8 +406,8 @@ export const renderPdfImages = (input: RenderPdfImagesInput): Promise<RenderPdfI
         for (const pageNumber of pages) {
           const target = yield* Effect.tryPromise({
             try: () => renderPdfPageToCanvas(loaded.document, pageNumber, scale, canvas),
-            catch: () =>
-              new PdfProcessingError({ message: `Could not render page ${pageNumber}.` }),
+            catch: (cause) =>
+              new PdfProcessingError({ message: `Could not render page ${pageNumber}.`, cause }),
           })
 
           if (!target) {
@@ -417,8 +418,8 @@ export const renderPdfImages = (input: RenderPdfImagesInput): Promise<RenderPdfI
 
           const blob = yield* Effect.tryPromise({
             try: () => canvasToBlob(target, mimeType, quality),
-            catch: () =>
-              new PdfProcessingError({ message: `Could not encode page ${pageNumber}.` }),
+            catch: (cause) =>
+              new PdfProcessingError({ message: `Could not encode page ${pageNumber}.`, cause }),
           })
 
           if (!blob) {
@@ -430,8 +431,8 @@ export const renderPdfImages = (input: RenderPdfImagesInput): Promise<RenderPdfI
           const data = new Uint8Array(
             yield* Effect.tryPromise({
               try: () => blob.arrayBuffer(),
-              catch: () =>
-                new PdfProcessingError({ message: `Could not read page ${pageNumber}.` }),
+              catch: (cause) =>
+                new PdfProcessingError({ message: `Could not read page ${pageNumber}.`, cause }),
             }),
           )
 
@@ -455,8 +456,8 @@ export const renderPdfImages = (input: RenderPdfImagesInput): Promise<RenderPdfI
 
           const image = yield* Effect.tryPromise({
             try: () => renderPdfPage(loaded.document, pageNumber, scale, canvas),
-            catch: () =>
-              new PdfProcessingError({ message: `Could not render page ${pageNumber}.` }),
+            catch: (cause) =>
+              new PdfProcessingError({ message: `Could not render page ${pageNumber}.`, cause }),
           })
 
           if (!image) {

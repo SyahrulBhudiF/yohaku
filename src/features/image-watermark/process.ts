@@ -102,76 +102,76 @@ const validateMark = ({ logo, options }: Omit<WatermarkImageInput, "file">) =>
     }
   })
 
-const program = (input: WatermarkImageInput) =>
-  Effect.gen(function* () {
-    if (input.file.size > MAX_WATERMARK_BYTES) {
-      return yield* new FileTooLargeError({
-        message: `Images can be at most ${MAX_WATERMARK_BYTES / 1024 / 1024} MB.`,
-        maxBytes: MAX_WATERMARK_BYTES,
-      })
-    }
-
-    yield* validateMark(input)
-
-    const image = yield* Effect.tryPromise({
-      try: () => input.file.arrayBuffer(),
-      catch: () => new ImageProcessingError({ message: "Could not read this image." }),
+const program = Effect.fn("ImageWatermark.process")(function* (input: WatermarkImageInput) {
+  if (input.file.size > MAX_WATERMARK_BYTES) {
+    return yield* new FileTooLargeError({
+      message: `Images can be at most ${MAX_WATERMARK_BYTES / 1024 / 1024} MB.`,
+      maxBytes: MAX_WATERMARK_BYTES,
     })
-    const imageFormat = detectImageInputFormat(new Uint8Array(image))
+  }
 
-    if (imageFormat !== "png" && imageFormat !== "jpeg" && imageFormat !== "webp") {
-      return yield* new ImageProcessingError({ message: "Use a PNG, JPEG, or WebP image." })
-    }
+  yield* validateMark(input)
 
-    const measured = yield* Effect.tryPromise({
-      try: () => readImageSize(input.file),
-      catch: () => null,
-    }).pipe(Effect.result)
-
-    if (
-      Result.isSuccess(measured) &&
-      measured.success !== null &&
-      measured.success.width * measured.success.height > MAX_WATERMARK_PIXELS
-    ) {
-      return yield* new ImageProcessingError({
-        message: `Use an image under ${MAX_WATERMARK_PIXELS / 1_000_000} megapixels.`,
-      })
-    }
-
-    let logo: ArrayBuffer | undefined
-
-    if (input.logo) {
-      logo = yield* Effect.tryPromise({
-        try: () => input.logo!.arrayBuffer(),
-        catch: () => new ImageProcessingError({ message: "Could not read the logo image." }),
-      })
-
-      const logoFormat = detectImageInputFormat(new Uint8Array(logo))
-
-      if (logoFormat !== "png" && logoFormat !== "jpeg" && logoFormat !== "webp") {
-        return yield* new ImageProcessingError({ message: "Use a PNG, JPEG, or WebP logo." })
-      }
-    }
-
-    const output = yield* Effect.tryPromise({
-      try: () => watermarkInWorker(image, logo, input.options),
-      catch: (cause) =>
-        cause instanceof ImageProcessingError
-          ? cause
-          : new ImageProcessingError({ message: WORKER_ERROR.worker }),
-    })
-    const mimeType = WATERMARK_FORMAT_MIME[input.options.format]
-
-    return {
-      blob: new Blob([output.data], { type: mimeType }),
-      fileName: `${fileBaseName(input.file.name)}-watermarked.${WATERMARK_FORMAT_EXTENSION[input.options.format]}`,
-      mimeType,
-      inputBytes: input.file.size,
-      bytes: output.data.byteLength,
-      width: output.width,
-      height: output.height,
-    } satisfies WatermarkOutput
+  const image = yield* Effect.tryPromise({
+    try: () => input.file.arrayBuffer(),
+    catch: (cause) => new ImageProcessingError({ message: "Could not read this image.", cause }),
   })
+  const imageFormat = detectImageInputFormat(new Uint8Array(image))
+
+  if (imageFormat !== "png" && imageFormat !== "jpeg" && imageFormat !== "webp") {
+    return yield* new ImageProcessingError({ message: "Use a PNG, JPEG, or WebP image." })
+  }
+
+  const measured = yield* Effect.tryPromise({
+    try: () => readImageSize(input.file),
+    catch: () => null,
+  }).pipe(Effect.result)
+
+  if (
+    Result.isSuccess(measured) &&
+    measured.success !== null &&
+    measured.success.width * measured.success.height > MAX_WATERMARK_PIXELS
+  ) {
+    return yield* new ImageProcessingError({
+      message: `Use an image under ${MAX_WATERMARK_PIXELS / 1_000_000} megapixels.`,
+    })
+  }
+
+  let logo: ArrayBuffer | undefined
+
+  if (input.logo) {
+    logo = yield* Effect.tryPromise({
+      try: () => input.logo!.arrayBuffer(),
+      catch: (cause) =>
+        new ImageProcessingError({ message: "Could not read the logo image.", cause }),
+    })
+
+    const logoFormat = detectImageInputFormat(new Uint8Array(logo))
+
+    if (logoFormat !== "png" && logoFormat !== "jpeg" && logoFormat !== "webp") {
+      return yield* new ImageProcessingError({ message: "Use a PNG, JPEG, or WebP logo." })
+    }
+  }
+
+  const output = yield* Effect.tryPromise({
+    try: () => watermarkInWorker(image, logo, input.options),
+    catch: (cause) =>
+      cause instanceof ImageProcessingError
+        ? cause
+        : new ImageProcessingError({ message: WORKER_ERROR.worker }),
+  })
+  const mimeType = WATERMARK_FORMAT_MIME[input.options.format]
+
+  return {
+    blob: new Blob([output.data], { type: mimeType }),
+    fileName: `${fileBaseName(input.file.name)}-watermarked.${WATERMARK_FORMAT_EXTENSION[input.options.format]}`,
+    mimeType,
+    inputBytes: input.file.size,
+    bytes: output.data.byteLength,
+    width: output.width,
+    height: output.height,
+  } satisfies WatermarkOutput
+})
 
 export const watermarkImage = (input: WatermarkImageInput): Promise<WatermarkOutput> =>
   runEffect(program(input))

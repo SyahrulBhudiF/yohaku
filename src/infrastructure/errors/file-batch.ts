@@ -7,5 +7,6 @@ export class FileBatchError extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("FileBatchError", {
   message: Schema.String,
+  cause: Schema.optional(Schema.Defect()),
   failures: Schema.optional(FileBatchFailuresSchema),
 }) {}

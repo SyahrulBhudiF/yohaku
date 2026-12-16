@@ -46,93 +46,92 @@ const decodeImage = (file: File) =>
         original.close()
       }
     },
-    catch: () =>
+    catch: (cause) =>
       new ImageOcrError({
         message: "This image could not be read. Choose a PNG, JPEG, WebP, AVIF, or GIF image.",
+        cause,
       }),
   })
 
-export const convertImageToTextProgram = (input: ConvertImageToTextInput) =>
-  Effect.gen(function* () {
-    const { file } = input
+export const convertImageToTextProgram = Effect.fn("ImageToText.process")(function* (
+  input: ConvertImageToTextInput,
+) {
+  const { file } = input
 
-    if (file.size === 0 || file.size > MAX_IMAGE_OCR_BYTES) {
-      return yield* new ImageOcrError({
-        message:
-          file.size === 0
-            ? "This image is empty."
-            : `Images can be at most ${MAX_IMAGE_OCR_BYTES / 1024 / 1024} MB.`,
-      })
-    }
-
-    if (file.type && !file.type.startsWith("image/")) {
-      return yield* new ImageOcrError({ message: "Choose an image file to read." })
-    }
-
-    const header = yield* Effect.tryPromise({
-      try: () => readFileHeader(file, 16),
-      catch: () => new ImageOcrError({ message: "Could not read this image." }),
+  if (file.size === 0 || file.size > MAX_IMAGE_OCR_BYTES) {
+    return yield* new ImageOcrError({
+      message:
+        file.size === 0
+          ? "This image is empty."
+          : `Images can be at most ${MAX_IMAGE_OCR_BYTES / 1024 / 1024} MB.`,
     })
-    const format = detectImageInputFormat(header)
+  }
 
-    if (
-      format !== "png" &&
-      format !== "jpeg" &&
-      format !== "webp" &&
-      format !== "avif" &&
-      format !== "gif"
-    ) {
-      return yield* new ImageOcrError({
-        message: "Choose a PNG, JPEG, WebP, AVIF, or GIF image.",
-      })
-    }
+  if (file.type && !file.type.startsWith("image/")) {
+    return yield* new ImageOcrError({ message: "Choose an image file to read." })
+  }
 
-    const ocr = yield* PdfOcr
-    const quality = input.preferAccuracy ? "accuracy" : "speed"
-
-    input.onProgress({ phase: "loading-model" })
-    yield* ocr
-      .prepare(quality)
-      .pipe(Effect.mapError((error) => new ImageOcrError({ message: error.message })))
-
-    const text = yield* Effect.acquireUseRelease(
-      decodeImage(file),
-      (bitmap) =>
-        Effect.gen(function* () {
-          input.onProgress({ phase: "recognizing" })
-          const pages = yield* ocr
-            .recognizePages([bitmap], quality)
-            .pipe(Effect.mapError((error) => new ImageOcrError({ message: error.message })))
-          const lines = pages[0] ?? []
-          const text = groupOcrLines(lines)
-            .map((row) => row.text)
-            .join("\n")
-
-          if (!text.trim()) {
-            return yield* new ImageOcrError({
-              message:
-                "No readable text was found. Try a clearer image or turn on higher accuracy.",
-            })
-          }
-
-          return text
-        }),
-      (bitmap) => Effect.sync(() => bitmap.close()),
-    )
-
-    const output = {
-      text,
-      fileName: `${file.name.replace(/\.[^.]+$/, "") || "image"}.txt`,
-      inputBytes: file.size,
-      outputBytes: new TextEncoder().encode(text).byteLength,
-    }
-
-    return yield* Schema.decodeEffect(ImageOcrOutputSchema)(output).pipe(
-      Effect.mapError(
-        () => new ImageOcrError({ message: "Could not prepare the extracted text." }),
-      ),
-    )
+  const header = yield* Effect.tryPromise({
+    try: () => readFileHeader(file, 16),
+    catch: (cause) => new ImageOcrError({ message: "Could not read this image.", cause }),
   })
+  const format = detectImageInputFormat(header)
+
+  if (
+    format !== "png" &&
+    format !== "jpeg" &&
+    format !== "webp" &&
+    format !== "avif" &&
+    format !== "gif"
+  ) {
+    return yield* new ImageOcrError({
+      message: "Choose a PNG, JPEG, WebP, AVIF, or GIF image.",
+    })
+  }
+
+  const ocr = yield* PdfOcr
+  const quality = input.preferAccuracy ? "accuracy" : "speed"
+
+  input.onProgress({ phase: "loading-model" })
+  yield* ocr
+    .prepare(quality)
+    .pipe(Effect.mapError((error) => new ImageOcrError({ message: error.message })))
+
+  const text = yield* Effect.acquireUseRelease(
+    decodeImage(file),
+    (bitmap) =>
+      Effect.gen(function* () {
+        input.onProgress({ phase: "recognizing" })
+        const pages = yield* ocr
+          .recognizePages([bitmap], quality)
+          .pipe(Effect.mapError((error) => new ImageOcrError({ message: error.message })))
+        const lines = pages[0] ?? []
+        const text = groupOcrLines(lines)
+          .map((row) => row.text)
+          .join("\n")
+
+        if (!text.trim()) {
+          return yield* new ImageOcrError({
+            message: "No readable text was found. Try a clearer image or turn on higher accuracy.",
+          })
+        }
+
+        return text
+      }),
+    (bitmap) => Effect.sync(() => bitmap.close()),
+  )
+
+  const output = {
+    text,
+    fileName: `${file.name.replace(/\.[^.]+$/, "") || "image"}.txt`,
+    inputBytes: file.size,
+    outputBytes: new TextEncoder().encode(text).byteLength,
+  }
+
+  return yield* Schema.decodeEffect(ImageOcrOutputSchema)(output).pipe(
+    Effect.mapError(() => new ImageOcrError({ message: "Could not prepare the extracted text." })),
+  )
+})
 
 export const convertImageToText = (input: ConvertImageToTextInput) =>
   runEffect(convertImageToTextProgram(input))

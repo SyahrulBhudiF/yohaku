@@ -1,4 +1,4 @@
-import { Context, Layer, type Effect } from "effect"
+import { Context, Effect, Layer } from "effect"
 
 import {
   PdfCompressionError,
@@ -38,7 +38,14 @@ export class PdfProcessor extends Context.Service<
       file: File,
       password?: string,
     ) => Effect.Effect<PdfCompressionResult, PdfPasswordError | PdfCompressionError>
-    readonly batchCompressor: typeof makePdfBatchCompressor
+    /** Runs `use` with a bounded qpdf pool; the pool closes when `use` ends. */
+    readonly withBatchCompressor: <A, E>(
+      use: (
+        compress: (
+          file: File,
+        ) => Effect.Effect<PdfCompressionResult, PdfPasswordError | PdfCompressionError>,
+      ) => Effect.Effect<A, E>,
+    ) => Effect.Effect<A, E | PdfCompressionError>
     readonly split: (
       request: PdfSplitRequest,
     ) => Effect.Effect<ReadonlyArray<PdfOutput>, PdfPasswordError | PdfProcessingError>
@@ -69,13 +76,18 @@ export class PdfProcessor extends Context.Service<
       placements: ReadonlyArray<SignaturePlacement>,
     ) => Effect.Effect<Blob, PdfProcessingError>
   }
->()("tools/PdfProcessor") {
+>()("yohaku/infrastructure/services/PdfProcessor") {
   static readonly layer = Layer.succeed(
     PdfProcessor,
     PdfProcessor.of({
       mergePages,
       compress: compressPdf,
-      batchCompressor: makePdfBatchCompressor,
+      withBatchCompressor: (use) =>
+        Effect.gen(function* () {
+          const compress = yield* makePdfBatchCompressor
+
+          return yield* use(compress)
+        }).pipe(Effect.scoped),
       split: splitPdf,
       extractPages,
       reorganizePages,

@@ -12,7 +12,7 @@ import {
   type CompressPdfOutput,
 } from "@/libs/schemas/pdf"
 
-const compressFile = Effect.fnUntraced(function* (
+const compressFile = Effect.fn("PdfCompress.file")(function* (
   file: File,
   compress: PdfProcessor["Service"]["compress"],
   password?: string,
@@ -57,22 +57,23 @@ export const compressPdfBatch = (files: ReadonlyArray<File>, run?: FileBatchRunO
   runEffect(
     Effect.gen(function* () {
       const processor = yield* PdfProcessor
-      const compress = yield* processor.batchCompressor
 
-      return yield* processFileBatch(
-        files,
-        "compressed-pdfs.zip",
-        (file) =>
-          compressFile(file, compress).pipe(
-            Effect.mapError((error) =>
-              error._tag === "PdfPasswordError"
-                ? new PdfCompressionError({
-                    message: "Compress password-protected PDFs individually.",
-                  })
-                : error,
+      return yield* processor.withBatchCompressor((compress) =>
+        processFileBatch(
+          files,
+          "compressed-pdfs.zip",
+          (file) =>
+            compressFile(file, compress).pipe(
+              Effect.mapError((error) =>
+                error._tag === "PdfPasswordError"
+                  ? new PdfCompressionError({
+                      message: "Compress password-protected PDFs individually.",
+                    })
+                  : error,
+              ),
             ),
-          ),
-        run,
+          run,
+        ),
       )
-    }).pipe(Effect.scoped),
+    }),
   )

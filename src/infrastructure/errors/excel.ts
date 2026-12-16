@@ -5,4 +5,5 @@ export class ExcelProcessingError extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("ExcelProcessingError", {
   message: Schema.String,
+  cause: Schema.optional(Schema.Defect()),
 }) {}

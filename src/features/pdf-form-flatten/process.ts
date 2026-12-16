@@ -39,40 +39,39 @@ const validateFile = (file: File): Effect.Effect<void, PdfFormFlattenError> => {
   return Effect.void
 }
 
-const program = (file: File) =>
-  Effect.gen(function* () {
-    yield* validateFile(file)
-    const bytes = yield* Effect.tryPromise({
-      try: () => file.arrayBuffer(),
-      catch: () => new PdfFormFlattenError({ message: "Could not read this PDF." }),
-    })
-    const flattened = yield* Effect.tryPromise({
-      try: () =>
-        typeof Worker === "undefined" ? flattenPdfFormBytes(bytes) : flattenPdfFormInWorker(bytes),
-      catch: (cause) =>
-        cause instanceof PdfFormFlattenError
-          ? cause
-          : new PdfFormFlattenError({
-              message: "Could not flatten this PDF. Check that it is a valid, supported form.",
-            }),
-    })
-    const metadata: PdfFormFlattenMetadata = yield* Schema.decodeEffect(
-      PdfFormFlattenMetadataSchema,
-    )({ fieldCount: flattened.fieldCount, pageCount: flattened.pageCount }).pipe(
-      Effect.mapError(
-        () => new PdfFormFlattenError({ message: "This PDF form exceeds the supported limits." }),
-      ),
-    )
-    const baseName = file.name.replace(/\.[^./\\]+$/, "") || "document"
-
-    return {
-      ...metadata,
-      blob: new Blob([flattened.bytes], { type: "application/pdf" }),
-      fileName: `${baseName}-flattened.pdf`,
-      inputBytes: file.size,
-      outputBytes: flattened.bytes.byteLength,
-    }
+const program = Effect.fn("PdfFormFlatten.process")(function* (file: File) {
+  yield* validateFile(file)
+  const bytes = yield* Effect.tryPromise({
+    try: () => file.arrayBuffer(),
+    catch: (cause) => new PdfFormFlattenError({ message: "Could not read this PDF.", cause }),
   })
+  const flattened = yield* Effect.tryPromise({
+    try: () =>
+      typeof Worker === "undefined" ? flattenPdfFormBytes(bytes) : flattenPdfFormInWorker(bytes),
+    catch: (cause) =>
+      cause instanceof PdfFormFlattenError
+        ? cause
+        : new PdfFormFlattenError({
+            message: "Could not flatten this PDF. Check that it is a valid, supported form.",
+          }),
+  })
+  const metadata: PdfFormFlattenMetadata = yield* Schema.decodeEffect(PdfFormFlattenMetadataSchema)(
+    { fieldCount: flattened.fieldCount, pageCount: flattened.pageCount },
+  ).pipe(
+    Effect.mapError(
+      () => new PdfFormFlattenError({ message: "This PDF form exceeds the supported limits." }),
+    ),
+  )
+  const baseName = file.name.replace(/\.[^./\\]+$/, "") || "document"
+
+  return {
+    ...metadata,
+    blob: new Blob([flattened.bytes], { type: "application/pdf" }),
+    fileName: `${baseName}-flattened.pdf`,
+    inputBytes: file.size,
+    outputBytes: flattened.bytes.byteLength,
+  }
+})
 
 export const processPdfFormFlatten = (file: File): Promise<PdfFormFlattenOutput> =>
   runEffect(program(file))

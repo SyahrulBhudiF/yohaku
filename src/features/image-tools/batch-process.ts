@@ -58,145 +58,152 @@ const uniqueName = (name: string, used: Set<string>) => {
   return next
 }
 
-const program = (mode: ImageToolMode, input: BatchConvertInput, run: BatchImageRunOptions = {}) =>
-  Effect.gen(function* () {
-    if (input.files.length === 0) {
-      return yield* new BatchImageError({ message: "Add at least one image." })
-    }
+const programEffect = Effect.fn("ImageBatch.process")(function* (
+  mode: ImageToolMode,
+  input: BatchConvertInput,
+  run: BatchImageRunOptions = {},
+) {
+  if (input.files.length === 0) {
+    return yield* new BatchImageError({ message: "Add at least one image." })
+  }
 
-    if (input.files.length > MAX_IMAGE_FILES) {
-      return yield* new BatchImageError({
-        message: `You can ${mode} at most ${MAX_IMAGE_FILES} images at once.`,
-      })
-    }
+  if (input.files.length > MAX_IMAGE_FILES) {
+    return yield* new BatchImageError({
+      message: `You can ${mode} at most ${MAX_IMAGE_FILES} images at once.`,
+    })
+  }
 
-    const decoded = yield* (
-      mode === "convert"
-        ? Schema.decodeEffect(BatchConvertInputSchema)(input)
-        : Schema.decodeUnknownEffect(BatchCompressInputSchema)(input)
-    ).pipe(
-      Effect.mapError(() => new BatchImageError({ message: "The batch settings are not valid." })),
-    )
-    const totalBytes = decoded.files.reduce((total, entry) => total + entry.file.size, 0)
+  const decoded = yield* (
+    mode === "convert"
+      ? Schema.decodeEffect(BatchConvertInputSchema)(input)
+      : Schema.decodeUnknownEffect(BatchCompressInputSchema)(input)
+  ).pipe(
+    Effect.mapError(() => new BatchImageError({ message: "The batch settings are not valid." })),
+  )
+  const totalBytes = decoded.files.reduce((total, entry) => total + entry.file.size, 0)
 
-    if (totalBytes > MAX_IMAGE_TOTAL_BYTES) {
-      return yield* new BatchImageError({
-        message: `The combined images can be at most ${MAX_IMAGE_TOTAL_BYTES / 1024 / 1024} MB.`,
-      })
-    }
+  if (totalBytes > MAX_IMAGE_TOTAL_BYTES) {
+    return yield* new BatchImageError({
+      message: `The combined images can be at most ${MAX_IMAGE_TOTAL_BYTES / 1024 / 1024} MB.`,
+    })
+  }
 
-    const retained = new Map((run.retain ?? []).map((entry) => [entry.id, entry]))
-    const outcomes = yield* Effect.forEach(
-      decoded.files,
-      (entry) => {
-        const kept = retained.get(entry.id)
+  const retained = new Map((run.retain ?? []).map((entry) => [entry.id, entry]))
+  const outcomes = yield* Effect.forEach(
+    decoded.files,
+    (entry) => {
+      const kept = retained.get(entry.id)
 
-        if (kept) {
-          return Effect.succeed({
-            entry,
-            result: Result.succeed({
-              blob: kept.blob,
-              fileName: kept.fileName,
-              mimeType: kept.mimeType,
-              originalBytes: kept.inputBytes,
-              resultBytes: kept.outputBytes,
-            } satisfies ProcessImageOutput),
-          })
-        }
-
-        return Effect.result(
-          Effect.suspend(() =>
-            processImageToolEffect({
-              mode,
-              file: entry.file,
-              format: decoded.format,
-              quality: decoded.quality,
-            }),
-          ),
-        ).pipe(
-          Effect.tap((result) =>
-            Effect.sync(() => run.onSettled?.(entry.id, Result.isSuccess(result))),
-          ),
-          Effect.map((result) => ({ entry, result })),
-        )
-      },
-      // The bounded pool overlaps independent conversions without loading the
-      // whole batch's decoded pixels into memory at once.
-      { concurrency: imageWorkerLimit() },
-    )
-    const items: Array<BatchCompressedItem> = []
-    const failures: Array<BatchCompressedFailure> = []
-    const successes: Array<{ entry: BatchImageInputFile; output: ProcessImageOutput }> = []
-
-    for (const outcome of outcomes) {
-      if (Result.isFailure(outcome.result)) {
-        failures.push({
-          id: outcome.entry.id,
-          name: outcome.entry.name,
-          message: outcome.result.failure.message,
+      if (kept) {
+        return Effect.succeed({
+          entry,
+          result: Result.succeed({
+            blob: kept.blob,
+            fileName: kept.fileName,
+            mimeType: kept.mimeType,
+            originalBytes: kept.inputBytes,
+            resultBytes: kept.outputBytes,
+          } satisfies ProcessImageOutput),
         })
-      } else {
-        successes.push({ entry: outcome.entry, output: outcome.result.success })
       }
-    }
 
-    if (successes.length === 0) {
-      return yield* new BatchImageError({
-        message: failures[0]?.message ?? `Could not ${mode} any of these images.`,
-        failures,
-      })
-    }
-
-    const writer = createZipWriter()
-    const used = new Set<string>()
-    let outputBytes = 0
-
-    for (const success of successes) {
-      const output = success.output
-      const bytes = new Uint8Array(
-        yield* Effect.tryPromise({
-          try: () => output.blob.arrayBuffer(),
-          catch: () => new BatchImageError({ message: `Could not read ${output.fileName}.` }),
-        }),
+      return Effect.result(
+        Effect.suspend(() =>
+          processImageToolEffect({
+            mode,
+            file: entry.file,
+            format: decoded.format,
+            quality: decoded.quality,
+          }),
+        ),
+      ).pipe(
+        Effect.tap((result) =>
+          Effect.sync(() => run.onSettled?.(entry.id, Result.isSuccess(result))),
+        ),
+        Effect.map((result) => ({ entry, result })),
       )
-      const fileName = uniqueName(output.fileName.replaceAll(/[/\\:]/g, "_"), used)
+    },
+    // The bounded pool overlaps independent conversions without loading the
+    // whole batch's decoded pixels into memory at once.
+    { concurrency: imageWorkerLimit() },
+  )
+  const items: Array<BatchCompressedItem> = []
+  const failures: Array<BatchCompressedFailure> = []
+  const successes: Array<{ entry: BatchImageInputFile; output: ProcessImageOutput }> = []
 
-      writer.add(fileName, bytes)
-      outputBytes += output.resultBytes
-      run.onPrepared?.({
-        id: success.entry.id,
-        blob: output.blob,
-        fileName: output.fileName,
-        mimeType: output.mimeType,
-        inputBytes: output.originalBytes,
-        outputBytes: output.resultBytes,
+  for (const outcome of outcomes) {
+    if (Result.isFailure(outcome.result)) {
+      failures.push({
+        id: outcome.entry.id,
+        name: outcome.entry.name,
+        message: outcome.result.failure.message,
       })
-      items.push({
-        id: success.entry.id,
-        fileName,
-        inputBytes: output.originalBytes,
-        outputBytes: output.resultBytes,
-        mimeType: output.mimeType,
-      })
+    } else {
+      successes.push({ entry: outcome.entry, output: outcome.result.success })
     }
+  }
 
-    const blob = writer.finish()
-    const error = writer.error()
-
-    if (error) {
-      return yield* new BatchImageError({ message: "Could not create the ZIP archive." })
-    }
-
-    return {
-      blob,
-      fileName: mode === "convert" ? "converted-images.zip" : "compressed-images.zip",
-      inputBytes: totalBytes,
-      outputBytes,
-      zipBytes: blob.size,
-      items,
+  if (successes.length === 0) {
+    return yield* new BatchImageError({
+      message: failures[0]?.message ?? `Could not ${mode} any of these images.`,
       failures,
-    }
-  }).pipe(interruptOnAbort(run.signal))
+    })
+  }
+
+  const writer = createZipWriter()
+  const used = new Set<string>()
+  let outputBytes = 0
+
+  for (const success of successes) {
+    const output = success.output
+    const bytes = new Uint8Array(
+      yield* Effect.tryPromise({
+        try: () => output.blob.arrayBuffer(),
+        catch: (cause) =>
+          new BatchImageError({ message: `Could not read ${output.fileName}.`, cause }),
+      }),
+    )
+    const fileName = uniqueName(output.fileName.replaceAll(/[/\\:]/g, "_"), used)
+
+    writer.add(fileName, bytes)
+    outputBytes += output.resultBytes
+    run.onPrepared?.({
+      id: success.entry.id,
+      blob: output.blob,
+      fileName: output.fileName,
+      mimeType: output.mimeType,
+      inputBytes: output.originalBytes,
+      outputBytes: output.resultBytes,
+    })
+    items.push({
+      id: success.entry.id,
+      fileName,
+      inputBytes: output.originalBytes,
+      outputBytes: output.resultBytes,
+      mimeType: output.mimeType,
+    })
+  }
+
+  const blob = writer.finish()
+  const error = writer.error()
+
+  if (error) {
+    return yield* new BatchImageError({ message: "Could not create the ZIP archive." })
+  }
+
+  return {
+    blob,
+    fileName: mode === "convert" ? "converted-images.zip" : "compressed-images.zip",
+    inputBytes: totalBytes,
+    outputBytes,
+    zipBytes: blob.size,
+    items,
+    failures,
+  }
+})
+
+const program = (mode: ImageToolMode, input: BatchConvertInput, run: BatchImageRunOptions = {}) =>
+  programEffect(mode, input, run).pipe(interruptOnAbort(run.signal))
 
 export const compressImages = (
   input: BatchCompressInput,

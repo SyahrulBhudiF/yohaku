@@ -22,54 +22,54 @@ const BARCODE_BCID: Record<BarcodeFormat, string> = {
   upca: "upca",
 }
 
-const generateBarcodeProgram = (input: BarcodeFormValues) =>
-  Effect.gen(function* () {
-    const normalized = normalizeBarcodeValue(input.format, input.value)
+const generateBarcodeProgram = Effect.fn("Barcode.generate")(function* (input: BarcodeFormValues) {
+  const normalized = normalizeBarcodeValue(input.format, input.value)
 
-    if (!normalized.ok) {
-      return yield* new BarcodeProcessingError({ message: normalized.message })
-    }
+  if (!normalized.ok) {
+    return yield* new BarcodeProcessingError({ message: normalized.message })
+  }
 
-    const generated = yield* Effect.tryPromise({
-      try: async () => {
-        const bwip = await import("bwip-js/browser")
-        const options = {
-          bcid: BARCODE_BCID[input.format],
-          text: normalized.value,
-          scale: 3,
-          height: 14,
-          padding: 8,
-          includetext: true,
-          textxalign: "center" as const,
-          backgroundcolor: "FFFFFF",
-          barcolor: "000000",
-          textcolor: "000000",
-        }
-        const svg = bwip.toSVG(options)
-        const canvas = document.createElement("canvas")
+  const generated = yield* Effect.tryPromise({
+    try: async () => {
+      const bwip = await import("bwip-js/browser")
+      const options = {
+        bcid: BARCODE_BCID[input.format],
+        text: normalized.value,
+        scale: 3,
+        height: 14,
+        padding: 8,
+        includetext: true,
+        textxalign: "center" as const,
+        backgroundcolor: "FFFFFF",
+        barcolor: "000000",
+        textcolor: "000000",
+      }
+      const svg = bwip.toSVG(options)
+      const canvas = document.createElement("canvas")
 
-        bwip.toCanvas(canvas, options)
+      bwip.toCanvas(canvas, options)
 
-        return {
-          svgDataUrl: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`,
-          pngDataUrl: canvas.toDataURL("image/png"),
-          fileName: `yohaku-${input.format}-barcode`,
-          format: input.format,
-          text: normalized.value,
-        }
-      },
-      catch: () =>
-        new BarcodeProcessingError({
-          message: "Could not create this barcode. Check the value and try again.",
-        }),
-    })
-
-    return yield* Schema.decodeEffect(GeneratedBarcodeSchema)(generated).pipe(
-      Effect.mapError(
-        () => new BarcodeProcessingError({ message: "Could not create this barcode result." }),
-      ),
-    )
+      return {
+        svgDataUrl: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`,
+        pngDataUrl: canvas.toDataURL("image/png"),
+        fileName: `yohaku-${input.format}-barcode`,
+        format: input.format,
+        text: normalized.value,
+      }
+    },
+    catch: (cause) =>
+      new BarcodeProcessingError({
+        message: "Could not create this barcode. Check the value and try again.",
+        cause,
+      }),
   })
+
+  return yield* Schema.decodeEffect(GeneratedBarcodeSchema)(generated).pipe(
+    Effect.mapError(
+      () => new BarcodeProcessingError({ message: "Could not create this barcode result." }),
+    ),
+  )
+})
 
 export const generateBarcode = (input: BarcodeFormValues): Promise<GeneratedBarcode> =>
   runEffect(generateBarcodeProgram(input))
@@ -118,52 +118,49 @@ const scanErrorMessage = (cause: unknown) => {
   }
 }
 
-const scanBarcodeProgram = (file: File) =>
-  Effect.gen(function* () {
-    if (file.size > MAX_BARCODE_IMAGE_BYTES) {
-      return yield* new BarcodeProcessingError({
-        message: `Images can be at most ${MAX_BARCODE_IMAGE_BYTES / 1024 / 1024} MB.`,
-      })
-    }
-
-    if (file.type && !file.type.startsWith("image/")) {
-      return yield* new BarcodeProcessingError({ message: "Choose an image file to scan." })
-    }
-
-    const header = yield* Effect.tryPromise({
-      try: () => readFileHeader(file, 16),
-      catch: () => new BarcodeProcessingError({ message: "Could not read this image." }),
-    }).pipe(Effect.result)
-
-    if (Result.isFailure(header)) {
-      return yield* header.failure
-    }
-
-    const format = detectImageInputFormat(header.success)
-
-    if (
-      format !== "png" &&
-      format !== "jpeg" &&
-      format !== "webp" &&
-      format !== "avif" &&
-      format !== "gif"
-    ) {
-      return yield* new BarcodeProcessingError({
-        message: "Choose a PNG, JPEG, WebP, AVIF, or GIF image.",
-      })
-    }
-
-    const decoded = yield* Effect.tryPromise({
-      try: () => scanInWorker(file),
-      catch: (cause) => new BarcodeProcessingError({ message: scanErrorMessage(cause) }),
+const scanBarcodeProgram = Effect.fn("Barcode.scan")(function* (file: File) {
+  if (file.size > MAX_BARCODE_IMAGE_BYTES) {
+    return yield* new BarcodeProcessingError({
+      message: `Images can be at most ${MAX_BARCODE_IMAGE_BYTES / 1024 / 1024} MB.`,
     })
+  }
 
-    return yield* Schema.decodeEffect(ScannedBarcodeSchema)(decoded).pipe(
-      Effect.mapError(
-        () => new BarcodeProcessingError({ message: "Could not read this barcode." }),
-      ),
-    )
+  if (file.type && !file.type.startsWith("image/")) {
+    return yield* new BarcodeProcessingError({ message: "Choose an image file to scan." })
+  }
+
+  const header = yield* Effect.tryPromise({
+    try: () => readFileHeader(file, 16),
+    catch: (cause) => new BarcodeProcessingError({ message: "Could not read this image.", cause }),
+  }).pipe(Effect.result)
+
+  if (Result.isFailure(header)) {
+    return yield* header.failure
+  }
+
+  const format = detectImageInputFormat(header.success)
+
+  if (
+    format !== "png" &&
+    format !== "jpeg" &&
+    format !== "webp" &&
+    format !== "avif" &&
+    format !== "gif"
+  ) {
+    return yield* new BarcodeProcessingError({
+      message: "Choose a PNG, JPEG, WebP, AVIF, or GIF image.",
+    })
+  }
+
+  const decoded = yield* Effect.tryPromise({
+    try: () => scanInWorker(file),
+    catch: (cause) => new BarcodeProcessingError({ message: scanErrorMessage(cause) }),
   })
+
+  return yield* Schema.decodeEffect(ScannedBarcodeSchema)(decoded).pipe(
+    Effect.mapError(() => new BarcodeProcessingError({ message: "Could not read this barcode." })),
+  )
+})
 
 export const scanBarcodeImage = (file: File): Promise<ScannedBarcode> =>
   runEffect(scanBarcodeProgram(file))

@@ -14,48 +14,48 @@ import {
 import { detectImageInputFormat } from "@/libs/utils/image-codec"
 import { readFileHeader } from "@/libs/utils/image-decode"
 
-const generateQrCodeProgram = (input: QrCodeFormValues) =>
-  Effect.gen(function* () {
-    const text = input.text.trim()
+const generateQrCodeProgram = Effect.fn("QrCode.generate")(function* (input: QrCodeFormValues) {
+  const text = input.text.trim()
 
-    if (!text) {
-      return yield* new QrCodeProcessingError({ message: "Enter some text or a URL." })
-    }
+  if (!text) {
+    return yield* new QrCodeProcessingError({ message: "Enter some text or a URL." })
+  }
 
-    if (new TextEncoder().encode(text).byteLength > MAX_QR_TEXT_BYTES) {
-      return yield* new QrCodeProcessingError({
-        message: `Keep the text under ${MAX_QR_TEXT_BYTES} UTF-8 bytes for a reliably readable QR code.`,
-      })
-    }
-
-    const dataUrl = yield* Effect.tryPromise({
-      try: async () => {
-        const QRCode = await import("qrcode")
-
-        if (input.format === "svg") {
-          const svg = await QRCode.toString(text, { type: "svg", margin: 4 })
-
-          return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
-        }
-
-        return QRCode.toDataURL(text, { type: "image/png", margin: 4, width: 512 })
-      },
-      catch: () =>
-        new QrCodeProcessingError({
-          message: "Could not create a QR code. Try shorter text or a URL.",
-        }),
+  if (new TextEncoder().encode(text).byteLength > MAX_QR_TEXT_BYTES) {
+    return yield* new QrCodeProcessingError({
+      message: `Keep the text under ${MAX_QR_TEXT_BYTES} UTF-8 bytes for a reliably readable QR code.`,
     })
+  }
 
-    return yield* Schema.decodeEffect(GeneratedQrCodeSchema)({
-      dataUrl,
-      fileName: `yohaku-qr-code.${input.format}`,
-      format: input.format,
-    }).pipe(
-      Effect.mapError(
-        () => new QrCodeProcessingError({ message: "Could not create a QR code result." }),
-      ),
-    )
+  const dataUrl = yield* Effect.tryPromise({
+    try: async () => {
+      const QRCode = await import("qrcode")
+
+      if (input.format === "svg") {
+        const svg = await QRCode.toString(text, { type: "svg", margin: 4 })
+
+        return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
+      }
+
+      return QRCode.toDataURL(text, { type: "image/png", margin: 4, width: 512 })
+    },
+    catch: (cause) =>
+      new QrCodeProcessingError({
+        message: "Could not create a QR code. Try shorter text or a URL.",
+        cause,
+      }),
   })
+
+  return yield* Schema.decodeEffect(GeneratedQrCodeSchema)({
+    dataUrl,
+    fileName: `yohaku-qr-code.${input.format}`,
+    format: input.format,
+  }).pipe(
+    Effect.mapError(
+      () => new QrCodeProcessingError({ message: "Could not create a QR code result." }),
+    ),
+  )
+})
 
 export const generateQrCode = (input: QrCodeFormValues): Promise<GeneratedQrCode> =>
   runEffect(generateQrCodeProgram(input))
@@ -104,49 +104,48 @@ const scanErrorMessage = (cause: unknown) => {
   }
 }
 
-const scanQrCodeProgram = (file: File) =>
-  Effect.gen(function* () {
-    if (file.size > MAX_QR_IMAGE_BYTES) {
-      return yield* new QrCodeProcessingError({
-        message: `Images can be at most ${MAX_QR_IMAGE_BYTES / 1024 / 1024} MB.`,
-      })
-    }
-
-    if (file.type && !file.type.startsWith("image/")) {
-      return yield* new QrCodeProcessingError({ message: "Choose an image file to scan." })
-    }
-
-    const header = yield* Effect.tryPromise({
-      try: () => readFileHeader(file, 16),
-      catch: () => new QrCodeProcessingError({ message: "Could not read this image." }),
-    }).pipe(Effect.result)
-
-    if (Result.isFailure(header)) {
-      return yield* header.failure
-    }
-
-    const format = detectImageInputFormat(header.success)
-
-    if (
-      format !== "png" &&
-      format !== "jpeg" &&
-      format !== "webp" &&
-      format !== "avif" &&
-      format !== "gif"
-    ) {
-      return yield* new QrCodeProcessingError({
-        message: "Choose a PNG, JPEG, WebP, AVIF, or GIF image.",
-      })
-    }
-
-    const decoded = yield* Effect.tryPromise({
-      try: () => scanInWorker(file),
-      catch: (cause) => new QrCodeProcessingError({ message: scanErrorMessage(cause) }),
+const scanQrCodeProgram = Effect.fn("QrCode.scan")(function* (file: File) {
+  if (file.size > MAX_QR_IMAGE_BYTES) {
+    return yield* new QrCodeProcessingError({
+      message: `Images can be at most ${MAX_QR_IMAGE_BYTES / 1024 / 1024} MB.`,
     })
+  }
 
-    return yield* Schema.decodeEffect(ScannedQrCodeSchema)(decoded).pipe(
-      Effect.mapError(() => new QrCodeProcessingError({ message: "Could not read this QR code." })),
-    )
+  if (file.type && !file.type.startsWith("image/")) {
+    return yield* new QrCodeProcessingError({ message: "Choose an image file to scan." })
+  }
+
+  const header = yield* Effect.tryPromise({
+    try: () => readFileHeader(file, 16),
+    catch: (cause) => new QrCodeProcessingError({ message: "Could not read this image.", cause }),
+  }).pipe(Effect.result)
+
+  if (Result.isFailure(header)) {
+    return yield* header.failure
+  }
+
+  const format = detectImageInputFormat(header.success)
+
+  if (
+    format !== "png" &&
+    format !== "jpeg" &&
+    format !== "webp" &&
+    format !== "avif" &&
+    format !== "gif"
+  ) {
+    return yield* new QrCodeProcessingError({
+      message: "Choose a PNG, JPEG, WebP, AVIF, or GIF image.",
+    })
+  }
+
+  const decoded = yield* Effect.tryPromise({
+    try: () => scanInWorker(file),
+    catch: (cause) => new QrCodeProcessingError({ message: scanErrorMessage(cause), cause }),
   })
+
+  return yield* Schema.decodeEffect(ScannedQrCodeSchema)(decoded).pipe(
+    Effect.mapError(() => new QrCodeProcessingError({ message: "Could not read this QR code." })),
+  )
+})
 
 export const scanQrCodeImage = (file: File): Promise<string> => runEffect(scanQrCodeProgram(file))

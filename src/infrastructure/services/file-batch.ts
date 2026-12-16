@@ -69,8 +69,8 @@ export const processFileBatch = <E extends { readonly message: string }, R>(
       entries.push({ index, blob: output.blob, fileName: output.fileName })
       const data = yield* Effect.tryPromise({
         try: () => output.blob.arrayBuffer(),
-        catch: () =>
-          new FileBatchError({ message: "Could not read a converted file for the ZIP." }),
+        catch: (cause) =>
+          new FileBatchError({ message: "Could not read a converted file for the ZIP.", cause }),
       })
       const safe =
         output.fileName.replace(/[^\p{L}\p{N}\p{M}. _()-]/gu, "_").replace(/^\.+/, "_") || "file"

@@ -23,7 +23,7 @@ export interface PdfFormFillOutput {
 const readFile = (file: File): Effect.Effect<ArrayBuffer, PdfFormFillError> =>
   Effect.tryPromise({
     try: () => file.arrayBuffer(),
-    catch: () => new PdfFormFillError({ message: "Could not read this PDF." }),
+    catch: (cause) => new PdfFormFillError({ message: "Could not read this PDF.", cause }),
   })
 
 const processBytes = <A>(

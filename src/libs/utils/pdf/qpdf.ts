@@ -73,7 +73,7 @@ const describeCause = (cause: unknown) => {
 
 const mapCompressionError = (cause: unknown) => {
   if (errorCode(cause) === "INVALID_PASSWORD" || /invalid password/i.test(describeCause(cause))) {
-    return new PdfPasswordError({ message: "That password did not open the PDF." })
+    return new PdfPasswordError({ message: "That password did not open the PDF.", cause })
   }
 
   const message = describeCause(cause)
@@ -83,6 +83,7 @@ const mapCompressionError = (cause: unknown) => {
     message: detail
       ? `Could not compress this PDF: ${detail}`
       : "Could not compress this PDF. The file may use an unsupported PDF feature.",
+    cause,
   })
 }
 
@@ -240,9 +241,10 @@ export interface PdfCompressionResult {
 const compressionStartupError = (cause: unknown) =>
   new PdfCompressionError({
     message: `Could not start the PDF compression engine: ${describeCause(cause)}`,
+    cause,
   })
 
-const compressWithEngine = Effect.fnUntraced(function* (
+const compressWithEngine = Effect.fn("Qpdf.compress")(function* (
   qpdf: PdfQpdf,
   file: File,
   password: string | undefined,
@@ -284,7 +286,10 @@ const compressWithEngine = Effect.fnUntraced(function* (
   } satisfies PdfCompressionResult
 })
 
-export const compressPdf = Effect.fnUntraced(function* (file: File, password?: string) {
+export const compressPdf = Effect.fn("Qpdf.compressFile")(function* (
+  file: File,
+  password?: string,
+) {
   const qpdf = yield* Effect.tryPromise({ try: loadEngine, catch: compressionStartupError })
 
   return yield* compressWithEngine(qpdf, file, password)

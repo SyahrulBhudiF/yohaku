@@ -34,8 +34,8 @@ export const preloadPptxPdf = (): Promise<void> => {
 const ensureLoaded = () =>
   Effect.tryPromise({
     try: preloadPptxPdf,
-    catch: () =>
-      new PowerPointProcessingError({ message: "Could not load the PowerPoint converter." }),
+    catch: (cause) =>
+      new PowerPointProcessingError({ message: "Could not load the PowerPoint converter.", cause }),
   })
 
 export const convertPptxToPdf = (

@@ -73,7 +73,7 @@ const decode = (
   Effect.gen(function* () {
     const image = yield* Effect.tryPromise({
       try: () => decodeImage(input, format),
-      catch: () => new ImageProcessingError({ message: "Could not read this image." }),
+      catch: (cause) => new ImageProcessingError({ message: "Could not read this image.", cause }),
     })
 
     if (!image) {
@@ -90,7 +90,8 @@ const encode = (
 ): Effect.Effect<Uint8Array<ArrayBuffer>, ImageProcessingError> =>
   Effect.tryPromise({
     try: () => encodeImage(image, format, quality),
-    catch: () => new ImageProcessingError({ message: `Could not encode the image as ${format}.` }),
+    catch: (cause) =>
+      new ImageProcessingError({ message: `Could not encode the image as ${format}.`, cause }),
   })
 
 const transcode = Effect.fn("ImageProcessor.transcode")(function* (
@@ -105,7 +106,8 @@ const transcode = Effect.fn("ImageProcessor.transcode")(function* (
   if (source === "png" && format === "png") {
     const data = yield* Effect.tryPromise({
       try: () => optimizePng(input),
-      catch: () => new ImageProcessingError({ message: "Could not optimize this PNG." }),
+      catch: (cause) =>
+        new ImageProcessingError({ message: "Could not optimize this PNG.", cause }),
     })
 
     return { data, format }
@@ -123,7 +125,7 @@ const transcode = Effect.fn("ImageProcessor.transcode")(function* (
         animationSource === "gif"
           ? transcodeGif(input, animationTarget, quality)
           : transcodeWebpAnimation(input, animationTarget, quality),
-      catch: () => new ImageProcessingError({ message }),
+      catch: (cause) => new ImageProcessingError({ message, cause }),
     })
 
     if (!data) {
@@ -137,7 +139,8 @@ const transcode = Effect.fn("ImageProcessor.transcode")(function* (
     preview && source === "heic"
       ? yield* Effect.tryPromise({
           try: () => decodeHeicPreview(input),
-          catch: () => new ImageProcessingError({ message: "Could not read this image." }),
+          catch: (cause) =>
+            new ImageProcessingError({ message: "Could not read this image.", cause }),
         })
       : yield* decode(input, source)
 
@@ -176,7 +179,7 @@ const measure = Effect.fn("ImageProcessor.measure")(function* (input: Uint8Array
   if (source === "heic") {
     const measured = yield* Effect.tryPromise({
       try: () => measureHeic(input),
-      catch: () => new ImageProcessingError({ message: "Could not read this image." }),
+      catch: (cause) => new ImageProcessingError({ message: "Could not read this image.", cause }),
     }).pipe(Effect.result)
 
     if (Result.isSuccess(measured)) {
@@ -209,7 +212,7 @@ const resizeInWorkerEffect = Effect.fn("ImageProcessor.resizeInWorker")(function
 ) {
   const response = yield* Effect.tryPromise({
     try: () => resizeInWorker(input, options, format, quality),
-    catch: () => new ImageProcessingError({ message: "Could not process this image." }),
+    catch: (cause) => new ImageProcessingError({ message: "Could not process this image.", cause }),
   })
 
   if (!response.ok) {
@@ -233,7 +236,7 @@ const transcodeInWorkerEffect = Effect.fn("ImageProcessor.transcodeInWorker")(fu
 ) {
   const response = yield* Effect.tryPromise({
     try: () => transcodeInWorker(input, format, quality, maxSide, preview),
-    catch: () => new ImageProcessingError({ message: "Could not process this image." }),
+    catch: (cause) => new ImageProcessingError({ message: "Could not process this image.", cause }),
   })
 
   if (!response.ok) {
@@ -250,7 +253,7 @@ const encodeInWorkerEffect = Effect.fn("ImageProcessor.encode")(function* (
 ) {
   const response = yield* Effect.tryPromise({
     try: () => encodeInWorker(image, format, quality),
-    catch: () => new ImageProcessingError({ message: "Could not process this image." }),
+    catch: (cause) => new ImageProcessingError({ message: "Could not process this image.", cause }),
   })
 
   if (!response.ok) {
@@ -265,7 +268,7 @@ const measureInWorkerEffect = Effect.fn("ImageProcessor.measureInWorker")(functi
 ) {
   const response = yield* Effect.tryPromise({
     try: () => measureInWorker(input),
-    catch: () => new ImageProcessingError({ message: "Could not process this image." }),
+    catch: (cause) => new ImageProcessingError({ message: "Could not process this image.", cause }),
   })
 
   if (!response.ok) {
@@ -281,7 +284,7 @@ const faviconsInWorkerEffect = Effect.fn("ImageProcessor.faviconsInWorker")(func
 ) {
   const response = yield* Effect.tryPromise({
     try: () => faviconsInWorker(input, sizes),
-    catch: () => new ImageProcessingError({ message: "Could not process this image." }),
+    catch: (cause) => new ImageProcessingError({ message: "Could not process this image.", cause }),
   })
 
   if (!response.ok) {
@@ -321,7 +324,7 @@ export class ImageProcessor extends Context.Service<
       quality: number,
     ) => Effect.Effect<ResizedImage, ImageProcessingError>
   }
->()("tools/ImageProcessor") {
+>()("yohaku/infrastructure/services/ImageProcessor") {
   /** Runs the codecs on the calling thread. Used by tests and non-worker hosts. */
   static readonly layer = Layer.succeed(
     ImageProcessor,

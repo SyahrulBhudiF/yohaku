@@ -179,44 +179,43 @@ const rasterizeSvg = async (source: string, input: ConvertSvgToImageInput) => {
   }
 }
 
-const program = (input: ConvertSvgToImageInput) =>
-  Effect.gen(function* () {
-    if (input.file.size === 0 || input.file.size > MAX_SVG_BYTES) {
-      return yield* new SvgToImageError({
-        message:
-          input.file.size === 0
-            ? "This file is empty."
-            : `SVG files can be at most ${MAX_SVG_BYTES / 1024 / 1024} MB.`,
-      })
-    }
-
-    if (!isSvgFile(input.file)) {
-      return yield* new SvgToImageError({ message: "Choose an SVG file." })
-    }
-
-    const source = yield* Effect.tryPromise({
-      try: () => input.file.text(),
-      catch: () => new SvgToImageError({ message: "Could not read this SVG." }),
+const program = Effect.fn("SvgToImage.process")(function* (input: ConvertSvgToImageInput) {
+  if (input.file.size === 0 || input.file.size > MAX_SVG_BYTES) {
+    return yield* new SvgToImageError({
+      message:
+        input.file.size === 0
+          ? "This file is empty."
+          : `SVG files can be at most ${MAX_SVG_BYTES / 1024 / 1024} MB.`,
     })
-    const sanitized = yield* Effect.tryPromise({
-      try: () => sanitizeSvg(source),
-      catch: (cause) =>
-        cause instanceof SvgToImageError
-          ? cause
-          : new SvgToImageError({ message: "Could not sanitize this SVG." }),
-    })
-    const output = yield* Effect.tryPromise({
-      try: () => rasterizeSvg(sanitized, input),
-      catch: (cause) =>
-        cause instanceof SvgToImageError
-          ? cause
-          : new SvgToImageError({ message: "Could not convert this SVG." }),
-    })
+  }
 
-    return yield* Schema.decodeEffect(SvgToImageOutputSchema)(output).pipe(
-      Effect.mapError(() => new SvgToImageError({ message: "Could not prepare the result." })),
-    )
+  if (!isSvgFile(input.file)) {
+    return yield* new SvgToImageError({ message: "Choose an SVG file." })
+  }
+
+  const source = yield* Effect.tryPromise({
+    try: () => input.file.text(),
+    catch: (cause) => new SvgToImageError({ message: "Could not read this SVG.", cause }),
   })
+  const sanitized = yield* Effect.tryPromise({
+    try: () => sanitizeSvg(source),
+    catch: (cause) =>
+      cause instanceof SvgToImageError
+        ? cause
+        : new SvgToImageError({ message: "Could not sanitize this SVG." }),
+  })
+  const output = yield* Effect.tryPromise({
+    try: () => rasterizeSvg(sanitized, input),
+    catch: (cause) =>
+      cause instanceof SvgToImageError
+        ? cause
+        : new SvgToImageError({ message: "Could not convert this SVG." }),
+  })
+
+  return yield* Schema.decodeEffect(SvgToImageOutputSchema)(output).pipe(
+    Effect.mapError(() => new SvgToImageError({ message: "Could not prepare the result." })),
+  )
+})
 
 export const convertSvgToImage = (input: ConvertSvgToImageInput): Promise<SvgToImageOutput> =>
   runEffect(program(input))

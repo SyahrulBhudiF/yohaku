@@ -22,33 +22,33 @@ export interface ExcelToPdfOutput {
 
 const fileBaseName = (name: string) => name.replace(/\.[^./\\]+$/, "") || "workbook"
 
-const program = (input: ExcelToPdfInput) =>
-  Effect.gen(function* () {
-    if (!isExcelFile(input.file)) {
-      return yield* new ExcelProcessingError({ message: "Choose an .xlsx or .xlsm workbook." })
-    }
+const program = Effect.fn("ExcelToPdf.process")(function* (input: ExcelToPdfInput) {
+  if (!isExcelFile(input.file)) {
+    return yield* new ExcelProcessingError({ message: "Choose an .xlsx or .xlsm workbook." })
+  }
 
-    if (input.file.size > MAX_EXCEL_BYTES) {
-      return yield* new ExcelProcessingError({
-        message: `Workbooks can be at most ${MAX_EXCEL_BYTES / 1024 / 1024} MB.`,
-      })
-    }
+  if (input.file.size > MAX_EXCEL_BYTES) {
+    return yield* new ExcelProcessingError({
+      message: `Workbooks can be at most ${MAX_EXCEL_BYTES / 1024 / 1024} MB.`,
+    })
+  }
 
-    const bytes = new Uint8Array(
-      yield* Effect.tryPromise({
-        try: () => input.file.arrayBuffer(),
-        catch: () => new ExcelProcessingError({ message: "Could not read this workbook." }),
-      }),
-    )
-    const data = yield* convertXlsxToPdf(bytes, input.pageSize, input.orientation)
+  const bytes = new Uint8Array(
+    yield* Effect.tryPromise({
+      try: () => input.file.arrayBuffer(),
+      catch: (cause) =>
+        new ExcelProcessingError({ message: "Could not read this workbook.", cause }),
+    }),
+  )
+  const data = yield* convertXlsxToPdf(bytes, input.pageSize, input.orientation)
 
-    return {
-      blob: new Blob([data], { type: "application/pdf" }),
-      fileName: `${fileBaseName(input.file.name)}.pdf`,
-      bytes: data.byteLength,
-      inputBytes: input.file.size,
-    }
-  })
+  return {
+    blob: new Blob([data], { type: "application/pdf" }),
+    fileName: `${fileBaseName(input.file.name)}.pdf`,
+    bytes: data.byteLength,
+    inputBytes: input.file.size,
+  }
+})
 
 export const processExcelToPdf = (input: ExcelToPdfInput): Promise<ExcelToPdfOutput> =>
   runEffect(program(input))
@@ -67,22 +67,22 @@ export const processExcelToPdfBatch = (
     ),
   )
 
-export const readMarkdownFileEffect = (file: File) =>
-  Effect.gen(function* () {
-    if (!/\.(md|markdown)$/i.test(file.name)) {
-      return yield* new MarkdownFileReadError({ message: "Choose a .md or .markdown file." })
-    }
+export const readMarkdownFileEffect = Effect.fn("MarkdownFile.read")(function* (file: File) {
+  if (!/\.(md|markdown)$/i.test(file.name)) {
+    return yield* new MarkdownFileReadError({ message: "Choose a .md or .markdown file." })
+  }
 
-    if (file.size > MAX_MARKDOWN_FILE_BYTES) {
-      return yield* new MarkdownFileReadError({
-        message: `Markdown files can be up to ${MAX_MARKDOWN_FILE_BYTES / 1024 / 1024} MB.`,
-      })
-    }
-
-    return yield* Effect.tryPromise({
-      try: () => file.text(),
-      catch: () => new MarkdownFileReadError({ message: "Could not read this Markdown file." }),
+  if (file.size > MAX_MARKDOWN_FILE_BYTES) {
+    return yield* new MarkdownFileReadError({
+      message: `Markdown files can be up to ${MAX_MARKDOWN_FILE_BYTES / 1024 / 1024} MB.`,
     })
+  }
+
+  return yield* Effect.tryPromise({
+    try: () => file.text(),
+    catch: (cause) =>
+      new MarkdownFileReadError({ message: "Could not read this Markdown file.", cause }),
   })
+})
 
 export const readMarkdownFile = (file: File) => runEffect(readMarkdownFileEffect(file))

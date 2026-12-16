@@ -139,6 +139,13 @@ export class MyService extends Context.Service<
   client and on the server.
 - Pure rules stay plain functions; use Effect for dependencies, async work, and
   typed failures.
+- Name effectful functions with `Effect.fn("Feature.action")` so traces and
+  stack frames show which operation failed.
+- Service methods return `Effect.Effect<A, E>` with no requirements and no
+  `Scope`. Dependencies and resources belong in the layer or in a scoped
+  method that owns their lifetime.
+- Provide layers only at the runtime edge. Do not call `Effect.provide` inside
+  feature code.
 
 ## Error Handling
 
@@ -146,6 +153,9 @@ export class MyService extends Context.Service<
 - Never construct or throw a plain `Error` in `src/`. Return tagged errors in
   the Effect failure channel (`yield* new XxxError(...)`); map library and codec
   exceptions once, at the `Effect.tryPromise` boundary.
+- Every domain error has an optional `cause` (`Schema.Defect()`). Pass the
+  library exception when mapping it so diagnostics keep the original failure
+  while `message` stays user-facing.
 - Map tagged errors once, at the boundary that turns them into a response (a
   server handler) or a message (a feature mutation).
 - UI: show errors inline next to the action; never lose the user's selected file.

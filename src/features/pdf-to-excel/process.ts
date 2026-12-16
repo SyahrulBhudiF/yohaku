@@ -16,43 +16,43 @@ export interface PdfToExcelOutput {
   readonly pages: number
 }
 
-const program = (file: File) =>
-  Effect.gen(function* () {
-    if (!isPdfFile(file)) {
-      return yield* new PdfInvalidFileError({ message: "Choose a PDF file." })
-    }
+const program = Effect.fn("PdfToExcel.process")(function* (file: File) {
+  if (!isPdfFile(file)) {
+    return yield* new PdfInvalidFileError({ message: "Choose a PDF file." })
+  }
 
-    if (file.size === 0 || file.size > MAX_PDF_BYTES) {
-      return yield* new PdfToExcelError({
-        message:
-          file.size === 0
-            ? "This PDF is empty."
-            : `PDFs can be at most ${MAX_PDF_BYTES / 1024 / 1024} MB.`,
-      })
-    }
-
-    const extracted = yield* extractPdfTextRows(file)
-
-    const blob = yield* Effect.tryPromise({
-      try: async () => {
-        const { createExcelBlob } = await import("./workbook")
-
-        return createExcelBlob(extracted)
-      },
-      catch: () =>
-        new PdfToExcelError({
-          message: "Could not package the extracted rows as an Excel workbook.",
-        }),
+  if (file.size === 0 || file.size > MAX_PDF_BYTES) {
+    return yield* new PdfToExcelError({
+      message:
+        file.size === 0
+          ? "This PDF is empty."
+          : `PDFs can be at most ${MAX_PDF_BYTES / 1024 / 1024} MB.`,
     })
+  }
 
-    return {
-      blob,
-      fileName: `${file.name.replace(/\.pdf$/i, "") || "document"}.xlsx`,
-      inputBytes: file.size,
-      outputBytes: blob.size,
-      pages: extracted.pageCount,
-    }
+  const extracted = yield* extractPdfTextRows(file)
+
+  const blob = yield* Effect.tryPromise({
+    try: async () => {
+      const { createExcelBlob } = await import("./workbook")
+
+      return createExcelBlob(extracted)
+    },
+    catch: (cause) =>
+      new PdfToExcelError({
+        message: "Could not package the extracted rows as an Excel workbook.",
+        cause,
+      }),
   })
+
+  return {
+    blob,
+    fileName: `${file.name.replace(/\.pdf$/i, "") || "document"}.xlsx`,
+    inputBytes: file.size,
+    outputBytes: blob.size,
+    pages: extracted.pageCount,
+  }
+})
 
 export const convertPdfToExcel = (file: File): Promise<PdfToExcelOutput> => runEffect(program(file))
 
