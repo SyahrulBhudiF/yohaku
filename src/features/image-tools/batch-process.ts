@@ -3,6 +3,7 @@ import { Effect, Result, Schema } from "effect"
 import { BatchImageError } from "@/infrastructure/errors/image"
 import { runEffect } from "@/infrastructure/runtime"
 import { imageWorkerLimit } from "@/libs/utils/image-codec"
+import { uniqueFileName } from "@/libs/utils/file"
 import { interruptOnAbort } from "@/libs/utils/abort-signal"
 import { createZipWriter } from "@/libs/utils/zip"
 import {
@@ -33,29 +34,6 @@ export type BatchImageRunOptions = {
   readonly onPrepared?: (entry: BatchImageRetained) => void
   readonly onSettled?: (id: string, ok: boolean) => void
   readonly signal?: AbortSignal
-}
-
-const uniqueName = (name: string, used: Set<string>) => {
-  if (!used.has(name)) {
-    used.add(name)
-
-    return name
-  }
-
-  const dot = name.lastIndexOf(".")
-  const base = dot > 0 ? name.slice(0, dot) : name
-  const extension = dot > 0 ? name.slice(dot) : ""
-  let suffix = 2
-
-  while (used.has(`${base}-${suffix}${extension}`)) {
-    suffix += 1
-  }
-
-  const next = `${base}-${suffix}${extension}`
-
-  used.add(next)
-
-  return next
 }
 
 const programEffect = Effect.fn("ImageBatch.process")(function* (
@@ -163,7 +141,7 @@ const programEffect = Effect.fn("ImageBatch.process")(function* (
           new BatchImageError({ message: `Could not read ${output.fileName}.`, cause }),
       }),
     )
-    const fileName = uniqueName(output.fileName.replaceAll(/[/\\:]/g, "_"), used)
+    const fileName = uniqueFileName(output.fileName.replaceAll(/[/\\:]/g, "_"), used)
 
     writer.add(fileName, bytes)
     outputBytes += output.resultBytes

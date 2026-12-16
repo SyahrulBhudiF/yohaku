@@ -14,6 +14,7 @@ import {
   type WatermarkOutput,
 } from "@/libs/schemas/watermark"
 import { detectImageInputFormat } from "@/libs/utils/image-codec"
+import { fileBaseName } from "@/libs/utils/file"
 import { readImageSize } from "@/libs/utils/image-decode"
 
 type WorkerErrorCode = "read" | "logo" | "encode" | "canvas" | "worker"
@@ -82,8 +83,6 @@ export interface WatermarkImageInput {
   readonly logo: File | null
   readonly options: WatermarkFormValues
 }
-
-const fileBaseName = (name: string) => name.replace(/\.[^./\\]+$/, "") || "image"
 
 const validateMark = ({ logo, options }: Omit<WatermarkImageInput, "file">) =>
   Effect.gen(function* () {
@@ -164,7 +163,7 @@ const program = Effect.fn("ImageWatermark.process")(function* (input: WatermarkI
 
   return {
     blob: new Blob([output.data], { type: mimeType }),
-    fileName: `${fileBaseName(input.file.name)}-watermarked.${WATERMARK_FORMAT_EXTENSION[input.options.format]}`,
+    fileName: `${fileBaseName(input.file.name, "image")}-watermarked.${WATERMARK_FORMAT_EXTENSION[input.options.format]}`,
     mimeType,
     inputBytes: input.file.size,
     bytes: output.data.byteLength,

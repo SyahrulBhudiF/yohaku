@@ -4,9 +4,8 @@ import { FileTooLargeError, ImageProcessingError } from "@/infrastructure/errors
 import { runEffect } from "@/infrastructure/runtime"
 import { processFileBatch, type FileBatchRunOptions } from "@/infrastructure/services/file-batch"
 import { MAX_METADATA_BYTES, type MetadataCleanerOutput } from "@/libs/schemas/image-metadata"
+import { fileBaseName } from "@/libs/utils/file"
 import { detectMetadataFormat, stripImageMetadata } from "@/libs/utils/image-metadata"
-
-const fileBaseName = (name: string) => name.replace(/\.[^./\\]+$/, "") || "image"
 
 const program = Effect.fn("ImageMetadata.clean")(function* (file: File) {
   if (file.size > MAX_METADATA_BYTES) {
@@ -39,7 +38,7 @@ const program = Effect.fn("ImageMetadata.clean")(function* (file: File) {
 
   return {
     blob: new Blob([cleaned.data], { type: mimeType }),
-    fileName: `${fileBaseName(file.name)}-clean.${extension}`,
+    fileName: `${fileBaseName(file.name, "image")}-clean.${extension}`,
     format,
     inputBytes: file.size,
     outputBytes: cleaned.data.byteLength,

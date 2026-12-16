@@ -11,7 +11,7 @@ import {
   type FaviconFile,
   type FaviconOutput,
 } from "@/libs/schemas/favicon"
-import { buildFaviconSnippet, buildIco, buildWebManifest, fileBaseName } from "@/libs/utils/favicon"
+import { buildFaviconSnippet, buildIco, buildWebManifest, safeAppName } from "@/libs/utils/favicon"
 import { detectImageInputFormat } from "@/libs/utils/image-codec"
 import { readImageSize } from "@/libs/utils/image-decode"
 import { createZipWriter } from "@/libs/utils/zip"
@@ -80,7 +80,7 @@ const program = Effect.fn("Favicon.generate")(function* (file: File) {
     { size: 32, png: size32 },
     { size: 48, png: size48 },
   ])
-  const base = fileBaseName(file.name)
+  const base = safeAppName(file.name)
   const manifest = textEntry("site.webmanifest", buildWebManifest(base))
   const snippet = textEntry("favicon-snippet.html", buildFaviconSnippet())
   const png = (name: string, data: Uint8Array) => ({

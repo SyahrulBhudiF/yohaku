@@ -1,6 +1,7 @@
 import { Effect, Schema } from "effect"
 
 import { CsvExcelError } from "@/infrastructure/errors/csv-excel"
+import { fileBaseName } from "@/libs/utils/file"
 import { runEffect } from "@/infrastructure/runtime"
 import { processFileBatch, type FileBatchRunOptions } from "@/infrastructure/services/file-batch"
 import {
@@ -53,7 +54,6 @@ const validateFile = (file: File, mode: CsvExcelMode) =>
     }
   })
 
-const fileBaseName = (name: string) => name.replace(/\.[^./\\]+$/, "") || "spreadsheet"
 const safeSheetName = (name: string) => name.replace(/[\\/:*?"<>|]/g, "-").trim() || "sheet"
 
 const readSheetsProgram = Effect.fn("CsvExcel.readSheets")(function* (file: File) {
@@ -89,7 +89,7 @@ const program = Effect.fn("CsvExcel.convert")(function* (input: ConvertCsvExcelI
   const output = yield* Effect.tryPromise({
     try: async () => {
       const { xlsx, workbook } = await readWorkbook(input.file)
-      const base = fileBaseName(input.file.name)
+      const base = fileBaseName(input.file.name, "spreadsheet")
       const sheets = workbook.SheetNames
 
       if (input.mode === "csv-to-excel") {

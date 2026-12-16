@@ -72,7 +72,7 @@ export const buildIco = (images: ReadonlyArray<IcoImage>): Uint8Array => {
   return output
 }
 
-export const fileBaseName = (name: string) =>
+export const safeAppName = (name: string) =>
   name
     .replace(/\.[^./\\]+$/, "")
     .replace(/[^\w.-]+/g, "-")

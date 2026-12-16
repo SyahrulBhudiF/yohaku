@@ -1,6 +1,7 @@
 import { Effect, Schema } from "effect"
 
 import { JsonCsvError } from "@/infrastructure/errors/json-csv"
+import { fileBaseName } from "@/libs/utils/file"
 import { runEffect } from "@/infrastructure/runtime"
 import { processFileBatch, type FileBatchRunOptions } from "@/infrastructure/services/file-batch"
 import {
@@ -21,8 +22,6 @@ const isJsonFile = (file: File) =>
 
 const isCsvFile = (file: File) =>
   file.name.toLowerCase().endsWith(".csv") || file.type === "text/csv"
-
-const fileBaseName = (name: string) => name.replace(/\.[^./\\]+$/, "") || "data"
 
 const validateFile = (file: File, mode: JsonCsvMode) =>
   Effect.gen(function* () {
@@ -71,7 +70,7 @@ const program = Effect.fn("JsonCsv.convert")(function* (input: ConvertJsonCsvInp
 
   return yield* Schema.decodeEffect(JsonCsvOutputSchema)({
     blob,
-    fileName: `${fileBaseName(input.file.name)}.${isCsvOutput ? "csv" : "json"}`,
+    fileName: `${fileBaseName(input.file.name, "data")}.${isCsvOutput ? "csv" : "json"}`,
     mimeType,
     inputBytes: input.file.size,
     outputBytes: blob.size,

@@ -5,6 +5,7 @@ import { runEffect } from "@/infrastructure/runtime"
 import { ImageProcessor } from "@/infrastructure/services/image-processor"
 import { PdfProcessor } from "@/infrastructure/services/pdf-processor"
 import { IMAGE_EXTENSION, IMAGE_MIME, type ImageFormat } from "@/libs/schemas/image"
+import { fileBaseName } from "@/libs/utils/file"
 import {
   MAX_PDF_BYTES,
   MAX_PDF_FILES,
@@ -225,8 +226,6 @@ export interface SplitPdfOutput {
   readonly outputs: number
 }
 
-const fileBaseName = (name: string) => name.replace(/\.pdf$/i, "") || "pdf"
-
 const splitPdfProgram = Effect.fn("PdfTools.split")(function* (input: SplitPdfInput) {
   const processor = yield* PdfProcessor
   const request =
@@ -286,7 +285,7 @@ const splitPdfProgram = Effect.fn("PdfTools.split")(function* (input: SplitPdfIn
 
   return {
     blob: archive,
-    fileName: `${fileBaseName(input.file.name)}-split.zip`,
+    fileName: `${fileBaseName(input.file.name, "pdf")}-split.zip`,
     bytes: archive.size,
     inputBytes: input.file.size,
     pages: input.file.pageCount,

@@ -12,6 +12,7 @@ import {
   type ImageResizeFormat,
 } from "@/libs/schemas/image"
 import { detectImageInputFormat, preloadImageCodec } from "@/libs/utils/image-codec"
+import { fileBaseName } from "@/libs/utils/file"
 import { readFileHeader, readImageSize } from "@/libs/utils/image-decode"
 import type { ResizeOptions } from "@/libs/utils/image-resize"
 
@@ -25,8 +26,6 @@ export interface ResizeFileInfo {
 export type PrepareResizeFileResult =
   | { readonly ok: true; readonly info: ResizeFileInfo }
   | { readonly ok: false; readonly message: string }
-
-const fileBaseName = (name: string) => name.replace(/\.[^./\\]+$/, "") || "image"
 
 const readError = () => new ImageProcessingError({ message: "Could not read this image." })
 
@@ -166,7 +165,7 @@ const program = Effect.fn("ImageResize.process")(function* (input: ResizeImageIn
 
   return {
     blob: new Blob([output.data], { type: mimeType }),
-    fileName: `${fileBaseName(input.file.name)}-${output.width}x${output.height}.${IMAGE_EXTENSION[output.format]}`,
+    fileName: `${fileBaseName(input.file.name, "image")}-${output.width}x${output.height}.${IMAGE_EXTENSION[output.format]}`,
     mimeType,
     inputBytes: input.file.size,
     bytes: output.data.byteLength,

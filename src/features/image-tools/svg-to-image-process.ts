@@ -1,6 +1,7 @@
 import { Effect, Schema } from "effect"
 
 import { SvgToImageError } from "@/infrastructure/errors/svg-to-image"
+import { fileBaseName } from "@/libs/utils/file"
 import { runEffect } from "@/infrastructure/runtime"
 import { processFileBatch, type FileBatchRunOptions } from "@/infrastructure/services/file-batch"
 import {
@@ -20,8 +21,6 @@ export interface ConvertSvgToImageInput extends SvgToImageFormValues {
 
 const isSvgFile = (file: File) =>
   file.name.toLowerCase().endsWith(".svg") || file.type === "image/svg+xml"
-
-const fileBaseName = (name: string) => name.replace(/\.[^./\\]+$/, "") || "image"
 
 const MIME: Record<SvgOutputFormat, string> = {
   png: "image/png",
@@ -167,7 +166,7 @@ const rasterizeSvg = async (source: string, input: ConvertSvgToImageInput) => {
 
     return {
       blob,
-      fileName: `${fileBaseName(input.file.name)}.${input.format}`,
+      fileName: `${fileBaseName(input.file.name, "image")}.${input.format}`,
       mimeType,
       inputBytes: input.file.size,
       bytes: blob.size,

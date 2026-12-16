@@ -9,6 +9,7 @@ import {
   type FileBatchOutput,
 } from "@/libs/schemas/file-batch"
 import { interruptOnAbort } from "@/libs/utils/abort-signal"
+import { uniqueFileName } from "@/libs/utils/file"
 import { createZipWriter } from "@/libs/utils/zip"
 
 export type FileBatchRunOptions = {
@@ -74,17 +75,8 @@ export const processFileBatch = <E extends { readonly message: string }, R>(
       })
       const safe =
         output.fileName.replace(/[^\p{L}\p{N}\p{M}. _()-]/gu, "_").replace(/^\.+/, "_") || "file"
-      const dot = safe.lastIndexOf(".")
-      const stem = dot > 0 ? safe.slice(0, dot) : safe
-      const extension = dot > 0 ? safe.slice(dot) : ""
-      let name = safe
-      let suffix = 2
+      const name = uniqueFileName(safe, names)
 
-      while (names.has(name.toLowerCase())) {
-        name = `${stem}-${suffix++}${extension}`
-      }
-
-      names.add(name.toLowerCase())
       zip.add(name, new Uint8Array(data))
     }
 

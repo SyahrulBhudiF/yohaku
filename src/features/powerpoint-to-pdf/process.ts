@@ -4,6 +4,7 @@ import { PowerPointProcessingError } from "@/infrastructure/errors/powerpoint"
 import { runEffect } from "@/infrastructure/runtime"
 import { processFileBatch, type FileBatchRunOptions } from "@/infrastructure/services/file-batch"
 import { MAX_PPTX_BYTES } from "@/libs/schemas/powerpoint"
+import { fileBaseName } from "@/libs/utils/file"
 import { convertPptxToPdf } from "@/libs/utils/pptx-pdf"
 import { isPptxFile } from "./validation"
 
@@ -13,8 +14,6 @@ export interface PowerPointToPdfOutput {
   readonly inputBytes: number
   readonly outputBytes: number
 }
-
-const fileBaseName = (name: string) => name.replace(/\.[^./\\]+$/, "") || "presentation"
 
 const program = Effect.fn("PowerPointToPdf.process")(function* (file: File) {
   if (!isPptxFile(file)) {
@@ -45,7 +44,7 @@ const program = Effect.fn("PowerPointToPdf.process")(function* (file: File) {
 
   return {
     blob,
-    fileName: `${fileBaseName(file.name)}.pdf`,
+    fileName: `${fileBaseName(file.name, "presentation")}.pdf`,
     inputBytes: file.size,
     outputBytes: blob.size,
   }

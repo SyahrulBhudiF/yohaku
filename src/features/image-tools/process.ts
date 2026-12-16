@@ -7,6 +7,7 @@ import { processFileBatch, type FileBatchRunOptions } from "@/infrastructure/ser
 import { ImageProcessor } from "@/infrastructure/services/image-processor"
 import { PdfProcessor } from "@/infrastructure/services/pdf-processor"
 import { removeBackground } from "@/libs/utils/background-removal"
+import { fileBaseName, uniqueFileName } from "@/libs/utils/file"
 import { readFileHeader, readImageSize } from "@/libs/utils/image-decode"
 import {
   detectImageFormat,
@@ -50,7 +51,6 @@ export interface ProcessImageOutput {
   readonly resultBytes: number
 }
 
-const fileBaseName = (name: string) => name.replace(/\.[^./\\]+$/, "") || "image"
 const REMOVE_BACKGROUND_FORMATS = new Set(["png", "jpeg", "webp"])
 
 export type ValidateRemoveBackgroundResult =
@@ -194,7 +194,7 @@ const program = Effect.fn("ImageTool.process")(function* (input: ProcessImageInp
 
   return {
     blob: new Blob([data], { type: mimeType }),
-    fileName: `${fileBaseName(input.file.name)}${suffix}.${IMAGE_EXTENSION[outputFormat]}`,
+    fileName: `${fileBaseName(input.file.name, "image")}${suffix}.${IMAGE_EXTENSION[outputFormat]}`,
     mimeType,
     originalBytes: input.file.size,
     resultBytes: data.byteLength,
@@ -300,22 +300,6 @@ export interface ImageToPdfOutput {
   readonly failures: ReadonlyArray<ImagePdfFailure>
 }
 
-const imageBaseName = (name: string) => name.replace(/\.[^./\\]+$/, "") || "image"
-
-const uniquePdfName = (base: string, used: Set<string>) => {
-  let name = `${base}.pdf`
-  let suffix = 2
-
-  while (used.has(name)) {
-    name = `${base}-${suffix}.pdf`
-    suffix++
-  }
-
-  used.add(name)
-
-  return name
-}
-
 const imageToPdfProgramEffect = Effect.fn("ImageToPdf.process")(function* (
   input: ImageToPdfInput,
   run: ImagePdfRunOptions = {},
@@ -385,7 +369,7 @@ const imageToPdfProgramEffect = Effect.fn("ImageToPdf.process")(function* (
       return { data: output.data, format: outputFormat }
     })
 
-  const firstBase = imageBaseName(input.files[0]!.name)
+  const firstBase = fileBaseName(input.files[0]!.name, "image")
   const retainedImages = new Map(
     (run.retain ?? []).flatMap((entry) =>
       entry.kind === "image" ? [[entry.id, entry.image] as const] : [],
@@ -457,7 +441,7 @@ const imageToPdfProgramEffect = Effect.fn("ImageToPdf.process")(function* (
 
     return {
       blob: new Blob([data], { type: "application/pdf" }),
-      fileName: uniquePdfName(imageBaseName(input.files[0]!.name), new Set()),
+      fileName: uniqueFileName(`${fileBaseName(input.files[0]!.name, "image")}.pdf`, new Set()),
       bytes: data.byteLength,
       inputBytes,
       images: 1,
@@ -471,7 +455,7 @@ const imageToPdfProgramEffect = Effect.fn("ImageToPdf.process")(function* (
   let pdfs = 0
 
   for (const entry of input.files) {
-    const baseName = imageBaseName(entry.name)
+    const baseName = fileBaseName(entry.name, "image")
     const kept = retainedPdfs.get(entry.id)
     let data: Uint8Array<ArrayBuffer>
 
@@ -494,7 +478,7 @@ const imageToPdfProgramEffect = Effect.fn("ImageToPdf.process")(function* (
       run.onPrepared?.({ id: entry.id, kind: "pdf", baseName, data })
     }
 
-    writer.add(uniquePdfName(baseName, used), data)
+    writer.add(uniqueFileName(`${baseName}.pdf`, used), data)
     pdfs += 1
   }
 
@@ -582,7 +566,7 @@ const removeBackgroundProgram = Effect.fn("ImageTool.removeBackground")(function
 
   return {
     blob,
-    fileName: `${fileBaseName(input.file.name)}-transparent.png`,
+    fileName: `${fileBaseName(input.file.name, "image")}-transparent.png`,
     mimeType: "image/png",
     bytes: blob.size,
     inputBytes: input.file.size,
@@ -673,7 +657,7 @@ const vectorizeImageProgram = Effect.fn("ImageTool.vectorize")(function* (
 
   return {
     blob,
-    fileName: `${fileBaseName(input.file.name)}.svg`,
+    fileName: `${fileBaseName(input.file.name, "image")}.svg`,
     mimeType: "image/svg+xml",
     bytes: blob.size,
     inputBytes: input.file.size,

@@ -4,6 +4,7 @@ import { ExcelProcessingError } from "@/infrastructure/errors/excel"
 import { runEffect } from "@/infrastructure/runtime"
 import { processFileBatch, type FileBatchRunOptions } from "@/infrastructure/services/file-batch"
 import { ExcelPdfFormSchema, MAX_EXCEL_BYTES, type ExcelPdfFormValues } from "@/libs/schemas/excel"
+import { fileBaseName } from "@/libs/utils/file"
 import { convertXlsxToPdf } from "@/libs/utils/xlsx-pdf"
 import { MarkdownFileReadError } from "@/infrastructure/errors/document-conversion"
 import { MAX_MARKDOWN_FILE_BYTES } from "@/libs/schemas/document"
@@ -19,8 +20,6 @@ export interface ExcelToPdfOutput {
   readonly bytes: number
   readonly inputBytes: number
 }
-
-const fileBaseName = (name: string) => name.replace(/\.[^./\\]+$/, "") || "workbook"
 
 const program = Effect.fn("ExcelToPdf.process")(function* (input: ExcelToPdfInput) {
   if (!isExcelFile(input.file)) {
@@ -44,7 +43,7 @@ const program = Effect.fn("ExcelToPdf.process")(function* (input: ExcelToPdfInpu
 
   return {
     blob: new Blob([data], { type: "application/pdf" }),
-    fileName: `${fileBaseName(input.file.name)}.pdf`,
+    fileName: `${fileBaseName(input.file.name, "workbook")}.pdf`,
     bytes: data.byteLength,
     inputBytes: input.file.size,
   }
