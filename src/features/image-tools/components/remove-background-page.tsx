@@ -13,7 +13,7 @@ import {
   removeImageBackground,
   removeImageBackgroundBatch,
   validateRemoveBackgroundFile,
-} from "../process"
+} from "../remove-background"
 import { useRemoveBackgroundStore } from "../store"
 import { Dropzone } from "@/components/dropzone"
 import { Checkerboard, ImageFileCard, ImageResultCard } from "./image-result-parts"

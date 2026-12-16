@@ -29,13 +29,13 @@ import { useLocale } from "@/libs/stores/locale"
 import { preloadImageCodec } from "@/libs/utils/image-codec"
 import { formatBytes } from "@/libs/utils/format"
 import {
-  prepareImageFiles,
   processImagesToPdf,
   type ImageToPdfInput,
   type ImageToPdfOutput,
   type ImagePdfRetained,
   type ImagePdfRunOptions,
-} from "../process"
+} from "../image-to-pdf"
+import { prepareImageFiles } from "../process"
 import { useImageToPdfStore, type ImagePdfFileEntry } from "../store"
 import { useBatchCancel } from "../use-batch-cancel"
 import { Dropzone } from "@/components/dropzone"

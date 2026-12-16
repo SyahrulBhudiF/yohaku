@@ -3,11 +3,8 @@ import { readFileSync } from "node:fs"
 import { assert, describe, it } from "@effect/vitest"
 import { afterEach, beforeAll, expect, vi } from "vitest"
 
-import {
-  processImage,
-  prepareImageFiles,
-  removeImageBackground,
-} from "@/features/image-tools/process"
+import { processImage, prepareImageFiles } from "@/features/image-tools/process"
+import { removeImageBackground } from "@/features/image-tools/remove-background"
 import { MAX_IMAGE_PIXELS } from "@/libs/schemas/image"
 import { decodeImage } from "@/libs/utils/image-codec"
 import initBackgroundRemoval from "@/libs/wasm/background-removal-core/background_removal_core.js"

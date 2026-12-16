@@ -1,6 +1,6 @@
 import { beforeAll, test } from "vitest"
 
-import { processImagesToPdf } from "@/features/image-tools/process"
+import { processImagesToPdf } from "@/features/image-tools/image-to-pdf"
 import type { ImagePdfFileEntry } from "@/features/image-tools/store"
 import { initImageCodecs, makePng } from "../../support/image-codecs"
 import { initImagePdf } from "../../support/image-pdf"
