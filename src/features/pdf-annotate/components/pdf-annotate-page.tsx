@@ -1,5 +1,5 @@
 import { useForm } from "@tanstack/react-form"
-import { HashIcon, Loader2Icon, StampIcon } from "lucide-react"
+import { HashIcon, StampIcon } from "lucide-react"
 import { Schema } from "effect"
 
 import { Button } from "@/components/ui/button"
@@ -15,11 +15,9 @@ import {
 import { Slider } from "@/components/ui/slider"
 import { PdfDropzone } from "@/features/pdf-tools/components/pdf-dropzone"
 import { PdfFileCard } from "@/features/pdf-tools/components/pdf-file-card"
-import { ConversionResult } from "@/features/tools/components/conversion-result"
 import { ToolPageHeader } from "@/features/tools/components/tool-page-header"
 import {
   PdfAnnotateFormSchema,
-  type PdfAnnotateFormValues,
   type PdfNumberFormat,
   type PdfNumberPosition,
 } from "@/libs/schemas/pdf"
@@ -27,86 +25,10 @@ import { useLocale } from "@/libs/stores/locale"
 import { localizeProcessingError } from "@/libs/utils/localize-processing-error"
 import { parsePageSelection } from "@/libs/utils/pdf/ranges"
 import { usePdfAnnotate } from "../use-pdf-annotate"
+import { DEFAULT_VALUES, NUMBER_FORMAT_LABEL, NUMBER_POSITION_LABEL } from "./annotate-labels"
+import { AnnotateActions } from "./annotate-actions"
 import { LogoPicker } from "./logo-picker"
-
-const NUMBER_FORMAT_LABEL = {
-  en: { number: "1", "page-number": "Page 1", "number-total": "1 / N" },
-  id: { number: "1", "page-number": "Halaman 1", "number-total": "1 / N" },
-}
-
-const NUMBER_POSITION_LABEL = {
-  en: {
-    "top-left": "Top left",
-    "top-center": "Top center",
-    "top-right": "Top right",
-    "middle-left": "Middle left",
-    "middle-center": "Middle center",
-    "middle-right": "Middle right",
-    "bottom-left": "Bottom left",
-    "bottom-center": "Bottom center",
-    "bottom-right": "Bottom right",
-  },
-  id: {
-    "top-left": "Kiri atas",
-    "top-center": "Tengah atas",
-    "top-right": "Kanan atas",
-    "middle-left": "Kiri tengah",
-    "middle-center": "Tengah",
-    "middle-right": "Kanan tengah",
-    "bottom-left": "Kiri bawah",
-    "bottom-center": "Tengah bawah",
-    "bottom-right": "Kanan bawah",
-  },
-}
-
-const DEFAULT_VALUES: PdfAnnotateFormValues = {
-  mode: "numbers",
-  pageSelection: "",
-  numberStart: 1,
-  skipFirstPage: false,
-  numberFormat: "number",
-  numberPosition: "bottom-center",
-  numberFontSize: 12,
-  numberMargin: 24,
-  watermarkKind: "text",
-  watermarkText: "DRAFT",
-  watermarkPlacement: "single",
-  watermarkOpacity: 15,
-  watermarkRotation: -45,
-  watermarkFontSize: 64,
-  watermarkScale: 35,
-}
-
-function NumberField({
-  label,
-  value,
-  min,
-  max,
-  onChange,
-}: {
-  readonly label: string
-  readonly value: number
-  readonly min: number
-  readonly max: number
-  readonly onChange: (value: number) => void
-}) {
-  return (
-    <label className="flex flex-col gap-2 text-sm font-medium">
-      {label}
-      <Input
-        type="number"
-        min={min}
-        max={max}
-        value={value}
-        onChange={(event) => {
-          const next = Number(event.target.value)
-
-          onChange(Number.isFinite(next) ? Math.min(max, Math.max(min, next)) : min)
-        }}
-      />
-    </label>
-  )
-}
+import { NumberField } from "./number-field"
 
 export function PdfAnnotatePage() {
   const locale = useLocale((state) => state.locale)
@@ -564,46 +486,13 @@ export function PdfAnnotatePage() {
             </CardContent>
           </Card>
 
-          <div className="flex flex-wrap items-center justify-end gap-2">
-            <Button
-              type="button"
-              onClick={() => void form.handleSubmit()}
-              disabled={model.isAnnotating}
-            >
-              {model.isAnnotating ? <Loader2Icon className="animate-spin" /> : <StampIcon />}
-              {model.isAnnotating
-                ? id
-                  ? "Menerapkan…"
-                  : "Applying…"
-                : form.state.values.mode === "numbers"
-                  ? id
-                    ? "Tambahkan nomor halaman"
-                    : "Add page numbers"
-                  : id
-                    ? "Tambahkan watermark"
-                    : "Add watermark"}
-            </Button>
-          </div>
-
-          {model.result && (
-            <ConversionResult
-              url={model.result.url}
-              fileName={model.result.fileName}
-              inputBytes={model.result.inputBytes}
-              outputBytes={model.result.outputBytes}
-              detail={
-                id
-                  ? `${model.result.pages} halaman diberi anotasi`
-                  : `${model.result.pages} pages annotated`
-              }
-            />
-          )}
-
-          <p className="text-xs text-muted-foreground">
-            {id
-              ? "Anotasi menulis ulang PDF sehingga tanda tangan digital yang ada bisa tidak berlaku. PDF bersandi tidak didukung; buka kuncinya terlebih dahulu."
-              : "Annotations rewrite the PDF, so existing digital signatures may be invalidated. Password-protected PDFs are not supported; unlock them first."}
-          </p>
+          <AnnotateActions
+            id={id}
+            mode={form.state.values.mode}
+            isAnnotating={model.isAnnotating}
+            onApply={() => void form.handleSubmit()}
+            result={model.result}
+          />
         </>
       )}
     </div>
