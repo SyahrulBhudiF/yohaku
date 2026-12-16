@@ -68,50 +68,53 @@ const validateFile = (file: File): Effect.Effect<void, PdfFormFillError> => {
   return Effect.void
 }
 
-export const inspectPdfForm = (file: File): Promise<PdfFormInspection> =>
-  runEffect(
-    Effect.gen(function* () {
-      yield* validateFile(file)
-      const bytes = yield* readFile(file)
-      const result = yield* processBytes(bytes, inspectPdfFormInWorker, inspectPdfFormBytes)
-      const parsed = yield* Schema.decodeEffect(PdfFormInspectionSchema)(result).pipe(
-        Effect.mapError(
-          () => new PdfFormFillError({ message: "This PDF form exceeds the supported limits." }),
-        ),
-      )
-
-      if (parsed.pageCount > MAX_PDF_PAGES) {
-        return yield* new PdfFormFillError({
-          message: `PDFs can have at most ${MAX_PDF_PAGES.toLocaleString()} pages.`,
-        })
-      }
-
-      return parsed
-    }),
+const inspectPdfFormProgram = Effect.fn("PdfFormFill.inspect")(function* (file: File) {
+  yield* validateFile(file)
+  const bytes = yield* readFile(file)
+  const result = yield* processBytes(bytes, inspectPdfFormInWorker, inspectPdfFormBytes)
+  const parsed = yield* Schema.decodeEffect(PdfFormInspectionSchema)(result).pipe(
+    Effect.mapError(
+      () => new PdfFormFillError({ message: "This PDF form exceeds the supported limits." }),
+    ),
   )
+
+  if (parsed.pageCount > MAX_PDF_PAGES) {
+    return yield* new PdfFormFillError({
+      message: `PDFs can have at most ${MAX_PDF_PAGES.toLocaleString()} pages.`,
+    })
+  }
+
+  return parsed
+})
+
+export const inspectPdfForm = (file: File): Promise<PdfFormInspection> =>
+  runEffect(inspectPdfFormProgram(file))
+
+const processPdfFormFillProgram = Effect.fn("PdfFormFill.process")(function* (
+  file: File,
+  values: PdfFormValues,
+) {
+  yield* validateFile(file)
+  const parsedValues = yield* Schema.decodeEffect(PdfFormValuesSchema)(values).pipe(
+    Effect.mapError(
+      () => new PdfFormFillError({ message: "The form contains too many or invalid values." }),
+    ),
+  )
+  const bytes = yield* readFile(file)
+  const output = yield* processBytes(
+    bytes,
+    (input) => fillPdfFormInWorker(input, parsedValues),
+    (input) => fillPdfFormBytes(input, parsedValues),
+  )
+  const baseName = file.name.replace(/\.[^./\\]+$/, "") || "document"
+
+  return {
+    blob: new Blob([output], { type: "application/pdf" }),
+    fileName: `${baseName}-filled.pdf`,
+    inputBytes: file.size,
+    outputBytes: output.byteLength,
+  }
+})
 
 export const processPdfFormFill = (file: File, values: PdfFormValues): Promise<PdfFormFillOutput> =>
-  runEffect(
-    Effect.gen(function* () {
-      yield* validateFile(file)
-      const parsedValues = yield* Schema.decodeEffect(PdfFormValuesSchema)(values).pipe(
-        Effect.mapError(
-          () => new PdfFormFillError({ message: "The form contains too many or invalid values." }),
-        ),
-      )
-      const bytes = yield* readFile(file)
-      const output = yield* processBytes(
-        bytes,
-        (input) => fillPdfFormInWorker(input, parsedValues),
-        (input) => fillPdfFormBytes(input, parsedValues),
-      )
-      const baseName = file.name.replace(/\.[^./\\]+$/, "") || "document"
-
-      return {
-        blob: new Blob([output], { type: "application/pdf" }),
-        fileName: `${baseName}-filled.pdf`,
-        inputBytes: file.size,
-        outputBytes: output.byteLength,
-      }
-    }),
-  )
+  runEffect(processPdfFormFillProgram(file, values))

@@ -139,45 +139,47 @@ const errorMessage = (code: WorkerErrorCode) => {
   }
 }
 
-const program = (file: File, onProgress: (progress: number) => void) =>
-  Effect.gen(function* () {
-    if (!isMediaFile(file)) {
-      return yield* new VideoToMp3Error({ message: "Choose a video or audio file." })
-    }
+const program = Effect.fn("VideoToMp3.process")(function* (
+  file: File,
+  onProgress: (progress: number) => void,
+) {
+  if (!isMediaFile(file)) {
+    return yield* new VideoToMp3Error({ message: "Choose a video or audio file." })
+  }
 
-    if (file.size === 0 || file.size > MAX_VIDEO_BYTES) {
-      return yield* new VideoToMp3Error({
-        message:
-          file.size === 0
-            ? "This media file is empty."
-            : `Video and audio files can be at most ${MAX_VIDEO_BYTES / 1024 / 1024} MB.`,
-      })
-    }
-
-    const bytes = yield* Effect.tryPromise({
-      try: () => convertInWorker(file, onProgress),
-      catch: (cause) =>
-        new VideoToMp3Error({
-          message: errorMessage(
-            typeof cause === "string" &&
-              ["no-audio", "unsupported", "memory", "processing", "worker", "canceled"].includes(
-                cause,
-              )
-              ? (cause as WorkerErrorCode)
-              : "processing",
-          ),
-        }),
+  if (file.size === 0 || file.size > MAX_VIDEO_BYTES) {
+    return yield* new VideoToMp3Error({
+      message:
+        file.size === 0
+          ? "This media file is empty."
+          : `Video and audio files can be at most ${MAX_VIDEO_BYTES / 1024 / 1024} MB.`,
     })
-    const blob = new Blob([bytes], { type: "audio/mpeg" })
-    const fileName = file.name.replace(/\.[^.]+$/, "") || "audio"
+  }
 
-    return {
-      blob,
-      fileName: `${fileName}.mp3`,
-      inputBytes: file.size,
-      outputBytes: blob.size,
-    }
+  const bytes = yield* Effect.tryPromise({
+    try: () => convertInWorker(file, onProgress),
+    catch: (cause) =>
+      new VideoToMp3Error({
+        message: errorMessage(
+          typeof cause === "string" &&
+            ["no-audio", "unsupported", "memory", "processing", "worker", "canceled"].includes(
+              cause,
+            )
+            ? (cause as WorkerErrorCode)
+            : "processing",
+        ),
+      }),
   })
+  const blob = new Blob([bytes], { type: "audio/mpeg" })
+  const fileName = file.name.replace(/\.[^.]+$/, "") || "audio"
+
+  return {
+    blob,
+    fileName: `${fileName}.mp3`,
+    inputBytes: file.size,
+    outputBytes: blob.size,
+  }
+})
 
 export const convertVideoToMp3 = (
   file: File,

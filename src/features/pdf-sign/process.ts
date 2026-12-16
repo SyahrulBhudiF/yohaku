@@ -7,11 +7,14 @@ import type { SignaturePlacement } from "@/libs/utils/pdf/sign"
 export type { SignaturePlacement } from "@/libs/utils/pdf/sign"
 
 /** Encrypted PDFs are not supported. */
-export const signPdf = (file: File, placements: readonly SignaturePlacement[]): Promise<Blob> =>
-  runEffect(
-    Effect.gen(function* () {
-      const processor = yield* PdfProcessor
+const signPdfProgram = Effect.fn("PdfSign.process")(function* (
+  file: File,
+  placements: readonly SignaturePlacement[],
+) {
+  const processor = yield* PdfProcessor
 
-      return yield* processor.sign(file, placements)
-    }),
-  )
+  return yield* processor.sign(file, placements)
+})
+
+export const signPdf = (file: File, placements: readonly SignaturePlacement[]): Promise<Blob> =>
+  runEffect(signPdfProgram(file, placements))

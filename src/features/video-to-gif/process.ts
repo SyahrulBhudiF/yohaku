@@ -155,6 +155,86 @@ const errorMessage = (code: WorkerErrorCode) => {
   }
 }
 
+const convertProgram = Effect.fn("VideoToGif.process")(function* (
+  file: File,
+  options: unknown,
+  onProgress: (progress: number) => void,
+) {
+  const values = yield* Effect.mapError(
+    Schema.decodeUnknownEffect(VideoGifFormSchema)(options),
+    () => new VideoToGifError({ message: "Choose valid trim and GIF settings." }),
+  )
+
+  if (!isVideoFile(file)) {
+    return yield* new VideoToGifError({ message: "Choose a video file." })
+  }
+
+  if (file.size === 0 || file.size > MAX_VIDEO_GIF_INPUT_BYTES) {
+    return yield* new VideoToGifError({
+      message:
+        file.size === 0
+          ? "This video file is empty."
+          : `Video files can be at most ${MAX_VIDEO_GIF_INPUT_BYTES / 1024 / 1024} MB.`,
+    })
+  }
+
+  const clipDuration = values.endSeconds - values.startSeconds
+
+  if (
+    clipDuration <= 0 ||
+    clipDuration > MAX_VIDEO_GIF_SECONDS ||
+    Math.ceil(clipDuration * values.fps) > MAX_VIDEO_GIF_FRAMES
+  ) {
+    return yield* new VideoToGifError({
+      message: `Choose an end time after the start time, within a ${MAX_VIDEO_GIF_SECONDS}-second clip and ${MAX_VIDEO_GIF_FRAMES} frames.`,
+    })
+  }
+
+  const bytes = yield* Effect.tryPromise({
+    try: () => convertInWorker(file, values, onProgress),
+    catch: (cause) =>
+      new VideoToGifError({
+        message: errorMessage(
+          typeof cause === "string" &&
+            [
+              "unsupported",
+              "duration",
+              "too-many-frames",
+              "memory",
+              "invalid-output",
+              "processing",
+              "worker",
+              "canceled",
+            ].includes(cause)
+            ? (cause as WorkerErrorCode)
+            : "processing",
+        ),
+      }),
+  })
+
+  if (
+    bytes.byteLength === 0 ||
+    bytes.byteLength > MAX_VIDEO_GIF_OUTPUT_BYTES ||
+    !isAnimatedGif(new Uint8Array(bytes))
+  ) {
+    return yield* new VideoToGifError({
+      message: "The conversion did not produce a valid animated GIF.",
+    })
+  }
+
+  const blob = new Blob([bytes], { type: "image/gif" })
+  const baseName = file.name.replace(/\.[^.]+$/, "") || "video"
+
+  return yield* Schema.decodeEffect(VideoToGifOutputSchema)({
+    blob,
+    fileName: `${baseName}.gif`,
+    inputBytes: file.size,
+    outputBytes: blob.size,
+  }).pipe(
+    Effect.mapError(() => new VideoToGifError({ message: "Could not create the GIF output." })),
+  )
+})
+
 export const convertVideoToGif = (
   file: File,
   options: unknown,
@@ -162,85 +242,6 @@ export const convertVideoToGif = (
   signal?: AbortSignal,
 ): Promise<VideoToGifOutput> =>
   withCancel(
-    () =>
-      runEffect(
-        Effect.gen(function* () {
-          const values = yield* Effect.mapError(
-            Schema.decodeUnknownEffect(VideoGifFormSchema)(options),
-            () => new VideoToGifError({ message: "Choose valid trim and GIF settings." }),
-          )
-
-          if (!isVideoFile(file)) {
-            return yield* new VideoToGifError({ message: "Choose a video file." })
-          }
-
-          if (file.size === 0 || file.size > MAX_VIDEO_GIF_INPUT_BYTES) {
-            return yield* new VideoToGifError({
-              message:
-                file.size === 0
-                  ? "This video file is empty."
-                  : `Video files can be at most ${MAX_VIDEO_GIF_INPUT_BYTES / 1024 / 1024} MB.`,
-            })
-          }
-
-          const clipDuration = values.endSeconds - values.startSeconds
-
-          if (
-            clipDuration <= 0 ||
-            clipDuration > MAX_VIDEO_GIF_SECONDS ||
-            Math.ceil(clipDuration * values.fps) > MAX_VIDEO_GIF_FRAMES
-          ) {
-            return yield* new VideoToGifError({
-              message: `Choose an end time after the start time, within a ${MAX_VIDEO_GIF_SECONDS}-second clip and ${MAX_VIDEO_GIF_FRAMES} frames.`,
-            })
-          }
-
-          const bytes = yield* Effect.tryPromise({
-            try: () => convertInWorker(file, values, onProgress),
-            catch: (cause) =>
-              new VideoToGifError({
-                message: errorMessage(
-                  typeof cause === "string" &&
-                    [
-                      "unsupported",
-                      "duration",
-                      "too-many-frames",
-                      "memory",
-                      "invalid-output",
-                      "processing",
-                      "worker",
-                      "canceled",
-                    ].includes(cause)
-                    ? (cause as WorkerErrorCode)
-                    : "processing",
-                ),
-              }),
-          })
-
-          if (
-            bytes.byteLength === 0 ||
-            bytes.byteLength > MAX_VIDEO_GIF_OUTPUT_BYTES ||
-            !isAnimatedGif(new Uint8Array(bytes))
-          ) {
-            return yield* new VideoToGifError({
-              message: "The conversion did not produce a valid animated GIF.",
-            })
-          }
-
-          const blob = new Blob([bytes], { type: "image/gif" })
-          const baseName = file.name.replace(/\.[^.]+$/, "") || "video"
-
-          return yield* Schema.decodeEffect(VideoToGifOutputSchema)({
-            blob,
-            fileName: `${baseName}.gif`,
-            inputBytes: file.size,
-            outputBytes: blob.size,
-          }).pipe(
-            Effect.mapError(
-              () => new VideoToGifError({ message: "Could not create the GIF output." }),
-            ),
-          )
-        }).pipe(interruptOnAbort(signal)),
-      ),
+    () => runEffect(convertProgram(file, options, onProgress).pipe(interruptOnAbort(signal))),
     signal,
   )

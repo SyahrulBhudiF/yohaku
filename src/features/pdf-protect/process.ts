@@ -56,48 +56,48 @@ const createOutput = (
   return output instanceof Blob ? { ...metadata, blob: output } : { ...metadata, url: output.url }
 }
 
-export const protectPdfFile = (input: PdfProtectInput): Promise<PdfProtectionOutput> =>
-  runEffect(
-    Effect.gen(function* () {
-      const fileError = validateFile(input.file)
+const protectPdfFileProgram = Effect.fn("PdfProtect.protect")(function* (input: PdfProtectInput) {
+  const fileError = validateFile(input.file)
 
-      if (fileError) return yield* fileError
+  if (fileError) return yield* fileError
 
-      const values = yield* Schema.decodeEffect(PdfProtectFormSchema)(input).pipe(
-        Effect.mapError(
-          () => new PdfEncryptionError({ message: "Use a password between 8 and 128 characters." }),
-        ),
-      )
-
-      if (values.password !== values.confirmation) {
-        return yield* new PdfEncryptionError({ message: "The passwords do not match." })
-      }
-
-      const processor = yield* PdfProcessor
-      const bytes = yield* processor.protect(input.file, values.password)
-
-      return createOutput(input.file, bytes, "protected")
-    }),
+  const values = yield* Schema.decodeEffect(PdfProtectFormSchema)(input).pipe(
+    Effect.mapError(
+      () => new PdfEncryptionError({ message: "Use a password between 8 and 128 characters." }),
+    ),
   )
+
+  if (values.password !== values.confirmation) {
+    return yield* new PdfEncryptionError({ message: "The passwords do not match." })
+  }
+
+  const processor = yield* PdfProcessor
+  const bytes = yield* processor.protect(input.file, values.password)
+
+  return createOutput(input.file, bytes, "protected")
+})
+
+export const protectPdfFile = (input: PdfProtectInput): Promise<PdfProtectionOutput> =>
+  runEffect(protectPdfFileProgram(input))
+
+const unlockPdfFileProgram = Effect.fn("PdfProtect.unlock")(function* (input: PdfUnlockInput) {
+  const fileError = validateFile(input.file)
+
+  if (fileError) return yield* fileError
+
+  const values = yield* Schema.decodeEffect(PdfUnlockFormSchema)(input).pipe(
+    Effect.mapError(
+      () => new PdfPasswordError({ message: "Enter a password up to 128 characters long." }),
+    ),
+  )
+  const processor = yield* PdfProcessor
+  const bytes = yield* processor.unlock(input.file, values.password)
+
+  return createOutput(input.file, bytes, "unlocked")
+})
 
 export const unlockPdfFile = (input: PdfUnlockInput): Promise<PdfProtectionOutput> =>
-  runEffect(
-    Effect.gen(function* () {
-      const fileError = validateFile(input.file)
-
-      if (fileError) return yield* fileError
-
-      const values = yield* Schema.decodeEffect(PdfUnlockFormSchema)(input).pipe(
-        Effect.mapError(
-          () => new PdfPasswordError({ message: "Enter a password up to 128 characters long." }),
-        ),
-      )
-      const processor = yield* PdfProcessor
-      const bytes = yield* processor.unlock(input.file, values.password)
-
-      return createOutput(input.file, bytes, "unlocked")
-    }),
-  )
+  runEffect(unlockPdfFileProgram(input))
 
 export type PdfProtectionError =
   | PdfDecryptionError

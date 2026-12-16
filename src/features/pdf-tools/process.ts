@@ -175,39 +175,39 @@ export interface MergePdfOutput {
   readonly pages: number
 }
 
+const mergePdfPagesProgram = Effect.fn("PdfTools.merge")(function* (input: MergePdfInput) {
+  const processor = yield* PdfProcessor
+  const filesById = new Map(input.files.map((file) => [file.id, file]))
+  const pages: Array<PdfMergePage> = []
+
+  for (const page of input.pages) {
+    const file = filesById.get(page.fileId)
+
+    if (!file) {
+      return yield* new PdfProcessingError({ message: "A selected PDF is missing." })
+    }
+
+    pages.push({
+      fileId: page.fileId,
+      file: file.file,
+      pageNumber: page.pageNumber,
+      password: file.password,
+    })
+  }
+
+  const data = yield* processor.mergePages(pages)
+
+  return {
+    blob: new Blob([data], { type: "application/pdf" }),
+    fileName: "merged.pdf",
+    bytes: data.byteLength,
+    inputBytes: input.files.reduce((total, file) => total + file.size, 0),
+    pages: input.pages.length,
+  }
+})
+
 export const mergePdfPages = (input: MergePdfInput): Promise<MergePdfOutput> =>
-  runEffect(
-    Effect.gen(function* () {
-      const processor = yield* PdfProcessor
-      const filesById = new Map(input.files.map((file) => [file.id, file]))
-      const pages: Array<PdfMergePage> = []
-
-      for (const page of input.pages) {
-        const file = filesById.get(page.fileId)
-
-        if (!file) {
-          return yield* new PdfProcessingError({ message: "A selected PDF is missing." })
-        }
-
-        pages.push({
-          fileId: page.fileId,
-          file: file.file,
-          pageNumber: page.pageNumber,
-          password: file.password,
-        })
-      }
-
-      const data = yield* processor.mergePages(pages)
-
-      return {
-        blob: new Blob([data], { type: "application/pdf" }),
-        fileName: "merged.pdf",
-        bytes: data.byteLength,
-        inputBytes: input.files.reduce((total, file) => total + file.size, 0),
-        pages: input.pages.length,
-      }
-    }),
-  )
+  runEffect(mergePdfPagesProgram(input))
 
 export interface SplitPdfInput {
   readonly file: PdfFileEntry
@@ -227,98 +227,100 @@ export interface SplitPdfOutput {
 
 const fileBaseName = (name: string) => name.replace(/\.pdf$/i, "") || "pdf"
 
+const splitPdfProgram = Effect.fn("PdfTools.split")(function* (input: SplitPdfInput) {
+  const processor = yield* PdfProcessor
+  const request =
+    input.mode === "ranges"
+      ? {
+          mode: "ranges" as const,
+          file: input.file.file,
+          ranges: input.ranges,
+          password: input.file.password,
+        }
+      : {
+          mode: "chunks" as const,
+          file: input.file.file,
+          pagesPerFile: input.mode === "every" ? 1 : input.pagesPerFile,
+          password: input.file.password,
+        }
+  const outputs = yield* processor.split(request)
+
+  if (outputs.length === 0) {
+    return yield* new PdfProcessingError({ message: "This split produced no files." })
+  }
+
+  if (outputs.length > MAX_SPLIT_OUTPUTS) {
+    return yield* new PdfProcessingError({
+      message: `A split can create at most ${MAX_SPLIT_OUTPUTS} files.`,
+    })
+  }
+
+  if (outputs.length === 1) {
+    const only = outputs[0]
+
+    if (!only) {
+      return yield* new PdfProcessingError({ message: "This split produced no files." })
+    }
+
+    return {
+      blob: new Blob([only.data], { type: "application/pdf" }),
+      fileName: only.name,
+      bytes: only.data.byteLength,
+      inputBytes: input.file.size,
+      pages: input.file.pageCount,
+      outputs: 1,
+    }
+  }
+
+  const writer = createZipWriter()
+
+  for (const output of outputs) {
+    writer.add(output.name, output.data)
+  }
+
+  const archive = writer.finish()
+
+  if (writer.error()) {
+    return yield* new PdfProcessingError({ message: "Could not package the split PDFs." })
+  }
+
+  return {
+    blob: archive,
+    fileName: `${fileBaseName(input.file.name)}-split.zip`,
+    bytes: archive.size,
+    inputBytes: input.file.size,
+    pages: input.file.pageCount,
+    outputs: outputs.length,
+  }
+})
+
 export const splitPdf = (input: SplitPdfInput): Promise<SplitPdfOutput> =>
-  runEffect(
-    Effect.gen(function* () {
-      const processor = yield* PdfProcessor
-      const request =
-        input.mode === "ranges"
-          ? {
-              mode: "ranges" as const,
-              file: input.file.file,
-              ranges: input.ranges,
-              password: input.file.password,
-            }
-          : {
-              mode: "chunks" as const,
-              file: input.file.file,
-              pagesPerFile: input.mode === "every" ? 1 : input.pagesPerFile,
-              password: input.file.password,
-            }
-      const outputs = yield* processor.split(request)
-
-      if (outputs.length === 0) {
-        return yield* new PdfProcessingError({ message: "This split produced no files." })
-      }
-
-      if (outputs.length > MAX_SPLIT_OUTPUTS) {
-        return yield* new PdfProcessingError({
-          message: `A split can create at most ${MAX_SPLIT_OUTPUTS} files.`,
-        })
-      }
-
-      if (outputs.length === 1) {
-        const only = outputs[0]
-
-        if (!only) {
-          return yield* new PdfProcessingError({ message: "This split produced no files." })
-        }
-
-        return {
-          blob: new Blob([only.data], { type: "application/pdf" }),
-          fileName: only.name,
-          bytes: only.data.byteLength,
-          inputBytes: input.file.size,
-          pages: input.file.pageCount,
-          outputs: 1,
-        }
-      }
-
-      const writer = createZipWriter()
-
-      for (const output of outputs) {
-        writer.add(output.name, output.data)
-      }
-
-      const archive = writer.finish()
-
-      if (writer.error()) {
-        return yield* new PdfProcessingError({ message: "Could not package the split PDFs." })
-      }
-
-      return {
-        blob: archive,
-        fileName: `${fileBaseName(input.file.name)}-split.zip`,
-        bytes: archive.size,
-        inputBytes: input.file.size,
-        pages: input.file.pageCount,
-        outputs: outputs.length,
-      }
-    }),
-  )
+  runEffect(splitPdfProgram(input))
 
 export interface ExtractPdfPagesInput {
   readonly file: PdfFileEntry
   readonly pages: ReadonlyArray<number>
 }
 
-export const extractPdfPages = (input: ExtractPdfPagesInput): Promise<SplitPdfOutput> =>
-  runEffect(
-    Effect.gen(function* () {
-      const processor = yield* PdfProcessor
-      const blob = yield* processor.extractPages(input.file.file, input.pages, input.file.password)
-      const base = input.file.name.replace(/\.pdf$/i, "") || "pdf"
+const extractPdfPagesProgram = Effect.fn("PdfTools.extract")(function* (
+  input: ExtractPdfPagesInput,
+) {
+  const processor = yield* PdfProcessor
+  const blob = yield* processor.extractPages(input.file.file, input.pages, input.file.password)
+  const base = input.file.name.replace(/\.pdf$/i, "") || "pdf"
 
-      return {
-        blob: new Blob([blob], { type: "application/pdf" }),
-        fileName: `${base}-pages.pdf`,
-        bytes: blob.byteLength,
-        inputBytes: input.file.size,
-        pages: input.pages.length,
-        outputs: 1,
-      }
-    }),
-  )
+  return {
+    blob: new Blob([blob], { type: "application/pdf" }),
+    fileName: `${base}-pages.pdf`,
+    bytes: blob.byteLength,
+    inputBytes: input.file.size,
+    pages: input.pages.length,
+    outputs: 1,
+  }
+})
+
+export const extractPdfPages = (input: ExtractPdfPagesInput): Promise<SplitPdfOutput> =>
+  runEffect(extractPdfPagesProgram(input))
 
 export interface RenderPdfImagesInput {
   readonly file: PdfFileEntry
@@ -343,187 +345,189 @@ interface EncodedPage {
   readonly data: Uint8Array<ArrayBuffer>
 }
 
-export const renderPdfImages = (input: RenderPdfImagesInput): Promise<RenderPdfImagesOutput> =>
-  runEffect(
-    Effect.gen(function* () {
-      const loaded = yield* Effect.tryPromise({
-        try: () => getPdfDocument(input.file.id, input.file.file, input.file.password),
-        catch: (cause) => new PdfProcessingError({ message: "Could not open this PDF.", cause }),
+const renderPdfImagesProgram = Effect.fn("PdfTools.renderImages")(function* (
+  input: RenderPdfImagesInput,
+) {
+  const loaded = yield* Effect.tryPromise({
+    try: () => getPdfDocument(input.file.id, input.file.file, input.file.password),
+    catch: (cause) => new PdfProcessingError({ message: "Could not open this PDF.", cause }),
+  })
+  const { canvasToBlob, createPdfRenderCanvas, renderPdfPage, renderPdfPageToCanvas } =
+    yield* Effect.tryPromise({
+      try: () => import("@/libs/utils/pdf/pdfjs"),
+      catch: (cause) =>
+        new PdfProcessingError({ message: "Could not load the PDF renderer.", cause }),
+    })
+  const pages = [...new Set(input.pages)].sort((a, b) => a - b)
+
+  if (pages.length === 0) {
+    return yield* new PdfProcessingError({ message: "Choose at least one page." })
+  }
+
+  if (pages.length > MAX_PDF_IMAGE_PAGES) {
+    return yield* new PdfProcessingError({
+      message: `PDF to image supports at most ${MAX_PDF_IMAGE_PAGES} pages per run.`,
+    })
+  }
+
+  for (const pageNumber of pages) {
+    if (!Number.isInteger(pageNumber) || pageNumber < 1 || pageNumber > loaded.pageCount) {
+      return yield* new PdfProcessingError({
+        message: `Page ${pageNumber} is outside this PDF.`,
       })
-      const { canvasToBlob, createPdfRenderCanvas, renderPdfPage, renderPdfPageToCanvas } =
-        yield* Effect.tryPromise({
-          try: () => import("@/libs/utils/pdf/pdfjs"),
-          catch: (cause) =>
-            new PdfProcessingError({ message: "Could not load the PDF renderer.", cause }),
-        })
-      const pages = [...new Set(input.pages)].sort((a, b) => a - b)
+    }
+  }
 
-      if (pages.length === 0) {
-        return yield* new PdfProcessingError({ message: "Choose at least one page." })
-      }
+  const scale = input.dpi / 72
+  const padding = String(loaded.pageCount).length
+  const base = input.file.name.replace(/\.pdf$/i, "") || "pdf"
+  const processor = yield* ImageProcessor
+  const canvas = createPdfRenderCanvas()
 
-      if (pages.length > MAX_PDF_IMAGE_PAGES) {
+  if (!canvas) {
+    return yield* new PdfProcessingError({ message: "PDF rendering needs a browser." })
+  }
+
+  const writer = createZipWriter()
+  const firstPage: Array<EncodedPage> = []
+  let count = 0
+  const addPage = (output: EncodedPage) => {
+    if (firstPage.length === 0) {
+      firstPage.push(output)
+    }
+
+    count += 1
+    writer.add(output.name, output.data)
+  }
+  const mimeType = IMAGE_MIME[input.format]
+  const native = input.format === "png" || input.format === "jpeg"
+
+  if (native) {
+    const quality = input.quality / 100
+
+    for (const pageNumber of pages) {
+      const target = yield* Effect.tryPromise({
+        try: () => renderPdfPageToCanvas(loaded.document, pageNumber, scale, canvas),
+        catch: (cause) =>
+          new PdfProcessingError({ message: `Could not render page ${pageNumber}.`, cause }),
+      })
+
+      if (!target) {
         return yield* new PdfProcessingError({
-          message: `PDF to image supports at most ${MAX_PDF_IMAGE_PAGES} pages per run.`,
+          message: `Page ${pageNumber} is too large at ${input.dpi} DPI. Try a lower resolution.`,
         })
       }
 
-      for (const pageNumber of pages) {
-        if (!Number.isInteger(pageNumber) || pageNumber < 1 || pageNumber > loaded.pageCount) {
-          return yield* new PdfProcessingError({
-            message: `Page ${pageNumber} is outside this PDF.`,
-          })
+      const blob = yield* Effect.tryPromise({
+        try: () => canvasToBlob(target, mimeType, quality),
+        catch: (cause) =>
+          new PdfProcessingError({ message: `Could not encode page ${pageNumber}.`, cause }),
+      })
+
+      if (!blob) {
+        return yield* new PdfProcessingError({
+          message: `Could not encode page ${pageNumber} as ${input.format.toUpperCase()}.`,
+        })
+      }
+
+      const data = new Uint8Array(
+        yield* Effect.tryPromise({
+          try: () => blob.arrayBuffer(),
+          catch: (cause) =>
+            new PdfProcessingError({ message: `Could not read page ${pageNumber}.`, cause }),
+        }),
+      )
+
+      addPage({
+        name: `${base}-page-${String(pageNumber).padStart(padding, "0")}.${IMAGE_EXTENSION[input.format]}`,
+        data,
+      })
+    }
+  } else {
+    const maxInFlight = imageWorkerLimit()
+    const fibers: Array<Fiber.Fiber<EncodedPage, PdfProcessingError>> = []
+
+    for (const pageNumber of pages) {
+      if (fibers.length >= maxInFlight) {
+        const oldest = fibers.shift()
+
+        if (oldest) {
+          addPage(yield* Fiber.join(oldest))
         }
       }
 
-      const scale = input.dpi / 72
-      const padding = String(loaded.pageCount).length
-      const base = input.file.name.replace(/\.pdf$/i, "") || "pdf"
-      const processor = yield* ImageProcessor
-      const canvas = createPdfRenderCanvas()
+      const image = yield* Effect.tryPromise({
+        try: () => renderPdfPage(loaded.document, pageNumber, scale, canvas),
+        catch: (cause) =>
+          new PdfProcessingError({ message: `Could not render page ${pageNumber}.`, cause }),
+      })
 
-      if (!canvas) {
-        return yield* new PdfProcessingError({ message: "PDF rendering needs a browser." })
+      if (!image) {
+        return yield* new PdfProcessingError({
+          message: `Page ${pageNumber} is too large at ${input.dpi} DPI. Try a lower resolution.`,
+        })
       }
 
-      const writer = createZipWriter()
-      const firstPage: Array<EncodedPage> = []
-      let count = 0
-      const addPage = (output: EncodedPage) => {
-        if (firstPage.length === 0) {
-          firstPage.push(output)
-        }
-
-        count += 1
-        writer.add(output.name, output.data)
-      }
-      const mimeType = IMAGE_MIME[input.format]
-      const native = input.format === "png" || input.format === "jpeg"
-
-      if (native) {
-        const quality = input.quality / 100
-
-        for (const pageNumber of pages) {
-          const target = yield* Effect.tryPromise({
-            try: () => renderPdfPageToCanvas(loaded.document, pageNumber, scale, canvas),
-            catch: (cause) =>
-              new PdfProcessingError({ message: `Could not render page ${pageNumber}.`, cause }),
-          })
-
-          if (!target) {
-            return yield* new PdfProcessingError({
-              message: `Page ${pageNumber} is too large at ${input.dpi} DPI. Try a lower resolution.`,
-            })
-          }
-
-          const blob = yield* Effect.tryPromise({
-            try: () => canvasToBlob(target, mimeType, quality),
-            catch: (cause) =>
-              new PdfProcessingError({ message: `Could not encode page ${pageNumber}.`, cause }),
-          })
-
-          if (!blob) {
-            return yield* new PdfProcessingError({
+      const name = `${base}-page-${String(pageNumber).padStart(padding, "0")}.${IMAGE_EXTENSION[input.format]}`
+      const encode = processor.encode(image, input.format, input.quality).pipe(
+        Effect.mapError(
+          () =>
+            new PdfProcessingError({
               message: `Could not encode page ${pageNumber} as ${input.format.toUpperCase()}.`,
-            })
-          }
-
-          const data = new Uint8Array(
-            yield* Effect.tryPromise({
-              try: () => blob.arrayBuffer(),
-              catch: (cause) =>
-                new PdfProcessingError({ message: `Could not read page ${pageNumber}.`, cause }),
             }),
-          )
+        ),
+        Effect.map((data) => ({ name, data })),
+      )
 
-          addPage({
-            name: `${base}-page-${String(pageNumber).padStart(padding, "0")}.${IMAGE_EXTENSION[input.format]}`,
-            data,
-          })
-        }
-      } else {
-        const maxInFlight = imageWorkerLimit()
-        const fibers: Array<Fiber.Fiber<EncodedPage, PdfProcessingError>> = []
+      fibers.push(yield* Effect.forkChild(encode))
+    }
 
-        for (const pageNumber of pages) {
-          if (fibers.length >= maxInFlight) {
-            const oldest = fibers.shift()
+    for (const fiber of fibers) {
+      addPage(yield* Fiber.join(fiber))
+    }
+  }
 
-            if (oldest) {
-              addPage(yield* Fiber.join(oldest))
-            }
-          }
+  canvas.width = 0
+  canvas.height = 0
 
-          const image = yield* Effect.tryPromise({
-            try: () => renderPdfPage(loaded.document, pageNumber, scale, canvas),
-            catch: (cause) =>
-              new PdfProcessingError({ message: `Could not render page ${pageNumber}.`, cause }),
-          })
+  const first = firstPage[0]
 
-          if (!image) {
-            return yield* new PdfProcessingError({
-              message: `Page ${pageNumber} is too large at ${input.dpi} DPI. Try a lower resolution.`,
-            })
-          }
+  if (!first) {
+    return yield* new PdfProcessingError({ message: "This PDF has no pages." })
+  }
 
-          const name = `${base}-page-${String(pageNumber).padStart(padding, "0")}.${IMAGE_EXTENSION[input.format]}`
-          const encode = processor.encode(image, input.format, input.quality).pipe(
-            Effect.mapError(
-              () =>
-                new PdfProcessingError({
-                  message: `Could not encode page ${pageNumber} as ${input.format.toUpperCase()}.`,
-                }),
-            ),
-            Effect.map((data) => ({ name, data })),
-          )
+  const preview = isPreviewableImageMime(mimeType)
+    ? { blob: new Blob([first.data], { type: mimeType }), mimeType }
+    : null
 
-          fibers.push(yield* Effect.forkChild(encode))
-        }
+  if (count === 1) {
+    return {
+      blob: new Blob([first.data], { type: mimeType }),
+      fileName: `${base}.${IMAGE_EXTENSION[input.format]}`,
+      bytes: first.data.byteLength,
+      inputBytes: input.file.size,
+      images: 1,
+      mimeType,
+      preview,
+    }
+  }
 
-        for (const fiber of fibers) {
-          addPage(yield* Fiber.join(fiber))
-        }
-      }
+  const archive = writer.finish()
 
-      canvas.width = 0
-      canvas.height = 0
+  if (writer.error()) {
+    return yield* new PdfProcessingError({ message: "Could not package the images." })
+  }
 
-      const first = firstPage[0]
+  return {
+    blob: archive,
+    fileName: `${base}-images.zip`,
+    bytes: archive.size,
+    inputBytes: input.file.size,
+    images: count,
+    mimeType: "application/zip",
+    preview,
+  }
+})
 
-      if (!first) {
-        return yield* new PdfProcessingError({ message: "This PDF has no pages." })
-      }
-
-      const preview = isPreviewableImageMime(mimeType)
-        ? { blob: new Blob([first.data], { type: mimeType }), mimeType }
-        : null
-
-      if (count === 1) {
-        return {
-          blob: new Blob([first.data], { type: mimeType }),
-          fileName: `${base}.${IMAGE_EXTENSION[input.format]}`,
-          bytes: first.data.byteLength,
-          inputBytes: input.file.size,
-          images: 1,
-          mimeType,
-          preview,
-        }
-      }
-
-      const archive = writer.finish()
-
-      if (writer.error()) {
-        return yield* new PdfProcessingError({ message: "Could not package the images." })
-      }
-
-      return {
-        blob: archive,
-        fileName: `${base}-images.zip`,
-        bytes: archive.size,
-        inputBytes: input.file.size,
-        images: count,
-        mimeType: "application/zip",
-        preview,
-      }
-    }),
-  )
+export const renderPdfImages = (input: RenderPdfImagesInput): Promise<RenderPdfImagesOutput> =>
+  runEffect(renderPdfImagesProgram(input))

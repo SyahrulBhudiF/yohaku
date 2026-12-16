@@ -541,11 +541,14 @@ const downloadMergedVideo = (
     }
   })
 
-export const downloadSocialMedia = (
+export const downloadSocialMedia: (
   request: SocialMediaDownloadRequest,
   onProgress: (progress: DownloadProgress) => void,
-): Effect.Effect<SocialMediaDownloadResult, SocialMediaDownloaderError | VideoToMp3Error> =>
-  Effect.gen(function* () {
+) => Effect.Effect<SocialMediaDownloadResult, SocialMediaDownloaderError | VideoToMp3Error> =
+  Effect.fn("SocialMedia.download")(function* (
+    request: SocialMediaDownloadRequest,
+    onProgress: (progress: DownloadProgress) => void,
+  ) {
     if (request.merge) {
       return yield* downloadMergedVideo({ ...request, merge: request.merge }, onProgress)
     }
