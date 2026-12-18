@@ -120,7 +120,7 @@ repos/                    Vendored upstream source (read-only)
 
 ## Effect-TS Pattern
 
-Installed version is effect 4.1.5. Use `Context.Service` (not `ServiceMap`) and
+Installed version is effect 4.2.1. Use `Context.Service` (not `ServiceMap`) and
 `Schema.TaggedError` (not `TaggedErrorClass`, which this version lacks).
 
 ```ts
