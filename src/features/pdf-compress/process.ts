@@ -11,6 +11,11 @@ import {
   type CompressPdfInput,
   type CompressPdfOutput,
 } from "@/libs/schemas/pdf"
+import { preloadPdfCompression } from "@/libs/utils/pdf/qpdf"
+
+export const preloadPdfCompressor = (): void => {
+  preloadPdfCompression()
+}
 
 const compressFile = Effect.fn("PdfCompress.file")(function* (
   file: File,
@@ -31,7 +36,10 @@ const compressFile = Effect.fn("PdfCompress.file")(function* (
     })
   }
 
-  const { data, inputBytes, outputBytes, pages } = yield* compress(file, { password, quality })
+  const { data, inputBytes, outputBytes, pages, recompressedImages, encrypted } = yield* compress(
+    file,
+    { password, quality },
+  )
 
   return {
     blob: new Blob([data], { type: "application/pdf" }),
@@ -39,6 +47,9 @@ const compressFile = Effect.fn("PdfCompress.file")(function* (
     inputBytes,
     outputBytes,
     pages,
+    quality,
+    recompressedImages,
+    encrypted,
   } satisfies CompressPdfOutput
 })
 

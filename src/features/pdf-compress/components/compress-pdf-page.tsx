@@ -235,6 +235,17 @@ export function CompressPdfPage() {
             {formatBytes(result.inputBytes)} → {formatBytes(result.outputBytes)} · {result.pages}{" "}
             {id ? "halaman" : result.pages === 1 ? "page" : "pages"}
           </p>
+          {result.quality < 100 && result.recompressedImages === 0 && (
+            <p className="mt-1 text-xs opacity-80">
+              {result.encrypted
+                ? id
+                  ? "PDF yang dilindungi kata sandi hanya memakai optimasi lossless agar perlindungannya tetap terjaga."
+                  : "Password-protected PDFs use lossless optimization only to keep protection intact."
+                : id
+                  ? "Tidak ada gambar di dalam PDF yang dapat diperkecil lagi, jadi hanya optimasi lossless yang diterapkan."
+                  : "No embedded images could be reduced further, so only lossless optimization was applied."}
+            </p>
+          )}
           <Button
             className="mt-3"
             render={

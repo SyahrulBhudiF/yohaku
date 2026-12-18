@@ -4,19 +4,23 @@ import { encodeTiff } from "./tiff"
 
 type Encoder = (image: ImageData, quality: number) => Promise<Uint8Array<ArrayBuffer>>
 
+// Baseline halves encode time; progressive scan optimization buys ~1% smaller files.
+export const encodeJpeg = async (image: ImageData, quality: number, grayscale = false) => {
+  const encode = (await import("@jsquash/jpeg/encode")).default
+
+  return new Uint8Array(
+    await encode(image, {
+      quality,
+      progressive: false,
+      // MozJpegColorSpace.GRAYSCALE is a type-only const enum in @jsquash/jpeg.
+      ...(grayscale ? { color_space: 1 } : {}),
+    }),
+  )
+}
+
 const encoders: Record<ImageFormat, Encoder> = {
   png: async (image) => new Uint8Array(await (await import("@jsquash/png/encode")).default(image)),
-  // Baseline halves encode time; progressive scan optimization buys ~1%
-  // smaller files for twice the CPU.
-  jpeg: async (image, quality) =>
-    new Uint8Array(
-      await (
-        await import("@jsquash/jpeg/encode")
-      ).default(image, {
-        quality,
-        progressive: false,
-      }),
-    ),
+  jpeg: encodeJpeg,
   // `method` is libwebp's effort level. 2 encodes ~2x faster than the default 4
   // with no meaningful size change at this quality.
   webp: async (image, quality) =>

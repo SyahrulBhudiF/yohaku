@@ -236,6 +236,8 @@ export interface PdfCompressionResult {
   readonly inputBytes: number
   readonly outputBytes: number
   readonly pages: number
+  readonly recompressedImages: number
+  readonly encrypted: boolean
 }
 
 export interface PdfCompressOptions {
@@ -251,28 +253,47 @@ const compressionStartupError = (cause: unknown) =>
   })
 
 const recompressImages = async (
-  file: File,
   bytes: Uint8Array<ArrayBuffer>,
   quality: number,
-): Promise<Uint8Array<ArrayBuffer>> => {
+): Promise<{ readonly bytes: Uint8Array<ArrayBuffer> | null; readonly recompressed: number }> => {
   try {
     if (typeof Worker === "undefined") {
       const { recompressPdfImages } = await import("./recompress-images")
+      const result = await recompressPdfImages(bytes, quality)
 
-      return (await recompressPdfImages(bytes, quality)).bytes
+      return result.recompressed > 0
+        ? { bytes: result.bytes, recompressed: result.recompressed }
+        : { bytes: null, recompressed: 0 }
     }
 
     const { recompressPdfImagesInWorker } = await import("./recompress-images-worker-client")
     const result = await recompressPdfImagesInWorker(bytes, quality)
 
-    if (result.ok) {
-      return result.bytes
+    if (result.ok && result.bytes !== null && result.recompressed > 0) {
+      return { bytes: result.bytes, recompressed: result.recompressed }
     }
   } catch {
     // Fall back to the lossless qpdf pass below.
   }
 
-  return new Uint8Array(await file.arrayBuffer())
+  return { bytes: null, recompressed: 0 }
+}
+
+/**
+ * Warms the qpdf and image recompression workers in the browser while the user
+ * picks options so the first compression does not wait on WASM startup.
+ */
+export const preloadPdfCompression = (): void => {
+  if (typeof Worker === "undefined") {
+    return
+  }
+
+  void loadEngine()
+    .then((qpdf) => qpdf.warmup?.())
+    .catch(() => undefined)
+  void import("./recompress-images-worker-client")
+    .then(({ preloadPdfImageRecompressor }) => preloadPdfImageRecompressor())
+    .catch(() => undefined)
 }
 
 const compressWithEngine = Effect.fn("Qpdf.compress")(function* (
@@ -301,6 +322,7 @@ const compressWithEngine = Effect.fn("Qpdf.compress")(function* (
   }
 
   let source: File | Uint8Array<ArrayBuffer> = file
+  let recompressedImages = 0
 
   // Keep encrypted PDFs on the lossless qpdf path so their protection and
   // permission flags stay intact.
@@ -309,11 +331,15 @@ const compressWithEngine = Effect.fn("Qpdf.compress")(function* (
       try: () => file.arrayBuffer(),
       catch: mapCompressionError,
     })
-
-    source = yield* Effect.tryPromise({
-      try: () => recompressImages(file, new Uint8Array(original), quality),
+    const recompressed = yield* Effect.tryPromise({
+      try: () => recompressImages(new Uint8Array(original), quality),
       catch: mapCompressionError,
     })
+
+    if (recompressed.bytes !== null && recompressed.recompressed > 0) {
+      source = recompressed.bytes
+      recompressedImages = recompressed.recompressed
+    }
   }
 
   const compressOptions = password === undefined ? {} : { password }
@@ -321,14 +347,18 @@ const compressWithEngine = Effect.fn("Qpdf.compress")(function* (
     try: () => qpdf.compress(source, compressOptions),
     catch: mapCompressionError,
   }).pipe(
-    Effect.catch((error) =>
-      source === file
-        ? Effect.fail(error)
-        : Effect.tryPromise({
-            try: () => qpdf.compress(file, compressOptions),
-            catch: mapCompressionError,
-          }),
-    ),
+    Effect.catch((error) => {
+      if (source === file) {
+        return Effect.fail(error)
+      }
+
+      recompressedImages = 0
+
+      return Effect.tryPromise({
+        try: () => qpdf.compress(file, compressOptions),
+        catch: mapCompressionError,
+      })
+    }),
   )
   const output = result.output
 
@@ -347,6 +377,7 @@ const compressWithEngine = Effect.fn("Qpdf.compress")(function* (
     })
 
     data = new Uint8Array(original)
+    recompressedImages = 0
   }
 
   return {
@@ -354,6 +385,8 @@ const compressWithEngine = Effect.fn("Qpdf.compress")(function* (
     inputBytes: file.size,
     outputBytes: data.byteLength,
     pages: info.pageCount,
+    recompressedImages,
+    encrypted: info.encrypted,
   } satisfies PdfCompressionResult
 })
 

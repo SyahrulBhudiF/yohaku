@@ -1,5 +1,13 @@
 import { unzipSync, zlibSync } from "fflate"
-import { PDFDocument, PDFName, PDFNumber, PDFRawStream, StandardFonts } from "pdf-lib"
+import {
+  PDFDocument,
+  PDFHexString,
+  PDFName,
+  PDFNumber,
+  PDFRawStream,
+  PDFStream,
+  StandardFonts,
+} from "pdf-lib"
 import { beforeAll, describe, expect, it } from "vitest"
 
 import { compressPdfBatch, compressPdfFile } from "@/features/pdf-compress/process"
@@ -195,6 +203,8 @@ describe("compressPdfFile", () => {
     expect(result.inputBytes).toBe(file.size)
     expect(result.outputBytes).toBe(result.blob.size)
     expect(result.pages).toBe(3)
+    expect(result.recompressedImages).toBe(0)
+    expect(result.encrypted).toBe(false)
     expect(result.blob.type).toBe("application/pdf")
     expect(await extractPdfText(new Uint8Array(await result.blob.arrayBuffer()))).toEqual([
       "a page 1",
@@ -215,6 +225,151 @@ describe("compressPdfFile", () => {
     ])
     expect(await imageStreams(new Uint8Array(await low.blob.arrayBuffer()))).toEqual([
       { filter: "DCTDecode", width: 640, height: 480, colorSpace: "DeviceRGB" },
+    ])
+  })
+
+  it("recompresses ASCII-wrapped grayscale JPEGs without adding color channels", async () => {
+    const encode = (await import("@jsquash/jpeg/encode")).default
+    const jpeg = await encode(noisyImage(320, 240), { quality: 95, color_space: 1 })
+    const pdf = await PDFDocument.create()
+    const image = await pdf.embedJpg(jpeg)
+
+    pdf.addPage([320, 240]).drawImage(image)
+    await pdf.flush()
+
+    const stream = pdf.context.lookup(image.ref, PDFStream)
+    const hex = new TextEncoder().encode(`${Buffer.from(jpeg).toString("hex")}>`)
+
+    stream.dict.set(PDFName.of("Filter"), pdf.context.obj(["ASCIIHexDecode", "DCTDecode"]))
+    pdf.context.assign(image.ref, PDFRawStream.of(stream.dict, hex))
+
+    const file = new File([new Uint8Array(await pdf.save())], "scan.pdf", {
+      type: "application/pdf",
+    })
+    const high = await compressPdfFile({ file, quality: 80 })
+    const low = await compressPdfFile({ file, quality: 21 })
+
+    expect(low.outputBytes).toBeLessThan(high.outputBytes)
+    expect(high.recompressedImages).toBe(1)
+    expect(low.recompressedImages).toBe(1)
+    expect(await imageStreams(new Uint8Array(await low.blob.arrayBuffer()))).toEqual([
+      { filter: "DCTDecode", width: 320, height: 240, colorSpace: "DeviceGray" },
+    ])
+  })
+
+  it("recompresses Indexed palette Flate images and preserves colors", async () => {
+    const width = 320
+    const height = 240
+    const palette = new Uint8Array(256 * 3)
+
+    for (let index = 0; index < 256; index++) {
+      palette[index * 3] = (index * 37) & 0xff
+      palette[index * 3 + 1] = (index * 73) & 0xff
+      palette[index * 3 + 2] = (index * 151) & 0xff
+    }
+
+    const indices = new Uint8Array(width * height)
+    const expectedRgba = new Uint8ClampedArray(width * height * 4)
+    let seed = 0x51a7f231
+
+    for (let index = 0; index < width * height; index++) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+
+      const entry = seed >>> 24
+
+      indices[index] = entry
+      expectedRgba[index * 4] = palette[entry * 3]!
+      expectedRgba[index * 4 + 1] = palette[entry * 3 + 1]!
+      expectedRgba[index * 4 + 2] = palette[entry * 3 + 2]!
+      expectedRgba[index * 4 + 3] = 255
+    }
+
+    const pdf = await PDFDocument.create()
+    const page = pdf.addPage([width, height])
+    const compressed = zlibSync(indices)
+    const imageDict = pdf.context.obj({
+      Type: "XObject",
+      Subtype: "Image",
+      Width: width,
+      Height: height,
+      BitsPerComponent: 8,
+      ColorSpace: [
+        PDFName.of("Indexed"),
+        PDFName.of("DeviceRGB"),
+        PDFNumber.of(255),
+        PDFHexString.of(Buffer.from(palette).toString("hex")),
+      ],
+      Filter: "FlateDecode",
+    })
+    const imageRef = pdf.context.register(PDFRawStream.of(imageDict, compressed))
+
+    page.node.set(PDFName.of("Resources"), pdf.context.obj({ XObject: { Im0: imageRef } }))
+    const file = new File([new Uint8Array(await pdf.save())], "indexed.pdf", {
+      type: "application/pdf",
+    })
+    const result = await compressPdfFile({ file, quality: 65 })
+    const bytes = new Uint8Array(await result.blob.arrayBuffer())
+
+    expect(result.recompressedImages).toBe(1)
+    expect(result.outputBytes).toBeLessThan(file.size)
+    expect(await imageStreams(bytes)).toEqual([
+      { filter: "DCTDecode", width, height, colorSpace: "DeviceRGB" },
+    ])
+
+    const document = await PDFDocument.load(bytes, { updateMetadata: false })
+    let jpeg: Uint8Array | null = null
+
+    for (const [, object] of document.context.enumerateIndirectObjects()) {
+      if (!(object instanceof PDFRawStream)) continue
+
+      const subtype = object.dict.lookup(PDFName.of("Subtype"))
+
+      if (subtype instanceof PDFName && subtype.decodeText() === "Image") {
+        jpeg = object.contents
+      }
+    }
+
+    expect(jpeg).not.toBeNull()
+
+    const decode = (await import("@jsquash/jpeg/decode")).default
+    const decoded = await decode(jpeg!.slice().buffer)
+    const expected = blockAverages(new ImageData(expectedRgba, width, height))
+    const actual = blockAverages(decoded)
+
+    for (let index = 0; index < expected.length; index++) {
+      expect(Math.abs(actual[index]! - expected[index]!)).toBeLessThan(30)
+    }
+  })
+
+  it("recompresses Flate-wrapped JPEGs and deduplicates repeated image streams", async () => {
+    const encode = (await import("@jsquash/jpeg/encode")).default
+    const jpeg = new Uint8Array(
+      await encode(noisyImage(320, 240), { quality: 95, progressive: false }),
+    )
+    const pdf = await PDFDocument.create()
+    const first = await pdf.embedJpg(jpeg)
+    const second = await pdf.embedJpg(jpeg)
+
+    pdf.addPage([320, 240]).drawImage(first)
+    pdf.addPage([320, 240]).drawImage(second)
+    await pdf.flush()
+
+    const firstStream = pdf.context.lookup(first.ref, PDFStream)
+
+    firstStream.dict.set(PDFName.of("Filter"), pdf.context.obj(["FlateDecode", "DCTDecode"]))
+    pdf.context.assign(first.ref, PDFRawStream.of(firstStream.dict, zlibSync(jpeg)))
+
+    const file = new File([new Uint8Array(await pdf.save())], "wrapped-dup.pdf", {
+      type: "application/pdf",
+    })
+    const result = await compressPdfFile({ file, quality: 50 })
+    const bytes = new Uint8Array(await result.blob.arrayBuffer())
+
+    expect(result.recompressedImages).toBe(2)
+    expect(result.outputBytes).toBeLessThan(file.size)
+    expect(await imageStreams(bytes)).toEqual([
+      { filter: "DCTDecode", width: 320, height: 240, colorSpace: "DeviceRGB" },
+      { filter: "DCTDecode", width: 320, height: 240, colorSpace: "DeviceRGB" },
     ])
   })
 
@@ -296,6 +451,8 @@ describe("compressPdfFile", () => {
     const result = await compressPdfFile({ file, password: "secret", quality: 80 })
 
     expect(result.outputBytes).toBeLessThanOrEqual(file.size)
+    expect(result.recompressedImages).toBe(0)
+    expect(result.encrypted).toBe(true)
     expect(await extractPdfText(result.blob, "secret")).toEqual(["enc page 1", "enc page 2"])
     await expect(extractPdfText(result.blob)).rejects.toBeDefined()
   })

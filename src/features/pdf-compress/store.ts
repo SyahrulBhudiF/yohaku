@@ -6,6 +6,9 @@ export interface CompressedPdfResult {
   readonly inputBytes: number
   readonly outputBytes: number
   readonly pages: number
+  readonly quality: number
+  readonly recompressedImages: number
+  readonly encrypted: boolean
 }
 
 type ResultInput = Omit<CompressedPdfResult, "url"> & { readonly blob: Blob }

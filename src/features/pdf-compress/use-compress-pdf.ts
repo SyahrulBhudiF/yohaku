@@ -8,7 +8,7 @@ import type {
   PdfPasswordError,
 } from "@/infrastructure/errors/pdf"
 import { MAX_PDF_BYTES } from "@/libs/schemas/pdf"
-import { compressPdfFile } from "./process"
+import { compressPdfFile, preloadPdfCompressor } from "./process"
 import { useCompressPdfStore } from "./store"
 
 export function useCompressPdf() {
@@ -48,6 +48,7 @@ export function useCompressPdf() {
     }
 
     setFile(selected)
+    preloadPdfCompressor()
   }
 
   const clear = () => {

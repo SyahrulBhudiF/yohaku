@@ -29,15 +29,18 @@ export type PdfQpdf = Omit<
 > & {
   readonly decrypt: (...args: Parameters<Qpdf["decrypt"]>) => Promise<QpdfResult>
   readonly encrypt: (...args: Parameters<Qpdf["encrypt"]>) => Promise<QpdfResult>
+  readonly warmup?: () => void
 }
 
-export interface QpdfWorkerRequest {
-  readonly type: "run"
-  readonly id: number
-  readonly method: QpdfWorkerMethod
-  readonly args: ReadonlyArray<unknown>
-  readonly reportProgress: boolean
-}
+export type QpdfWorkerRequest =
+  | { readonly type: "warmup" }
+  | {
+      readonly type: "run"
+      readonly id: number
+      readonly method: QpdfWorkerMethod
+      readonly args: ReadonlyArray<unknown>
+      readonly reportProgress: boolean
+    }
 
 export type QpdfWorkerResponse =
   | { readonly id: number; readonly type: "progress"; readonly percent: number }

@@ -165,6 +165,13 @@ export const createQpdfWorkerClient = (): PdfQpdf & { readonly close: () => void
 
   return {
     close: () => failAll({ message: "The PDF processing worker was closed." }),
+    warmup: () => {
+      try {
+        getWorker().postMessage({ type: "warmup" } satisfies QpdfWorkerRequest)
+      } catch {
+        // Ignore warmup failures; actual calls report startup errors.
+      }
+    },
     compress: (input, options) =>
       call("compress", [input, serializableOptions(options)], options?.onProgress) as ReturnType<
         PdfQpdf["compress"]

@@ -38,6 +38,9 @@ export const CompressPdfOutputSchema = Schema.Struct({
   inputBytes: Schema.Int,
   outputBytes: Schema.Int,
   pages: Schema.Int,
+  quality: QualitySchema,
+  recompressedImages: Schema.Int,
+  encrypted: Schema.Boolean,
 })
 
 export type CompressPdfInput = typeof CompressPdfInputSchema.Type

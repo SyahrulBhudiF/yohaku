@@ -65,7 +65,7 @@ const loadEngine = () => {
   return engine
 }
 
-const runRequest = async (request: QpdfWorkerRequest) => {
+const runRequest = async (request: Extract<QpdfWorkerRequest, { type: "run" }>) => {
   try {
     const qpdf = await loadEngine()
     const args = [...request.args]
@@ -113,5 +113,11 @@ const runRequest = async (request: QpdfWorkerRequest) => {
 }
 
 scope.onmessage = ({ data }: MessageEvent<QpdfWorkerRequest>) => {
+  if (data.type === "warmup") {
+    void loadEngine().catch(() => undefined)
+
+    return
+  }
+
   queue = queue.then(() => runRequest(data))
 }
