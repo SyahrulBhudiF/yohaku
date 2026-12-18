@@ -210,6 +210,11 @@ export class MyService extends Context.Service<
 
 - PDF merge and split run qpdf as WebAssembly in the browser behind
   `PdfProcessor`; pass `File`/`Blob` inputs because qpdf detaches raw byte views.
+- PDF compression re-encodes embedded RGB and grayscale image XObjects as JPEG
+  at the selected quality in a worker, preserving text, vectors, and masks, then
+  runs the qpdf lossless pass. Quality 100 keeps images untouched. Unsupported
+  or larger re-encodes are skipped, and encrypted PDFs stay on the lossless path
+  so their protection and permissions remain intact.
 - PDF to image renders selected pages (empty means all; ranges like `1-3, 5`)
   with pdf.js at 72/150/300 DPI. PNG and JPEG use the browser's native canvas
   encoder; WebP/AVIF/GIF/TIFF encode through a bounded `ImageProcessor` worker

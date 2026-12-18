@@ -15,7 +15,8 @@ import {
 const compressFile = Effect.fn("PdfCompress.file")(function* (
   file: File,
   compress: PdfProcessor["Service"]["compress"],
-  password?: string,
+  password: string | undefined,
+  quality: number,
 ) {
   if (!isPdfFile(file)) {
     return yield* new PdfInvalidFileError({ message: "Choose a PDF file." })
@@ -30,7 +31,7 @@ const compressFile = Effect.fn("PdfCompress.file")(function* (
     })
   }
 
-  const { data, inputBytes, outputBytes, pages } = yield* compress(file, password)
+  const { data, inputBytes, outputBytes, pages } = yield* compress(file, { password, quality })
 
   return {
     blob: new Blob([data], { type: "application/pdf" }),
@@ -44,16 +45,20 @@ const compressFile = Effect.fn("PdfCompress.file")(function* (
 export const compressPdfFile = (input: CompressPdfInput): Promise<CompressPdfOutput> =>
   runEffect(
     Effect.gen(function* () {
-      const { file, password } = yield* Schema.decodeEffect(CompressPdfInputSchema)(input).pipe(
-        Effect.mapError(() => new PdfInvalidFileError({ message: "Choose a PDF file." })),
-      )
+      const { file, password, quality } = yield* Schema.decodeEffect(CompressPdfInputSchema)(
+        input,
+      ).pipe(Effect.mapError(() => new PdfInvalidFileError({ message: "Choose a PDF file." })))
       const processor = yield* PdfProcessor
 
-      return yield* compressFile(file, processor.compress, password)
+      return yield* compressFile(file, processor.compress, password, quality)
     }),
   )
 
-export const compressPdfBatch = (files: ReadonlyArray<File>, run?: FileBatchRunOptions) =>
+export const compressPdfBatch = (
+  files: ReadonlyArray<File>,
+  quality: number,
+  run?: FileBatchRunOptions,
+) =>
   runEffect(
     Effect.gen(function* () {
       const processor = yield* PdfProcessor
@@ -63,7 +68,7 @@ export const compressPdfBatch = (files: ReadonlyArray<File>, run?: FileBatchRunO
           files,
           "compressed-pdfs.zip",
           (file) =>
-            compressFile(file, compress).pipe(
+            compressFile(file, compress, undefined, quality).pipe(
               Effect.mapError((error) =>
                 error._tag === "PdfPasswordError"
                   ? new PdfCompressionError({

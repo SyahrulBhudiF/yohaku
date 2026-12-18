@@ -18,9 +18,18 @@ export const MAX_PDF_FORM_FIELDS = 300
 export const MAX_PDF_FORM_FIELD_NAME_LENGTH = 512
 export const MAX_PDF_FORM_TEXT_LENGTH = 10_000
 
+export const DEFAULT_PDF_COMPRESS_QUALITY = 80
+
+export const CompressPdfFormSchema = Schema.Struct({
+  quality: QualitySchema,
+})
+
+export type CompressPdfFormValues = typeof CompressPdfFormSchema.Type
+
 export const CompressPdfInputSchema = Schema.Struct({
   file: Schema.instanceOf(File),
   password: Schema.optional(Schema.String),
+  quality: QualitySchema,
 })
 
 export const CompressPdfOutputSchema = Schema.Struct({

@@ -12,7 +12,7 @@ import { compressPdfFile } from "./process"
 import { useCompressPdfStore } from "./store"
 
 export function useCompressPdf() {
-  const { file, result, setFile, setResult, reset } = useCompressPdfStore()
+  const { file, result, setFile, setResult, clearResult, reset } = useCompressPdfStore()
   const [error, setError] = useState<"format" | "empty" | "size" | null>(null)
   const compress = useMutation<
     Awaited<ReturnType<typeof compressPdfFile>>,
@@ -61,6 +61,7 @@ export function useCompressPdf() {
     result,
     error,
     selectFile,
+    clearResult,
     clear,
     compress,
   }

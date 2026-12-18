@@ -229,10 +229,12 @@ export const TOOLS: ReadonlyArray<ToolDefinition> = [
   {
     id: "pdf-compress",
     title: "Compress PDF",
-    description: "Reduce PDF file size with lossless optimization, in your browser.",
+    description:
+      "Shrink PDFs by recompressing embedded images at a chosen quality, in your browser.",
     indonesian: {
       title: "Kompres PDF",
-      description: "Perkecil ukuran file PDF tanpa mengurangi kualitas, langsung di browser.",
+      description:
+        "Perkecil PDF dengan mengompres ulang gambar di dalamnya pada kualitas pilihan Anda, di browser.",
     },
     category: "pdf",
     to: "/pdf/compress",

@@ -155,11 +155,11 @@ const CONTENT: Record<
   "/pdf/compress": {
     title: "Compress PDF Online — Reduce PDF File Size",
     description:
-      "Optimize a PDF and compare the before and after file sizes. Lossless compression works in your browser without reducing image quality.",
+      "Compress a PDF in your browser and compare the before and after sizes. Recompress embedded images at the quality you choose while text stays sharp.",
     guide:
-      "Choose a PDF and run the optimizer. It looks for ways to shrink the file without lowering image resolution or quality. Some PDFs are already optimized and may not get noticeably smaller.",
+      "Choose a PDF, set the image quality slider, and run compression. Quality 100 keeps images as they are and only runs lossless optimization. Lower values recompress images more, so image-heavy PDFs shrink further. Text and vector graphics stay sharp, and files are processed in your browser.",
     guideId:
-      "Pilih PDF, lalu mulai kompresi. Alat ini mencari cara untuk mengecilkan file tanpa menurunkan resolusi atau kualitas gambar. PDF yang sudah optimal mungkin tidak menjadi lebih kecil.",
+      "Pilih PDF, atur kualitas gambar, lalu mulai kompresi. Kualitas 100 mempertahankan gambar asli dan hanya menjalankan optimasi lossless. Nilai lebih rendah mengompres gambar lebih kuat, sehingga PDF berisi gambar menyusut lebih banyak. Teks dan grafik vektor tetap tajam, dan file diproses di browser Anda.",
     related: ["/pdf/extract", "/pdf/split"],
   },
   "/pdf/extract": {

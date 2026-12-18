@@ -5,9 +5,17 @@ import { DownloadIcon, FileDownIcon } from "lucide-react"
 import { ProcessingErrorMessage } from "@/components/processing-error-message"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { Slider } from "@/components/ui/slider"
 import { FileDropzone } from "@/features/document-tools/components/file-dropzone"
 import { ToolPageHeader } from "@/features/tools/components/tool-page-header"
-import { MAX_PDF_BYTES, PdfUnlockFormSchema, type PdfUnlockFormValues } from "@/libs/schemas/pdf"
+import {
+  CompressPdfFormSchema,
+  DEFAULT_PDF_COMPRESS_QUALITY,
+  MAX_PDF_BYTES,
+  PdfUnlockFormSchema,
+  type CompressPdfFormValues,
+  type PdfUnlockFormValues,
+} from "@/libs/schemas/pdf"
 import { useLocale } from "@/libs/stores/locale"
 import { formatBytes } from "@/libs/utils/format"
 import { compressPdfBatch } from "../process"
@@ -21,19 +29,75 @@ export function CompressPdfPage() {
   const passwordLabel = id ? "Kata sandi PDF" : "PDF password"
   const action = id ? "Kompres PDF" : "Compress PDF"
   const pending = id ? "Mengompres PDF…" : "Compressing PDF…"
+  const qualityLabel = id ? "Kualitas gambar" : "Image quality"
+  const qualityForm = useForm({
+    defaultValues: { quality: DEFAULT_PDF_COMPRESS_QUALITY } as CompressPdfFormValues,
+    validators: { onChange: Schema.toStandardSchemaV1(CompressPdfFormSchema) },
+    listeners: {
+      onChange: () => {
+        compress.reset()
+        model.clearResult()
+      },
+    },
+    onSubmit: ({ value }) => {
+      if (file) {
+        compress.mutate({ file, quality: value.quality })
+      }
+    },
+  })
   const passwordForm = useForm({
     defaultValues: { password: "" } as PdfUnlockFormValues,
     validators: { onChange: Schema.toStandardSchemaV1(PdfUnlockFormSchema) },
     onSubmit: ({ value }) => {
       if (file) {
-        compress.mutate({ file, password: value.password })
+        compress.mutate({
+          file,
+          password: value.password,
+          quality: qualityForm.state.values.quality,
+        })
       }
     },
   })
   const clear = () => {
     passwordForm.reset()
+    qualityForm.reset()
     model.clear()
   }
+  const qualityField = (disabled: boolean) => (
+    <qualityForm.Field name="quality">
+      {(field) => (
+        <div className="flex flex-col gap-4">
+          <span className="flex justify-between text-sm font-medium">
+            {qualityLabel}{" "}
+            <span className="text-muted-foreground tabular-nums">{field.state.value}</span>
+          </span>
+          <Slider
+            min={1}
+            max={100}
+            value={[field.state.value]}
+            disabled={disabled}
+            aria-label={qualityLabel}
+            aria-invalid={field.state.meta.errors.length > 0}
+            onValueChange={(value) =>
+              field.handleChange(Array.isArray(value) ? (value[0] ?? field.state.value) : value)
+            }
+          />
+          <p className="text-xs text-muted-foreground">
+            {id
+              ? "100 mempertahankan gambar asli. Nilai lebih rendah mengompres gambar lebih kuat dan dapat memburamkan detail. Teks dan grafik vektor tetap tajam."
+              : "100 keeps images as they are. Lower values recompress images more and can blur details. Text and vector graphics stay sharp."}
+          </p>
+          {field.state.meta.errors.length > 0 && (
+            <p role="alert" className="text-sm text-error">
+              {id
+                ? "Kualitas harus berupa bilangan bulat antara 1 dan 100."
+                : "Quality must be a whole number from 1 to 100."}
+            </p>
+          )}
+        </div>
+      )}
+    </qualityForm.Field>
+  )
   const reduction = result ? result.inputBytes - result.outputBytes : 0
   const download = id ? "Unduh PDF hasil kompresi" : "Download optimized PDF"
   const maxMb = MAX_PDF_BYTES / 1024 / 1024
@@ -55,8 +119,8 @@ export function CompressPdfPage() {
         <h1 className="text-3xl font-normal tracking-tight">{action}</h1>
         <p className="text-muted-foreground">
           {id
-            ? "Perkecil ukuran PDF tanpa mengurangi kualitas. Pilih beberapa PDF untuk mengunduh hasilnya dalam satu ZIP."
-            : "Reduce PDF size without losing quality. Select multiple PDFs to download the results in one ZIP."}
+            ? "Perkecil ukuran PDF dengan mengompres ulang gambar di dalamnya. Turunkan kualitas untuk file yang lebih kecil, atau pilih beberapa PDF untuk mengunduh hasilnya dalam satu ZIP."
+            : "Reduce PDF size by recompressing embedded images. Lower the quality for a smaller file, or select multiple PDFs to download the results in one ZIP."}
         </p>
       </ToolPageHeader>
       <FileDropzone
@@ -67,14 +131,19 @@ export function CompressPdfPage() {
         onSelect={model.selectFile}
         onRemove={clear}
         disabled={compress.isPending}
-        convertBatch={compressPdfBatch}
-        batchOptions={
-          <p className="text-sm text-muted-foreground">
-            {id
-              ? "Kompres PDF yang dilindungi kata sandi satu per satu."
-              : "Compress password-protected PDFs individually."}
-          </p>
+        convertBatch={(files, options) =>
+          compressPdfBatch(files, qualityForm.state.values.quality, options)
         }
+        batchOptions={(pending) => (
+          <div className="flex flex-col gap-4">
+            {qualityField(pending)}
+            <p className="text-sm text-muted-foreground">
+              {id
+                ? "Kompres PDF yang dilindungi kata sandi satu per satu."
+                : "Compress password-protected PDFs individually."}
+            </p>
+          </div>
+        )}
       />
       <output className="sr-only">{compress.isPending ? pending : ""}</output>
       {(model.error || compress.error) && (
@@ -127,19 +196,29 @@ export function CompressPdfPage() {
           )}
         </div>
       )}
-      {file && !result && !passwordRequired && (
-        <Button
-          ref={(node) => {
-            if (node && document.activeElement === document.body && !compress.isPending)
-              node.focus()
+      {file && !passwordRequired && (
+        <form
+          id="pdf-compress-form"
+          className="flex flex-col gap-4"
+          onSubmit={(event) => {
+            event.preventDefault()
+            void qualityForm.handleSubmit()
           }}
-          className="self-end"
-          disabled={compress.isPending}
-          onClick={() => compress.mutate({ file })}
         >
-          <FileDownIcon aria-hidden="true" />
-          {compress.isPending ? pending : action}
-        </Button>
+          {qualityField(compress.isPending)}
+          <Button
+            ref={(node) => {
+              if (node && document.activeElement === document.body && !compress.isPending)
+                node.focus()
+            }}
+            type="submit"
+            className="self-end"
+            disabled={compress.isPending}
+          >
+            <FileDownIcon aria-hidden="true" />
+            {compress.isPending ? pending : action}
+          </Button>
+        </form>
       )}
       {result && (
         <div className="rounded-xl bg-tertiary-container p-4 text-on-tertiary-container">

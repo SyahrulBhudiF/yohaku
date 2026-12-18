@@ -238,18 +238,51 @@ export interface PdfCompressionResult {
   readonly pages: number
 }
 
+export interface PdfCompressOptions {
+  readonly password?: string | undefined
+  /** JPEG quality for embedded images, 1–100. 100 keeps images untouched. */
+  readonly quality?: number | undefined
+}
+
 const compressionStartupError = (cause: unknown) =>
   new PdfCompressionError({
     message: `Could not start the PDF compression engine: ${describeCause(cause)}`,
     cause,
   })
 
+const recompressImages = async (
+  file: File,
+  bytes: Uint8Array<ArrayBuffer>,
+  quality: number,
+): Promise<Uint8Array<ArrayBuffer>> => {
+  try {
+    if (typeof Worker === "undefined") {
+      const { recompressPdfImages } = await import("./recompress-images")
+
+      return (await recompressPdfImages(bytes, quality)).bytes
+    }
+
+    const { recompressPdfImagesInWorker } = await import("./recompress-images-worker-client")
+    const result = await recompressPdfImagesInWorker(bytes, quality)
+
+    if (result.ok) {
+      return result.bytes
+    }
+  } catch {
+    // Fall back to the lossless qpdf pass below.
+  }
+
+  return new Uint8Array(await file.arrayBuffer())
+}
+
 const compressWithEngine = Effect.fn("Qpdf.compress")(function* (
   qpdf: PdfQpdf,
   file: File,
-  password: string | undefined,
+  options?: PdfCompressOptions,
   skipProtected = false,
 ) {
+  const password = options?.password
+  const quality = options?.quality ?? 100
   const info = yield* Effect.tryPromise({
     try: () => qpdf.info(file, password === undefined ? {} : { password }),
     catch: mapCompressionError,
@@ -267,39 +300,77 @@ const compressWithEngine = Effect.fn("Qpdf.compress")(function* (
     })
   }
 
-  const result = yield* Effect.tryPromise({
-    try: () => qpdf.compress(file, password === undefined ? {} : { password }),
-    catch: mapCompressionError,
-  })
+  let source: File | Uint8Array<ArrayBuffer> = file
 
-  if (result.output.byteLength === 0) {
+  // Keep encrypted PDFs on the lossless qpdf path so their protection and
+  // permission flags stay intact.
+  if (quality < 100 && !info.encrypted) {
+    const original = yield* Effect.tryPromise({
+      try: () => file.arrayBuffer(),
+      catch: mapCompressionError,
+    })
+
+    source = yield* Effect.tryPromise({
+      try: () => recompressImages(file, new Uint8Array(original), quality),
+      catch: mapCompressionError,
+    })
+  }
+
+  const compressOptions = password === undefined ? {} : { password }
+  const result = yield* Effect.tryPromise({
+    try: () => qpdf.compress(source, compressOptions),
+    catch: mapCompressionError,
+  }).pipe(
+    Effect.catch((error) =>
+      source === file
+        ? Effect.fail(error)
+        : Effect.tryPromise({
+            try: () => qpdf.compress(file, compressOptions),
+            catch: mapCompressionError,
+          }),
+    ),
+  )
+  const output = result.output
+
+  if (output.byteLength === 0) {
     return yield* new PdfCompressionError({
       message: "qpdf finished without producing an output file.",
     })
   }
 
+  let data = output
+
+  if (output.byteLength > file.size) {
+    const original = yield* Effect.tryPromise({
+      try: () => file.arrayBuffer(),
+      catch: mapCompressionError,
+    })
+
+    data = new Uint8Array(original)
+  }
+
   return {
-    data: result.output,
+    data,
     inputBytes: file.size,
-    outputBytes: result.output.byteLength,
+    outputBytes: data.byteLength,
     pages: info.pageCount,
   } satisfies PdfCompressionResult
 })
 
 export const compressPdf = Effect.fn("Qpdf.compressFile")(function* (
   file: File,
-  password?: string,
+  options?: PdfCompressOptions,
 ) {
   const qpdf = yield* Effect.tryPromise({ try: loadEngine, catch: compressionStartupError })
 
-  return yield* compressWithEngine(qpdf, file, password)
+  return yield* compressWithEngine(qpdf, file, options)
 })
 
 export const makePdfBatchCompressor = Effect.gen(function* () {
   if (typeof Worker === "undefined") {
-    return (file: File) =>
+    return (file: File, options?: PdfCompressOptions) =>
       Effect.tryPromise({ try: loadEngine, catch: compressionStartupError }).pipe(
-        Effect.flatMap((qpdf) => compressWithEngine(qpdf, file, undefined, true)),
+        Effect.flatMap((qpdf) => compressWithEngine(qpdf, file, options, true)),
       )
   }
 
@@ -314,9 +385,9 @@ export const makePdfBatchCompressor = Effect.gen(function* () {
     ),
   })
 
-  return (file: File) =>
+  return (file: File, options?: PdfCompressOptions) =>
     Pool.get(pool).pipe(
-      Effect.flatMap((qpdf) => compressWithEngine(qpdf, file, undefined, true)),
+      Effect.flatMap((qpdf) => compressWithEngine(qpdf, file, options, true)),
       Effect.scoped,
     )
 })

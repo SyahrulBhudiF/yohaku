@@ -37,9 +37,12 @@ Markdown, and downloads public YouTube, Instagram, or Facebook videos.
 6. **Process in the browser.** Cloudflare Workers Free allows 10 ms of CPU per
    request, so no native or WASM encoder can run on the server. Image work uses
    `@jsquash` codecs in the browser behind `ImageProcessor`; PDF merge/split and
-   lossless compression use `@mssio/qpdf-wasm` behind `PdfProcessor`, pdf.js renders pages for PDF to
-   image, and the `image-pdf-core` Rust/WASM package writes image-only PDFs. PDF
-   to image uses the native canvas encoder for PNG/JPEG and a bounded worker
+   lossless compression use `@mssio/qpdf-wasm` behind `PdfProcessor`. PDF
+   compression re-encodes embedded RGB and grayscale image XObjects as JPEG at
+   the chosen quality in a module worker, then runs qpdf; encrypted PDFs stay on
+   the lossless path. pdf.js renders pages
+   for PDF to image, and the `image-pdf-core` Rust/WASM package writes image-only
+   PDFs. PDF to image uses the native canvas encoder for PNG/JPEG and a bounded worker
    pool for the other formats. Page numbers and text/logo watermarks use pdf-lib
    in a module worker and reject encrypted PDFs. PDF→Markdown extracts selectable
    text with PDF.js and recognizes scanned pages with OCR in a worker; engine

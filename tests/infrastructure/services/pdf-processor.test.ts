@@ -62,7 +62,7 @@ describe("PdfProcessor", () => {
       Effect.gen(function* () {
         const processor = yield* PdfProcessor
         const file = yield* Effect.promise(() => fixtureFile("enc.pdf"))
-        const result = yield* processor.compress(file, "secret")
+        const result = yield* processor.compress(file, { password: "secret" })
 
         assert.deepEqual(yield* Effect.promise(() => extractPdfText(result.data, "secret")), [
           "enc page 1",
@@ -77,7 +77,7 @@ describe("PdfProcessor", () => {
       Effect.gen(function* () {
         const processor = yield* PdfProcessor
         const file = yield* Effect.promise(() => fixtureFile("enc.pdf"))
-        const error = yield* Effect.flip(processor.compress(file, "wrong"))
+        const error = yield* Effect.flip(processor.compress(file, { password: "wrong" }))
 
         assert.strictEqual(error._tag, "PdfPasswordError")
       }),

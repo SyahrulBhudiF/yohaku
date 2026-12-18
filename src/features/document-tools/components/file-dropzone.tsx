@@ -21,7 +21,7 @@ interface FileDropzoneProps {
   readonly onSelect: (file: File | undefined) => void
   readonly onRemove: () => void
   readonly convertBatch?: ConvertBatch
-  readonly batchOptions?: ReactNode
+  readonly batchOptions?: ReactNode | ((pending: boolean) => ReactNode)
   readonly compact?: boolean
   readonly disabled?: boolean
 }
@@ -73,6 +73,7 @@ export function FileDropzone({
   const selectedCount = id
     ? `${batch.files.length} file dipilih`
     : `${batch.files.length} files selected`
+  const options = typeof batchOptions === "function" ? batchOptions(isPending) : batchOptions
 
   const focusOn = (state: typeof focusAfter.current, node: HTMLElement | null) => {
     if (node && focusAfter.current === state) {
@@ -125,7 +126,7 @@ export function FileDropzone({
               </ul>
             </CardContent>
           </Card>
-          {batchOptions && !data && <fieldset disabled={isPending}>{batchOptions}</fieldset>}
+          {options && !data && <fieldset disabled={isPending}>{options}</fieldset>}
           {error && !canceled && (
             <div
               role="alert"

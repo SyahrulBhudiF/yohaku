@@ -9,7 +9,7 @@ import {
   PdfReorganizationError,
 } from "@/infrastructure/errors/pdf"
 import type { ImagePdfPageSize } from "@/libs/schemas/pdf"
-import type { PdfCompressionResult } from "@/libs/utils/pdf/qpdf"
+import type { PdfCompressOptions, PdfCompressionResult } from "@/libs/utils/pdf/qpdf"
 import type { PdfDocumentOutput } from "@/libs/utils/pdf/qpdf"
 import { imagesToPdf, type PdfImageInput } from "@/libs/utils/pdf/images-to-pdf"
 import { signPdf, type SignaturePlacement } from "@/libs/utils/pdf/sign"
@@ -36,13 +36,14 @@ export class PdfProcessor extends Context.Service<
     ) => Effect.Effect<Uint8Array<ArrayBuffer>, PdfPasswordError | PdfProcessingError>
     readonly compress: (
       file: File,
-      password?: string,
+      options?: PdfCompressOptions,
     ) => Effect.Effect<PdfCompressionResult, PdfPasswordError | PdfCompressionError>
     /** Runs `use` with a bounded qpdf pool; the pool closes when `use` ends. */
     readonly withBatchCompressor: <A, E>(
       use: (
         compress: (
           file: File,
+          options?: PdfCompressOptions,
         ) => Effect.Effect<PdfCompressionResult, PdfPasswordError | PdfCompressionError>,
       ) => Effect.Effect<A, E>,
     ) => Effect.Effect<A, E | PdfCompressionError>
