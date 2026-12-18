@@ -1,0 +1,20 @@
+{
+  "name": "gif-core",
+  "type": "module",
+  "description": "Fast streaming animated GIF encoder with Wu color quantization and frame diffing.",
+  "version": "0.1.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/SyahrulBhudiF/yohaku"
+  },
+  "files": [
+    "gif_core_bg.wasm",
+    "gif_core.js",
+    "gif_core.d.ts"
+  ],
+  "main": "gif_core.js",
+  "types": "gif_core.d.ts",
+  "sideEffects": [
+    "./snippets/*"
+  ]
+}

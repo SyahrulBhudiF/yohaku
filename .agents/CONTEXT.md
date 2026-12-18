@@ -107,7 +107,8 @@ Markdown, and downloads public YouTube, Instagram, or Facebook videos.
     parsing, layout, and PDF writing in `packages/pptx-pdf-core`; background removal keeps its matte
     in `packages/background-removal-core`; image-to-PDF assembly lives in
     `packages/image-pdf-core`; public media metadata resolution lives in
-    `packages/social-media-core`. Generated packages under `src/libs/wasm/` are
+    `packages/social-media-core`; Video to GIF encoding lives in
+    `packages/gif-core`. Generated packages under `src/libs/wasm/` are
     committed so the app build does not need Rust. CI runs the crate tests. Run
     `pnpm wasm:build` after changing any Rust source and `pnpm wasm:test` for
     the native crate tests.

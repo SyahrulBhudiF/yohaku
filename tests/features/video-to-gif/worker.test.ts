@@ -6,6 +6,7 @@ import { CustomVideoDecoder, type EncodedPacket, VideoSample, registerDecoder } 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 
 import { convertVideoToGif } from "@/features/video-to-gif/process"
+import { initGifCore } from "../../support/gif-core"
 import { loadInlineWorker } from "../../support/inline-worker"
 
 // Real 32×16 VP8 keyframes at 8 fps: red, lime, blue, yellow, starting at PTS 1s.
@@ -112,6 +113,7 @@ beforeAll(async () => {
       ) {}
     },
   )
+  initGifCore()
   await init(await WebAssembly.compile(wasm))
   registerDecoder(IntraVp8Decoder)
 })

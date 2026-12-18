@@ -7,6 +7,7 @@ import {
   MAX_VIDEO_GIF_SOURCE_PIXELS,
   type VideoGifFormValues,
 } from "@/libs/schemas/video-gif"
+import { createGifEncoder, type GifEncoderSession } from "@/libs/utils/gif-wasm"
 import { isAnimatedGif } from "./gif-validation"
 import { clampClipEnd } from "./validation"
 
@@ -41,9 +42,10 @@ const postError = (id: number, code: Extract<WorkerResponse, { type: "error" }>[
 
 scope.onmessage = async ({ data }) => {
   let input: import("mediabunny").Input | undefined
+  let gif: GifEncoderSession | undefined
 
   try {
-    const [media, gifenc] = await Promise.all([import("mediabunny"), import("gifenc")])
+    const media = await import("mediabunny")
 
     input = new media.Input({
       source: new media.BlobSource(data.file),
@@ -126,7 +128,9 @@ scope.onmessage = async ({ data }) => {
       alpha: false,
       poolSize: 1,
     })
-    const gif = gifenc.GIFEncoder()
+
+    gif = await createGifEncoder(outputWidth, outputHeight)
+
     const frameDelay = Math.max(20, Math.round(100 / fps) * 10)
     const timestamps = Array.from(
       { length: frameCount },
@@ -146,14 +150,8 @@ scope.onmessage = async ({ data }) => {
       }
 
       const image = context.getImageData(0, 0, outputWidth, outputHeight)
-      const palette = gifenc.quantize(image.data, 128)
-      const indexed = gifenc.applyPalette(image.data, palette, "rgb565")
 
-      gif.writeFrame(indexed, outputWidth, outputHeight, {
-        palette,
-        delay: frameDelay,
-        ...(encodedFrames === 0 ? { repeat: 0 } : {}),
-      })
+      gif.writeFrame(image.data, frameDelay)
 
       encodedFrames += 1
       scope.postMessage({ id: data.id, type: "progress", progress: encodedFrames / frameCount })
@@ -165,8 +163,7 @@ scope.onmessage = async ({ data }) => {
       return
     }
 
-    gif.finish()
-    const output = gif.bytes()
+    const output = gif.finish()
 
     if (output.byteLength > MAX_VIDEO_GIF_OUTPUT_BYTES) {
       postError(data.id, "memory")
@@ -180,7 +177,7 @@ scope.onmessage = async ({ data }) => {
       return
     }
 
-    const bytes = output.buffer as ArrayBuffer
+    const bytes = output.buffer
 
     scope.postMessage({ id: data.id, type: "result", bytes }, [bytes])
   } catch (cause) {
@@ -194,6 +191,7 @@ scope.onmessage = async ({ data }) => {
 
     postError(data.id, code)
   } finally {
+    gif?.free()
     input?.dispose()
   }
 }

@@ -22,6 +22,8 @@ case "${1:-build}" in
       --out-dir ../../src/libs/wasm/pptx-pdf-core
     wasm-pack build packages/social-media-core --target web --release \
       --out-dir ../../src/libs/wasm/social-media-core
+    wasm-pack build packages/gif-core --target web --release \
+      --out-dir ../../src/libs/wasm/gif-core
     # wasm-pack marks its output directory with a catch-all .gitignore and
     # copies the crate README. The generated packages are committed instead.
     rm -f src/libs/wasm/xlsx-pdf-core/.gitignore src/libs/wasm/xlsx-pdf-core/README.md
@@ -30,6 +32,7 @@ case "${1:-build}" in
     rm -f src/libs/wasm/word-pdf-core/.gitignore src/libs/wasm/word-pdf-core/README.md
     rm -f src/libs/wasm/pptx-pdf-core/.gitignore src/libs/wasm/pptx-pdf-core/README.md
     rm -f src/libs/wasm/social-media-core/.gitignore src/libs/wasm/social-media-core/README.md
+    rm -f src/libs/wasm/gif-core/.gitignore src/libs/wasm/gif-core/README.md
     ;;
   test)
     for manifest in packages/*/Cargo.toml; do
