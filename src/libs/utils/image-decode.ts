@@ -4,6 +4,11 @@ export interface DecodedImage {
   readonly height: number
 }
 
+export interface DecodedCanvas extends DecodedImage {
+  readonly canvas: OffscreenCanvas | HTMLCanvasElement
+  readonly context: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D
+}
+
 export interface ImageSize {
   readonly width: number
   readonly height: number
@@ -38,10 +43,10 @@ export const readImageSize = async (file: Blob): Promise<ImageSize> => {
   }
 }
 
-export const decodeImageData = async (
+export const decodeImageCanvas = async (
   file: Blob,
   maxSide: number,
-): Promise<DecodedImage | null> => {
+): Promise<DecodedCanvas | null> => {
   const bitmap = await createImageBitmap(file)
 
   try {
@@ -59,8 +64,21 @@ export const decodeImageData = async (
 
     const image = context.getImageData(0, 0, width, height)
 
-    return { data: image.data, width, height }
+    return { canvas, context, data: image.data, width, height }
   } finally {
     bitmap.close()
   }
+}
+
+export const decodeImageData = async (
+  file: Blob,
+  maxSide: number,
+): Promise<DecodedImage | null> => {
+  const decoded = await decodeImageCanvas(file, maxSide)
+
+  if (!decoded) {
+    return null
+  }
+
+  return { data: decoded.data, width: decoded.width, height: decoded.height }
 }

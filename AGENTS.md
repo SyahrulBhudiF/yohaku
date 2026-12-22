@@ -183,12 +183,14 @@ export class MyService extends Context.Service<
 - Codec helpers live in `src/libs/utils/image-codec/` (detect, decode, encode,
   preload); `ImageProcessor` only orchestrates detect → decode → encode.
 - Background removal is non-AI. The only matte is
-  `packages/background-removal-core` (Rust/WASM): it samples the border colour,
-  grows a border-connected mask, feathers it with a one-pixel box blur, and
-  de-spills edge pixels. `background-removal-wasm.ts` loads the 26 KB module;
-  `background-removal-solid.ts` only decodes the image and encodes the result.
-  `background-removal-worker.ts` keeps the Rust path off the main thread. It
-  targets uniform studio backgrounds; no model or JS matte fallback exists.
+  `packages/background-removal-core` (Rust/WASM): it samples the dominant border
+  colour, grows a border-connected mask within a tight colour tolerance, extends
+  it along the background colour ray for neutral shadows, feathers it with a
+  one-pixel box blur, and de-spills edge pixels. `background-removal-wasm.ts`
+  loads the 22 KB module; `background-removal-solid.ts` only decodes the image
+  and encodes the result. `background-removal-worker.ts` keeps the Rust path off
+  the main thread. It targets uniform studio backgrounds; no model or JS matte
+  fallback exists.
 - Image to SVG is an output option in the existing image converter, not a
   separate tool. It uses `imagetracerjs` on a canvas-decoded image capped at
   `MAX_VECTOR_SIDE` (1024 px); presets are high, balanced, and line. The Rust

@@ -2,10 +2,11 @@
 
 Fast, non-AI background removal for uniform studio backgrounds.
 
-The core samples the image border for a background colour, grows a
-border-connected mask within a sampled colour tolerance, feathers the matte with
-a one-pixel box blur, and de-spills edge pixels against the background colour.
-It returns a new RGBA buffer; the browser decodes and encodes the PNG.
+The core samples the image border for the dominant background colour, grows a
+border-connected mask within a tight colour tolerance, extends it along the
+background colour ray to remove neutral shadows, feathers the matte with a
+one-pixel box blur, and de-spills edge pixels against the background colour. It
+returns a new RGBA buffer; the browser decodes and encodes the PNG.
 
 This is a colour-key matte, not a semantic segmenter. It is fast and predictable
 for product/studio shots with a uniform border. Complex scenes need a trimap

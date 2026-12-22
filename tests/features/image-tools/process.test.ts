@@ -93,32 +93,28 @@ describe("processImage", () => {
 })
 
 describe("removeImageBackground", () => {
+  let InlineWorker: Awaited<ReturnType<typeof loadInlineWorker>> | undefined
+
   afterEach(() => vi.unstubAllGlobals())
 
-  it("exports a transparent PNG and preserves foreground disconnected from the border", async () => {
-    await initBackgroundRemoval({
-      module_or_path: readFileSync(
-        new URL(
-          "../../../src/libs/wasm/background-removal-core/background_removal_core_bg.wasm",
-          import.meta.url,
+  const setupBackgroundRemovalRuntime = async () => {
+    if (!InlineWorker) {
+      await initBackgroundRemoval({
+        module_or_path: readFileSync(
+          new URL(
+            "../../../src/libs/wasm/background-removal-core/background_removal_core_bg.wasm",
+            import.meta.url,
+          ),
         ),
-      ),
-    })
-    const Worker = await loadInlineWorker(() => import("@/libs/utils/background-removal-worker"))
-    const encode = (await import("@jsquash/png/encode")).default
-    const width = 21
-    const height = 21
-    const pixels = new Uint8ClampedArray(width * height * 4).fill(255)
+      })
 
-    for (let y = 7; y <= 13; y++) {
-      for (let x = 7; x <= 13; x++) {
-        if (x !== 10 || y !== 10) pixels.set([20, 40, 60, 255], (y * width + x) * 4)
-      }
+      InlineWorker = await loadInlineWorker(() => import("@/libs/utils/background-removal-worker"))
     }
 
+    const encode = (await import("@jsquash/png/encode")).default
     const close = vi.fn<() => void>()
 
-    vi.stubGlobal("Worker", Worker)
+    vi.stubGlobal("Worker", InlineWorker)
     vi.stubGlobal("createImageBitmap", async (blob: Blob) => {
       const image = await decodeImage(new Uint8Array(await blob.arrayBuffer()), "png")
 
@@ -151,6 +147,21 @@ describe("removeImageBackground", () => {
       },
     )
 
+    return { encode, close }
+  }
+
+  it("exports a transparent PNG and preserves foreground disconnected from the border", async () => {
+    const { encode, close } = await setupBackgroundRemovalRuntime()
+    const width = 21
+    const height = 21
+    const pixels = new Uint8ClampedArray(width * height * 4).fill(255)
+
+    for (let y = 7; y <= 13; y++) {
+      for (let x = 7; x <= 13; x++) {
+        if (x !== 10 || y !== 10) pixels.set([20, 40, 60, 255], (y * width + x) * 4)
+      }
+    }
+
     const file = new File([await encode(new ImageData(pixels, width, height))], "studio.v2.png", {
       type: "image/png",
     })
@@ -177,6 +188,41 @@ describe("removeImageBackground", () => {
     expect(pixel(7, 10)[3]).toBeGreaterThan(0)
     expect(pixel(7, 10)[3]).toBeLessThan(255)
     expect(close).toHaveBeenCalledTimes(3)
+  })
+
+  it("keeps border-touching subjects and light warm foregrounds intact through WASM", async () => {
+    const { encode } = await setupBackgroundRemovalRuntime()
+    const width = 24
+    const height = 16
+    const pixels = new Uint8ClampedArray(width * height * 4).fill(255)
+    const shades = [
+      [120, 20, 30, 255],
+      [90, 10, 20, 255],
+      [60, 5, 10, 255],
+    ] as const
+
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < 10; x++) {
+        pixels.set(shades[(x + y) % shades.length] ?? shades[0], (y * width + x) * 4)
+      }
+    }
+
+    for (let y = 4; y < 12; y++) {
+      for (let x = 10; x < 16; x++) {
+        pixels.set([245, 225, 195, 255], (y * width + x) * 4)
+      }
+    }
+
+    const file = new File([await encode(new ImageData(pixels, width, height))], "curtain.png", {
+      type: "image/png",
+    })
+    const output = await removeImageBackground({ file })
+    const image = await decodeImage(new Uint8Array(await output.blob.arrayBuffer()), "png")
+    const alpha = (x: number, y: number) => image!.data[(y * width + x) * 4 + 3]
+
+    expect(alpha(4, 8)).toBe(255)
+    expect(alpha(13, 8)).toBe(255)
+    expect(alpha(21, 8)).toBe(0)
   })
 
   it("rejects an over-limit bitmap before launching background removal", async () => {

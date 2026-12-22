@@ -1,6 +1,6 @@
 import { ImageProcessingError } from "@/infrastructure/errors/image"
 
-import { decodeImageData } from "./image-decode"
+import { decodeImageCanvas } from "./image-decode"
 import { removeBackgroundWasm } from "./background-removal-wasm"
 
 const MAX_SIDE = 4096
@@ -23,39 +23,19 @@ const canvasToPng = (canvas: OffscreenCanvas | HTMLCanvasElement): Promise<Blob>
   })
 }
 
-const makeCanvas = (width: number, height: number): OffscreenCanvas | HTMLCanvasElement => {
-  if (typeof OffscreenCanvas !== "undefined") {
-    return new OffscreenCanvas(width, height)
-  }
-
-  const canvas = document.createElement("canvas")
-
-  canvas.width = width
-  canvas.height = height
-
-  return canvas
-}
-
 /** Removes a uniform studio background with the Rust/WASM matte. */
 export const removeSolidBackground = async (file: File): Promise<Blob> => {
-  const image = await decodeImageData(file, MAX_SIDE)
+  const image = await decodeImageCanvas(file, MAX_SIDE)
 
   if (!image) {
     throw new ImageProcessingError({ message: "Could not read this image in this browser." })
   }
 
-  const { data, width, height } = image
+  const { canvas, context, data, width, height } = image
   const pixels = await removeBackgroundWasm(data, width, height)
 
   if (!pixels) {
     throw new ImageProcessingError({ message: "Could not run the background matte." })
-  }
-
-  const canvas = makeCanvas(width, height)
-  const context = canvas.getContext("2d")
-
-  if (!context) {
-    throw new ImageProcessingError({ message: "Could not create the transparent PNG." })
   }
 
   // The wasm glue returns a fresh ArrayBuffer-backed view from `.slice()`.
