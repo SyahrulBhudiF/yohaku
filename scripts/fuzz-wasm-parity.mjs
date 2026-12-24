@@ -825,6 +825,287 @@ try {
     await compareValidDocx("Word valid document", basicDocx, 1)
     await compareValidDocx("Word 120-paragraph document", longDocx, 4)
 
+    const wordNs =
+      'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" ' +
+      'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" ' +
+      'xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" ' +
+      'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" ' +
+      'xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture" ' +
+      'xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape" ' +
+      'xmlns:v="urn:schemas-microsoft-com:vml" ' +
+      'xmlns:o="urn:schemas-microsoft-com:office:office"'
+    const wordContentTypes =
+      '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+      '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+      '<Default Extension="xml" ContentType="application/xml"/>' +
+      '<Default Extension="png" ContentType="image/png"/>' +
+      '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>' +
+      '<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>' +
+      '<Override PartName="/word/footnotes.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml"/>' +
+      '<Override PartName="/word/endnotes.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.endnotes+xml"/>' +
+      '<Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/>' +
+      '<Override PartName="/word/header2.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/>' +
+      '<Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>' +
+      "</Types>"
+    const wordRootRels =
+      '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+      '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>' +
+      "</Relationships>"
+    const wordPackage = (body, extra = {}) =>
+      zipSync({
+        "[Content_Types].xml": strToU8(wordContentTypes),
+        "_rels/.rels": strToU8(wordRootRels),
+        "word/document.xml": strToU8(
+          `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ${wordNs}><w:body>${body}</w:body></w:document>`,
+        ),
+        ...extra,
+      })
+    const wordSection = (inner = "") =>
+      `<w:sectPr>${inner}<w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr>`
+    const palette = new Uint8Array(
+      readFileSync(join(repoRoot, "tests/support/fixtures/palette.png")),
+    )
+    const wordImageRels = (extra = "") =>
+      strToU8(
+        '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+          '<Relationship Id="rIdImg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image1.png"/>' +
+          extra +
+          "</Relationships>",
+      )
+    const compareWordFeature = async (label, bytes, mode = "exact") => {
+      const oldResult = capture(() => wordOld.convert_docx_to_pdf(bytes))
+      const newResult = capture(() => wordCurrent.convert_docx_to_pdf(bytes))
+
+      record(oldResult.ok && newResult.ok, `${label} outcome differs`)
+      noTrap(oldResult, label)
+      noTrap(newResult, label)
+
+      if (!oldResult.ok || !newResult.ok) {
+        return
+      }
+
+      const oldPages = await pdfPages(oldResult.value)
+      const newPages = await pdfPages(newResult.value)
+      const oldText = await pdfText(oldResult.value)
+      const newText = await pdfText(newResult.value)
+
+      record(oldPages.count === newPages.count, `${label} page count differs`)
+      record(
+        oldPages.sizes.every(
+          (size, index) =>
+            newPages.sizes[index] !== undefined &&
+            closeEnough(size.width, newPages.sizes[index].width) &&
+            closeEnough(size.height, newPages.sizes[index].height),
+        ),
+        `${label} page sizes differ`,
+      )
+
+      if (mode === "tokens") {
+        const oldTokens = oldText.flatMap((page) => page.split(/\s+/)).sort()
+        const newTokens = newText.flatMap((page) => page.split(/\s+/)).sort()
+
+        record(
+          JSON.stringify(oldTokens) === JSON.stringify(newTokens),
+          `${label} text tokens differ`,
+        )
+      } else {
+        record(JSON.stringify(oldText) === JSON.stringify(newText), `${label} text differs`)
+      }
+    }
+
+    const justifyText =
+      "This justified paragraph should wrap across multiple lines so the renderer stretches the spaces between words on every line except the final line while keeping the last line left aligned for normal Word behavior."
+    const justifyDoc = wordPackage(
+      `<w:p><w:pPr><w:jc w:val="both"/></w:pPr><w:r><w:t>${justifyText}</w:t></w:r></w:p>` +
+        `<w:p><w:pPr><w:tabs><w:tab w:val="left" w:pos="2880"/><w:tab w:val="center" w:pos="5760"/><w:tab w:val="right" w:pos="8640"/></w:tabs></w:pPr>` +
+        `<w:r><w:t>Left</w:t><w:tab/><w:t>Middle</w:t><w:tab/><w:t>Center</w:t><w:tab/><w:t>End</w:t></w:r></w:p>` +
+        wordSection(),
+    )
+
+    await compareWordFeature("Word justified tabs", justifyDoc, "exact")
+
+    const imageDrawing =
+      '<w:drawing><wp:inline><wp:extent cx="1270000" cy="1270000"/><wp:docPr id="1" name="pic"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="1" name="img"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rIdImg"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1270000" cy="1270000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing>'
+    const tableRow = (left, right) =>
+      `<w:tr><w:tc><w:p><w:r><w:t>${left}</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>${right}</w:t></w:r></w:p></w:tc></w:tr>`
+    const tableDoc = wordPackage(
+      `<w:tbl><w:tblGrid><w:gridCol w:w="3600"/><w:gridCol w:w="3600"/></w:tblGrid>` +
+        `<w:tr><w:tc><w:tcPr><w:vMerge w:val="restart"/></w:tcPr><w:p><w:r><w:t>Merged cell</w:t></w:r></w:p><w:p><w:r>${imageDrawing}</w:r></w:p></w:tc>` +
+        `<w:tc><w:p><w:r><w:t>Row A</w:t></w:r></w:p></w:tc></w:tr>` +
+        `<w:tr><w:tc><w:tcPr><w:vMerge/></w:tcPr><w:p/></w:tc><w:tc><w:p><w:r><w:t>Row B</w:t></w:r></w:p></w:tc></w:tr></w:tbl>` +
+        wordSection(),
+      {
+        "word/_rels/document.xml.rels": wordImageRels(),
+        "word/media/image1.png": palette,
+      },
+    )
+
+    await compareWordFeature("Word table merge images", tableDoc, "exact")
+
+    const sectionHeader = `<?xml version="1.0"?><w:hdr ${wordNs}><w:p><w:r><w:t>Header</w:t></w:r></w:p></w:hdr>`
+    const sectionDoc = zipSync({
+      "[Content_Types].xml": strToU8(wordContentTypes),
+      "_rels/.rels": strToU8(wordRootRels),
+      "word/document.xml": strToU8(
+        `<?xml version="1.0"?><w:document ${wordNs}><w:body>` +
+          `<w:p><w:pPr><w:sectPr><w:headerReference w:type="default" r:id="rIdH"/><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr></w:pPr><w:r><w:t>Portrait</w:t></w:r></w:p>` +
+          `<w:p><w:r><w:t>Landscape</w:t></w:r></w:p><w:sectPr><w:pgSz w:w="15840" w:h="12240"/><w:pgMar w:top="1080" w:right="1080" w:bottom="1080" w:left="1080"/></w:sectPr>` +
+          `</w:body></w:document>`,
+      ),
+      "word/header1.xml": strToU8(sectionHeader),
+      "word/_rels/document.xml.rels": strToU8(
+        '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdH" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"/></Relationships>',
+      ),
+    })
+
+    await compareWordFeature("Word multiple sections", sectionDoc, "tokens")
+
+    const columnsDoc = wordPackage(
+      Array.from(
+        { length: 18 },
+        (_, index) =>
+          `<w:p><w:r><w:t>Column paragraph ${index + 1}. Lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor incididunt ut labore.</w:t></w:r></w:p>`,
+      ).join("") +
+        `<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/><w:cols w:num="2" w:space="720"/></w:sectPr>`,
+    )
+
+    await compareWordFeature("Word columns", columnsDoc, "exact")
+
+    const tableStyleXml =
+      `<?xml version="1.0"?><w:styles ${wordNs}>` +
+      `<w:style w:type="table" w:styleId="GridBlue"><w:tblPr><w:tblBorders>` +
+      `<w:top w:val="single" w:sz="8" w:color="FF0000"/><w:left w:val="single" w:sz="8" w:color="FF0000"/>` +
+      `<w:bottom w:val="single" w:sz="8" w:color="FF0000"/><w:right w:val="single" w:sz="8" w:color="FF0000"/>` +
+      `<w:insideH w:val="single" w:sz="8" w:color="FF0000"/><w:insideV w:val="single" w:sz="8" w:color="FF0000"/>` +
+      `</w:tblBorders></w:tblPr>` +
+      `<w:tblStylePr w:type="firstRow"><w:tcPr><w:shd w:val="clear" w:color="auto" w:fill="D9E2F3"/></w:tcPr></w:tblStylePr>` +
+      `<w:tblStylePr w:type="band1Horz"><w:tcPr><w:shd w:val="clear" w:color="auto" w:fill="EEEEEE"/></w:tcPr></w:tblStylePr>` +
+      `</w:style></w:styles>`
+    const tableStyleDoc = wordPackage(
+      `<w:tbl><w:tblPr><w:tblStyle w:val="GridBlue"/>` +
+        `<w:tblLook w:firstRow="1" w:lastRow="0" w:firstColumn="0" w:lastColumn="0" w:noHBand="0" w:noVBand="0"/></w:tblPr>` +
+        `<w:tblGrid><w:gridCol w:w="3600"/><w:gridCol w:w="3600"/></w:tblGrid>` +
+        `${tableRow("Head A", "Head B")}${tableRow("Body A", "Body B")}${tableRow("Body C", "Body D")}</w:tbl>` +
+        wordSection(),
+      { "word/styles.xml": strToU8(tableStyleXml) },
+    )
+
+    await compareWordFeature("Word table styles", tableStyleDoc, "exact")
+
+    const shapeDoc = wordPackage(
+      `<w:tbl><w:tblPr><w:tblStyle w:val="GridBlue"/></w:tblPr><w:tblGrid><w:gridCol w:w="3600"/><w:gridCol w:w="3600"/></w:tblGrid>${tableRow("X", "Y")}</w:tbl>` +
+        `<w:p><w:r><w:t>Body</w:t></w:r><w:r><w:footnoteReference w:id="1"/></w:r></w:p>` +
+        `<w:p><w:r><w:t>After</w:t></w:r></w:p>` +
+        wordSection(),
+      {
+        "word/styles.xml": strToU8(tableStyleXml),
+        "word/footnotes.xml": strToU8(
+          `<?xml version="1.0"?><w:footnotes ${wordNs}><w:footnote w:id="1"><w:p><w:r><w:t>Footnote body</w:t></w:r></w:p></w:footnote></w:footnotes>`,
+        ),
+      },
+    )
+
+    const oldShape = capture(() => wordOld.convert_docx_to_pdf(shapeDoc))
+    const newShape = capture(() => wordCurrent.convert_docx_to_pdf(shapeDoc))
+
+    record(oldShape.ok && newShape.ok, "Word footnote feature outcome differs")
+
+    if (oldShape.ok && newShape.ok) {
+      const oldPages = await pdfText(oldShape.value)
+      const newPages = await pdfText(newShape.value)
+
+      for (const needle of ["X", "Y", "Body", "After", "Footnote body"]) {
+        record(
+          oldPages.join(" ").includes(needle) && newPages.join(" ").includes(needle),
+          `Word footnote feature missing ${needle}`,
+        )
+      }
+    }
+
+    const featureCount = Math.max(6, Math.floor(iterations / 8))
+
+    for (let index = 0; index < featureCount; index += 1) {
+      const words = Array.from(
+        { length: 18 + Math.floor(rng() * 18) },
+        () => ["alpha", "beta", "gamma", "delta", "epsilon", "zeta"][Math.floor(rng() * 6)],
+      ).join(" ")
+      const align = ["both", "left", "center", "right"][index % 4]
+      const tabAlign = ["left", "center", "right", "decimal"][index % 4]
+      const tabPosition = 1440 + Math.floor(rng() * 8) * 720
+      const docBytes = wordPackage(
+        `<w:p><w:pPr><w:jc w:val="${align}"/></w:pPr><w:r><w:t>${words}</w:t></w:r></w:p>` +
+          `<w:p><w:pPr><w:tabs><w:tab w:val="${tabAlign}" w:pos="${tabPosition}"/></w:tabs></w:pPr>` +
+          `<w:r><w:t>First</w:t><w:tab/><w:t>Second</w:t></w:r></w:p>` +
+          wordSection(),
+      )
+
+      await compareWordFeature(`Word fuzzed justify/tabs #${index}`, docBytes, "exact")
+
+      const cols = 1 + Math.floor(rng() * 3)
+      const space = 360 + Math.floor(rng() * 6) * 180
+      const paragraphs = 4 + Math.floor(rng() * 10)
+      const colBody = Array.from(
+        { length: paragraphs },
+        (_, pIndex) =>
+          `<w:p><w:r><w:t>Paragraph ${pIndex + 1} ${Array.from({ length: 10 + Math.floor(rng() * 12) }, (_, wIndex) => `t${(pIndex * 17 + wIndex * 13) % 97}`).join(" ")}</w:t></w:r></w:p>`,
+      ).join("")
+      const colBytes = wordPackage(
+        `${colBody}<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/><w:cols w:num="${cols}" w:space="${space}"/></w:sectPr>`,
+      )
+
+      await compareWordFeature(`Word fuzzed columns #${index}`, colBytes, "tokens")
+
+      const rows = 2 + Math.floor(rng() * 3)
+      const tableRows = Array.from({ length: rows }, (_, rowIndex) =>
+        tableRow(`R${rowIndex}A`, `R${rowIndex}B`),
+      ).join("")
+      const styledTable = wordPackage(
+        `<w:tbl><w:tblPr><w:tblStyle w:val="GridBlue"/>` +
+          `<w:tblLook w:firstRow="${index % 2}" w:lastRow="0" w:firstColumn="0" w:lastColumn="0" w:noHBand="${index % 3 === 0 ? 1 : 0}" w:noVBand="1"/></w:tblPr>` +
+          `<w:tblGrid><w:gridCol w:w="3600"/><w:gridCol w:w="3600"/></w:tblGrid>${tableRows}</w:tbl>` +
+          wordSection(),
+        { "word/styles.xml": strToU8(tableStyleXml) },
+      )
+
+      await compareWordFeature(`Word fuzzed table style #${index}`, styledTable, "exact")
+
+      if (index < Math.max(3, Math.floor(featureCount / 2))) {
+        const landscape = index % 2 === 0
+        const width = landscape ? 15840 : 12240
+        const height = landscape ? 12240 : 15840
+        const sectionFuzz = zipSync({
+          "[Content_Types].xml": strToU8(wordContentTypes),
+          "_rels/.rels": strToU8(wordRootRels),
+          "word/document.xml": strToU8(
+            `<?xml version="1.0"?><w:document ${wordNs}><w:body>` +
+              `<w:p><w:pPr><w:sectPr><w:headerReference w:type="default" r:id="rIdH"/><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr></w:pPr><w:r><w:t>First section ${index}</w:t></w:r></w:p>` +
+              `<w:p><w:r><w:t>Second section ${index}</w:t></w:r></w:p><w:sectPr><w:pgSz w:w="${width}" w:h="${height}"/><w:pgMar w:top="1080" w:right="1080" w:bottom="1080" w:left="1080"/></w:sectPr>` +
+              `</w:body></w:document>`,
+          ),
+          "word/header1.xml": strToU8(sectionHeader),
+          "word/_rels/document.xml.rels": strToU8(
+            '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdH" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"/></Relationships>',
+          ),
+        })
+
+        await compareWordFeature(`Word fuzzed sections #${index}`, sectionFuzz, "tokens")
+      }
+
+      const malformedFeature = zipWithText(
+        unzipSync(shapeDoc),
+        "word/document.xml",
+        mutateText(strFromU8(unzipSync(shapeDoc)["word/document.xml"]), rng),
+      )
+      const oldMalformed = capture(() => wordOld.convert_docx_to_pdf(malformedFeature))
+      const newMalformed = capture(() => wordCurrent.convert_docx_to_pdf(malformedFeature))
+      const malformedLabel = `Word malformed feature #${index}`
+
+      noTrap(oldMalformed, malformedLabel)
+      noTrap(newMalformed, malformedLabel)
+      await checkReadablePdf(oldMalformed, `${malformedLabel} old`)
+      await checkReadablePdf(newMalformed, `${malformedLabel} new`)
+    }
+
     const archive = unzipSync(basicDocx)
     const essentialKeys = ["word/document.xml", "word/styles.xml", "word/_rels/document.xml.rels"]
 
