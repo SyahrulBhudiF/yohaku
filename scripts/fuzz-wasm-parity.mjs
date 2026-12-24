@@ -568,6 +568,10 @@ try {
           pixels[offset] = ((x * 255) / Math.max(1, width - 1) + index * 3) & 255
           pixels[offset + 1] = ((y * 255) / Math.max(1, height - 1) + index) & 255
           pixels[offset + 2] = (((x + y) * 127) / Math.max(1, width + height) + index * 5) & 255
+        } else if (kind === "solid") {
+          pixels[offset] = (index * 73 + 40) & 255
+          pixels[offset + 1] = (index * 131 + 10) & 255
+          pixels[offset + 2] = (index * 197 + 200) & 255
         } else if (kind === "patch" && (x < 2 || y < 2 || x > width - 4 || y > height - 4)) {
           pixels[offset] = 240
           pixels[offset + 1] = 240
@@ -588,8 +592,15 @@ try {
       makeFrame(96, 64, 0, "noise"),
       makeFrame(96, 64, 1, "noise"),
     ])
+    compareEncoded("GIF solid transitions", 64, 48, 128, [
+      makeFrame(64, 48, 0, "solid"),
+      makeFrame(64, 48, 1, "solid"),
+      makeFrame(64, 48, 2, "solid"),
+      makeFrame(64, 48, 3, "solid"),
+      makeFrame(64, 48, 0, "solid"),
+    ])
 
-    const kinds = ["gradient", "patch", "noise"]
+    const kinds = ["gradient", "patch", "noise", "solid"]
 
     for (let index = 0; index < Math.max(8, Math.floor(iterations / 4)); index += 1) {
       const width = 8 + Math.floor(rng() * 32)
