@@ -475,6 +475,30 @@ describe("word-pdf-core", () => {
     expect(pages[1]).toContain("Landscape header")
     expect(pages[1]).toContain("Page 2 of 2")
   })
+
+  it("applies numbering start overrides for separate list instances", async () => {
+    const paragraph = (numId: number, text: string) =>
+      `<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="${numId}"/></w:numPr></w:pPr><w:r><w:t>${text}</w:t></w:r></w:p>`
+    const numbering =
+      `<?xml version="1.0"?><w:numbering ${DOCX_NAMESPACES}>` +
+      `<w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/></w:lvl></w:abstractNum>` +
+      `<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>` +
+      `<w:num w:numId="2"><w:abstractNumId w:val="0"/><w:lvlOverride w:ilvl="0"><w:startOverride w:val="5"/></w:lvlOverride></w:num>` +
+      `</w:numbering>`
+    const docx = makeRawDocx(
+      paragraph(1, "Item one") +
+        paragraph(1, "Item two") +
+        paragraph(2, "Item five") +
+        paragraph(2, "Item six"),
+      { "word/numbering.xml": strToU8(numbering) },
+    )
+    const text = (await extractPdfText(convert_docx_to_pdf(docx))).join(" ")
+
+    expect(text).toMatch(/1\.\s*Item one/)
+    expect(text).toMatch(/2\.\s*Item two/)
+    expect(text).toMatch(/5\.\s*Item five/)
+    expect(text).toMatch(/6\.\s*Item six/)
+  })
 })
 
 const makeSyntheticTtf = () => {

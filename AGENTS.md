@@ -247,7 +247,7 @@ export class MyService extends Context.Service<
   and renders OOXML defaults, multiple document sections with their own page
   sizes, margins, headers, and footers, styles, rich runs, collapsed
   paragraph spacing, justified text, custom tab stops, auto/exact/at-least
-  line spacing, lists with level indents, tables with cell fills, borders,
+  line spacing, lists with level indents and overrides, tables with cell fills, borders,
   horizontal and vertical merges, cell images, nested tables, inline PNG/JPEG
   images, DrawingML and VML text boxes, header/footer tables, footnotes and
   endnotes, page breaks, and `PAGE`/`NUMPAGES` fields.

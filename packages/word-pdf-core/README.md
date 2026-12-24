@@ -9,7 +9,7 @@ bold/italic/underline/colour/font, alignment, paragraph
 spacing with collapsed space between paragraphs, justified paragraphs,
 auto/exact/at-least line spacing, indents, custom left/center/right/decimal tab
 stops with default tab spacing, explicit and automatic page breaks, bullet and
-numbered lists with level indents, tables with cell fills, borders, horizontal
+numbered lists with level indents and per-instance start/level overrides, tables with cell fills, borders, horizontal
 and vertical cell merges, cell images, nested tables, inline, anchored, and VML
 PNG/JPEG images, DrawingML and VML text boxes, tables in default headers and
 footers, footnotes and endnotes, and `PAGE`/`NUMPAGES` fields.
@@ -37,9 +37,9 @@ Limitations:
   skipped; formatting revisions are ignored.
 - Continuous section breaks start a new page, and multi-column layouts are not
   rendered.
-- Lists support bullet, decimal, roman, and letter formats from the level
-  definition; list overrides and complex multilevel restart rules are not
-  supported.
+- Lists support bullet, decimal, roman, and letter formats, per-instance level
+  definitions, and start overrides; some complex multilevel restart rules may
+  differ.
 - Table styles are not rendered.
 - Vertically merged cells stretch across their spanned rows; continuation cells
   are skipped. Bar tabs are ignored.

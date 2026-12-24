@@ -278,9 +278,16 @@ pub struct AbstractNum {
     pub levels: Vec<NumLevel>
 }
 
+pub struct NumOverride {
+    pub level: u8
+    pub start_override: Option<u64>
+    pub definition: Option<NumLevel>
+}
+
 pub struct NumRef {
     pub num_id: u64
     pub abstract_id: u64
+    pub overrides: Vec<NumOverride>
 }
 
 pub struct Numbering {

@@ -473,6 +473,47 @@ fn ensure_abstract_levels(mut num: AbstractNum, level: u64) -> () {
     }
 }
 
+fn parse_level_definition(dom: Dom, level_node: u32) -> NumLevel {
+    let format = match dom.child(level_node, "numFmt") {
+        .Some(value) => dom.attr(value, "val") ?? "decimal",
+        .None => "decimal",
+    }
+    let text = match dom.child(level_node, "lvlText") {
+        .Some(value) => dom.attr(value, "val") ?? "",
+        .None => "",
+    }
+    let start = match dom.child(level_node, "start") {
+        .Some(value) => parse_u64_attr(dom, value, "val") ?? 1u64,
+        .None => 1u64,
+    }
+    let indent_left: f32 = 0.0
+    let hanging: f32 = 0.0
+    match dom.child(level_node, "pPr") {
+        .Some(level_ppr) => {
+            match dom.child(level_ppr, "ind") {
+                .Some(ind) => {
+                    match parse_f32_attr(dom, ind, "left") {
+                        .Some(value) => indent_left = value / 20.0,
+                        .None => {
+                            match parse_f32_attr(dom, ind, "start") {
+                                .Some(value) => indent_left = value / 20.0,
+                                .None => {},
+                            }
+                        },
+                    }
+                    match parse_f32_attr(dom, ind, "hanging") {
+                        .Some(value) => hanging = value / 20.0,
+                        .None => {},
+                    }
+                },
+                .None => {},
+            }
+        },
+        .None => {},
+    }
+    NumLevel { format, text, start, indent_left, hanging }
+}
+
 fn parse_numbering(dom: Dom) -> Numbering {
     let numbering = Numbering.default()
     let root = dom.root()
@@ -484,44 +525,7 @@ fn parse_numbering(dom: Dom) -> Numbering {
         for level_node in levels {
             let ilvl = parse_u64_attr(dom, level_node, "ilvl") ?? 0u64
             ensure_abstract_levels(mut abstract, ilvl)
-            let format = match dom.child(level_node, "numFmt") {
-                .Some(value) => dom.attr(value, "val") ?? "decimal",
-                .None => "decimal",
-            }
-            let text = match dom.child(level_node, "lvlText") {
-                .Some(value) => dom.attr(value, "val") ?? "",
-                .None => "",
-            }
-            let start = match dom.child(level_node, "start") {
-                .Some(value) => parse_u64_attr(dom, value, "val") ?? 1u64,
-                .None => 1u64,
-            }
-            let indent_left: f32 = 0.0
-            let hanging: f32 = 0.0
-            match dom.child(level_node, "pPr") {
-                .Some(level_ppr) => {
-                    match dom.child(level_ppr, "ind") {
-                        .Some(ind) => {
-                            match parse_f32_attr(dom, ind, "left") {
-                                .Some(value) => indent_left = value / 20.0,
-                                .None => {
-                                    match parse_f32_attr(dom, ind, "start") {
-                                        .Some(value) => indent_left = value / 20.0,
-                                        .None => {},
-                                    }
-                                },
-                            }
-                            match parse_f32_attr(dom, ind, "hanging") {
-                                .Some(value) => hanging = value / 20.0,
-                                .None => {},
-                            }
-                        },
-                        .None => {},
-                    }
-                },
-                .None => {},
-            }
-            abstract.levels[ilvl] = NumLevel { format, text, start, indent_left, hanging }
+            abstract.levels[ilvl] = parse_level_definition(dom, level_node)
         }
         numbering.abstracts.push(abstract)
     }
@@ -531,7 +535,20 @@ fn parse_numbering(dom: Dom) -> Numbering {
         match dom.child(node, "abstractNumId") {
             .Some(value) => {
                 let abstract_id = parse_u64_attr(dom, value, "val") ?? 0u64
-                numbering.refs.push(NumRef { num_id, abstract_id })
+                let overrides: Vec<NumOverride> = []
+                for override_node in dom.children(node, "lvlOverride") {
+                    let level = (parse_u64_attr(dom, override_node, "ilvl") ?? 0u64).to_u8()
+                    let start_override: Option<u64> = match dom.child(override_node, "startOverride") {
+                        .Some(start_node) => parse_u64_attr(dom, start_node, "val"),
+                        .None => .None,
+                    }
+                    let definition: Option<NumLevel> = match dom.child(override_node, "lvl") {
+                        .Some(level_node) => .Some(parse_level_definition(dom, level_node)),
+                        .None => .None,
+                    }
+                    overrides.push(NumOverride { level, start_override, definition })
+                }
+                numbering.refs.push(NumRef { num_id, abstract_id, overrides })
             },
             .None => {},
         }
@@ -2017,37 +2034,60 @@ fn find_abstract(numbering: Numbering, abstract_id: u64) -> Option<u64> {
     .None
 }
 
-fn find_numbering_level(numbering: Numbering, num_id: u64, level: u8) -> Option<NumLevel> {
-    let abstract_id = find_num_ref(numbering, num_id)?
-    let abstract_index = find_abstract(numbering, abstract_id)?
-    let abstract = numbering.abstracts[abstract_index]
-    let level_index = level.to_u64()
-    if level_index >= abstract.levels.len() {
-        return .None
-    }
-    .Some(abstract.levels[level_index].clone())
-}
-
-fn find_num_ref(numbering: Numbering, num_id: u64) -> Option<u64> {
+fn find_num_ref(numbering: Numbering, num_id: u64) -> Option<NumRef> {
     let i: u64 = 0
     while i < numbering.refs.len() {
         if numbering.refs[i].num_id == num_id {
-            return .Some(numbering.refs[i].abstract_id)
+            return .Some(numbering.refs[i].clone())
         }
         i += 1
     }
     .None
 }
 
+fn num_level_with_override(numbering: Numbering, reference: NumRef, level: u64) -> Option<NumLevel> {
+    for item in reference.overrides {
+        if item.level.to_u64() == level {
+            match item.definition {
+                .Some(definition) => return .Some(definition.clone()),
+                .None => {
+                    match item.start_override {
+                        .Some(start) => {
+                            let abstract_index = find_abstract(numbering, reference.abstract_id)?
+                            if level >= numbering.abstracts[abstract_index].levels.len() {
+                                return .None
+                            }
+                            let base = numbering.abstracts[abstract_index].levels[level].clone()
+                            base.start = start
+                            return .Some(base)
+                        },
+                        .None => {},
+                    }
+                },
+            }
+        }
+    }
+    let abstract_index = find_abstract(numbering, reference.abstract_id)?
+    if level >= numbering.abstracts[abstract_index].levels.len() {
+        return .None
+    }
+    .Some(numbering.abstracts[abstract_index].levels[level].clone())
+}
+
+fn find_numbering_level(numbering: Numbering, num_id: u64, level: u8) -> Option<NumLevel> {
+    let reference = find_num_ref(numbering, num_id)?
+    num_level_with_override(numbering, reference, level.to_u64())
+}
+
 fn next_bullet_label(mut p: Parser, num_id: u64, level: u8) -> Option<str> {
-    let abstract_id = find_num_ref(p.numbering, num_id)?
-    let abstract_index = find_abstract(p.numbering, abstract_id)?
+    let reference = find_num_ref(p.numbering, num_id)?
+    let abstract_index = find_abstract(p.numbering, reference.abstract_id)?
     let abstract = p.numbering.abstracts[abstract_index]
     let level_index = level.to_u64()
     if level_index >= abstract.levels.len() {
         return .None
     }
-    let level_def = abstract.levels[level_index]
+    let level_def = num_level_with_override(p.numbering, reference, level_index)?
     if level_def.format == "bullet" {
         if level_def.text.len() > 0 {
             if level_def.text == "●"
@@ -2106,26 +2146,29 @@ fn next_bullet_label(mut p: Parser, num_id: u64, level: u8) -> Option<str> {
             pending_percent = false
             if cp >= 49u32 && cp <= 57u32 {
                 let ref_level = (cp - 49u32).to_u64()
+                let ref_def: Option<NumLevel> = num_level_with_override(p.numbering, reference, ref_level)
+                let ref_start: u64 = 1u64
+                let fmt: str = "decimal"
+                let has_ref_def = false
+                match ref_def {
+                    .Some(value) => {
+                        ref_start = value.start
+                        fmt = value.format
+                        has_ref_def = true
+                    },
+                    .None => {},
+                }
                 let value = if ref_level < 9u64 {
                     let raw = counters[ref_level]
                     if raw == 0u64 {
-                        if ref_level < abstract.levels.len() {
-                            abstract.levels[ref_level].start
-                        } else {
-                            1u64
-                        }
-                    } else if ref_level < abstract.levels.len() {
-                        abstract.levels[ref_level].start + raw - 1u64
+                        ref_start
+                    } else if has_ref_def {
+                        ref_start + raw - 1u64
                     } else {
                         raw
                     }
                 } else {
                     1u64
-                }
-                let fmt = if ref_level < abstract.levels.len() {
-                    abstract.levels[ref_level].format
-                } else {
-                    "decimal"
                 }
                 out.push(format_number_label(fmt, value))
                 continue
