@@ -37,134 +37,123 @@ priv fn log2_pow2(value: u64) -> u8 {
     bits
 }
 
-priv struct BitWriter {
-    data: Vec<u8>
-    block: Vec<u8>
-    accum: u32
-    bits: u32
+priv fn flush_subblock(mut out: Vec<u8>, mut sub: [u8; 264], spos: u64) -> u64 {
+    out.push_bytes(sub[0u64..256u64])
+    let rem: u64 = spos - 256u64
+    let carry: u64 = std.bytes.load_u64_le(sub, 256u64)
+    std.bytes.store_u64_le_slice(mut sub, 1u64, carry)
+    1u64 + rem
 }
 
-priv fn BitWriter.new() -> BitWriter {
-    BitWriter {
-        data: Vec.with_capacity(4096),
-        block: Vec.with_capacity(255),
-        accum: 0u32,
-        bits: 0u32,
+@inline(always)
+@overflow(wrap)
+priv fn emit_code(
+    mut out: Vec<u8>,
+    mut sub: [u8; 264],
+    mut spos: u64,
+    mut acc: u64,
+    mut used: u32,
+    code: u32,
+    width: u32,
+) {
+    acc |= code.to_u64() << (used & 63u32)
+    used += width
+    std.bytes.store_u64_le_slice(mut sub, spos, acc)
+    let adv: u32 = used >> 3u32
+    spos += adv.to_u64()
+    acc >>= (adv << 3u32) & 63u32
+    used &= 7u32
+    if spos >= 256u64 {
+        spos = flush_subblock(mut out, mut sub, spos)
     }
 }
 
 @overflow(wrap)
-priv fn BitWriter.push_byte(mut w: BitWriter, value: u8) {
-    w.block.push(value)
-    if w.block.len() == 255 {
-        w.data.push(255u8)
-        w.data.push_bytes(w.block.view_of())
-        w.block.clear()
-    }
-}
-
-@overflow(wrap)
-priv fn BitWriter.push_code(mut w: BitWriter, code: u32, bits: u32) {
-    w.accum |= code << w.bits
-    w.bits += bits
-    while w.bits >= 8 {
-        w.push_byte((w.accum & 0xffu32).to_u8())
-        w.accum >>= 8
-        w.bits -= 8
-    }
-}
-
-@overflow(wrap)
-priv fn BitWriter.finish(move w: BitWriter) -> Vec<u8> {
-    if w.bits > 0 {
-        w.push_byte((w.accum & 0xffu32).to_u8())
-        w.accum = 0
-        w.bits = 0
-    }
-    if w.block.len() > 0 {
-        let n: u8 = w.block.len().to_u8()
-        w.data.push(n)
-        w.data.push_bytes(w.block.view_of())
-        w.block.clear()
-    }
-    w.data.push(0u8)
-    w.data
-}
-
-@derive(Copy)
-priv struct LzwState {
-    init_bits: u32
-    n_bits: u32
-    maxcode: u32
-    free_ent: u32
-    clear_flag: bool
-}
-
-@overflow(wrap)
-priv fn emit_code(mut w: BitWriter, mut state: LzwState, code: u32) {
-    w.push_code(code, state.n_bits)
-    if state.clear_flag {
-        state.n_bits = state.init_bits
-        state.maxcode = (1u32 << state.n_bits) - 1
-        state.clear_flag = false
-    } else if state.free_ent > state.maxcode {
-        state.n_bits += 1
-        state.maxcode = if state.n_bits == 12 {
-            1u32 << 12
-        } else {
-            (1u32 << state.n_bits) - 1
-        }
-    }
-}
-
-@overflow(wrap)
-priv fn encode_lzw(pixels: [u8], min_code_size: u8) -> Vec<u8> {
-    let w = BitWriter.new()
+priv fn write_lzw(pixels: [u8], min_code_size: u8, mut out: Vec<u8>) {
     let clear: u32 = 1u32 << min_code_size.to_u32()
-    let eof: u32 = clear + 1
-    let init_bits: u32 = min_code_size.to_u32() + 1
-    let state = LzwState {
-        init_bits,
-        n_bits: init_bits,
-        maxcode: (1u32 << init_bits) - 1,
-        free_ent: clear + 2,
-        clear_flag: false,
-    }
-    let table: Map<u64, u32> = Map.new()
+    let eof: u32 = clear + 1u32
+    let next: u32 = eof + 1u32
+    let width: u32 = min_code_size.to_u32() + 1u32
+    let limit: u32 = 1u32 << width
+    let table: Vec<u32> = Vec.filled(32768u64, 0u32)
+    let entries = table.items.slice_mut(0u64, 32768u64)
+    let used_slots: [u16; 4096] = [0u16; 4096]
+    let used_count: u32 = 0u32
 
-    emit_code(mut w, mut state, clear)
+    let sub = [0u8; 264]
+    sub[0] = 255u8
+    let spos: u64 = 1u64
+    let acc: u64 = 0u64
+    let used: u32 = 0u32
 
-    if pixels.len() > 0 {
-        let ent: u32 = pixels[0].to_u32()
-        let idx: u64 = 1
+    emit_code(mut out, mut sub, mut spos, mut acc, mut used, clear, width)
 
-        while idx < pixels.len() {
-            let c: u32 = pixels[idx].to_u32()
-            let key: u64 = (ent.to_u64() << 8) | c.to_u64()
-            match table.lookup(key) {
-                .Some(code) => ent = code,
-                .None => {
-                    emit_code(mut w, mut state, ent)
-                    ent = c
-                    if state.free_ent < 4096u32 {
-                        table.insert(key, state.free_ent)
-                        state.free_ent += 1
-                    } else {
-                        table.clear()
-                        state.free_ent = clear + 2
-                        state.clear_flag = true
-                        emit_code(mut w, mut state, clear)
-                    }
-                },
+    let n = pixels.len()
+    if n > 0 {
+        let prefix: u32 = pixels[0].to_u32()
+        let idx: u64 = 1u64
+
+        while idx < n {
+            let suffix: u32 = pixels[idx].to_u32()
+            let key: u32 = (prefix << 8u32) | suffix
+            let slot: u64 = ((key * 0x9e37_79b1u32) >> 17u32).to_u64()
+            let probe: u64 = slot
+            let probe_entry: u32 = entries[probe]
+            while probe_entry != 0u32 && (probe_entry >> 12u32) != key {
+                probe = (probe + 1u64) & 32767u64
+                probe_entry = entries[probe]
             }
-            idx += 1
+            if probe_entry != 0u32 {
+                prefix = probe_entry & 4095u32
+            } else {
+                emit_code(mut out, mut sub, mut spos, mut acc, mut used, prefix, width)
+                if next < 4096u32 {
+                    entries[probe] = (key << 12u32) | next
+                    used_slots[used_count.to_u64()] = probe.to_u16()
+                    used_count += 1u32
+                    next += 1u32
+                    if next > limit && width < 12u32 {
+                        width += 1u32
+                        limit <<= 1u32
+                    }
+                } else {
+                    emit_code(mut out, mut sub, mut spos, mut acc, mut used, clear, width)
+                    let k: u64 = 0
+                    while k < used_count.to_u64() {
+                        entries[used_slots[k].to_u64()] = 0u32
+                        k += 1u64
+                    }
+                    used_count = 0u32
+                    next = eof + 1u32
+                    width = min_code_size.to_u32() + 1u32
+                    limit = 1u32 << width
+                }
+                prefix = suffix
+            }
+            idx += 1u64
         }
 
-        emit_code(mut w, mut state, ent)
+        emit_code(mut out, mut sub, mut spos, mut acc, mut used, prefix, width)
+        if next == limit && width < 12u32 {
+            width += 1u32
+        }
     }
 
-    emit_code(mut w, mut state, eof)
-    w.finish()
+    emit_code(mut out, mut sub, mut spos, mut acc, mut used, eof, width)
+
+    if used > 0u32 {
+        sub[spos] = acc.to_u8()
+        spos += 1u64
+        if spos == 256u64 {
+            out.push_bytes(sub[0u64..256u64])
+            spos = 1u64
+        }
+    }
+    if spos > 1u64 {
+        sub[0u64] = (spos - 1u64).to_u8()
+        out.push_bytes(sub[0u64..spos])
+    }
+    out.push(0u8)
 }
 
 @overflow(wrap)
@@ -211,8 +200,7 @@ priv fn write_frame_bytes(
 
     let min_code: u8 = if bits < 2 { 2u8 } else { bits }
     out.push(min_code)
-    let lzw = encode_lzw(indexed, min_code)
-    out.push_bytes(lzw.view_of())
+    write_lzw(indexed, min_code, mut out)
 }
 
 pub struct GifStream {

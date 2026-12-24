@@ -45,3 +45,29 @@ test "rejects frames after finalize" {
     stream.finalize()
     assert (try stream.write_frame(frame.view_of(), 10u32)).err() is .Some(Error.Finished)
 }
+
+test "encodes a noisy frame that resets the lzw dictionary" {
+    let width: u64 = 96
+    let height: u64 = 64
+    let frame: Vec<u8> = Vec.with_capacity(width * height * 4)
+    let state: u64 = 12345
+    let i: u64 = 0
+
+    while i < width * height {
+        state = (state * 1103515245u64 + 12345u64) & 0x7fff_ffffu64
+        frame.push((state & 0xffu64).to_u8())
+        frame.push(((state >> 8u64) & 0xffu64).to_u8())
+        frame.push(((state >> 16u64) & 0xffu64).to_u8())
+        frame.push(255u8)
+        i += 1u64
+    }
+
+    let stream = GifStream.new(96u32, 64u32, 128u32)?
+    stream.write_frame(frame.view_of(), 4u32)?
+    stream.finalize()
+    let bytes = stream.output.view_of()
+
+    assert std.bytes.eq(bytes[0..6], b"GIF89a")
+    assert bytes[bytes.len - 1] == 0x3b
+    assert bytes.len > 4096
+}
