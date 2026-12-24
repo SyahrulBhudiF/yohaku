@@ -298,6 +298,96 @@ fn stock_styles() -> Styles {
     styles
 }
 
+fn parse_tabs(dom: Dom, node: u32) -> Vec<TabStop> {
+    let tabs: Vec<TabStop> = []
+    for tabs_node in dom.children(node, "tabs") {
+        for tab in dom.children(tabs_node, "tab") {
+            let pos = parse_f32_attr(dom, tab, "pos") ?? continue
+            let val = dom.attr(tab, "val") ?? "left"
+            let align: u8 = if val == "center" {
+                1u8
+            } else if val == "right" || val == "end" {
+                2u8
+            } else if val == "decimal" {
+                3u8
+            } else if val == "clear" {
+                255u8
+            } else if val == "bar" {
+                254u8
+            } else {
+                0u8
+            }
+            tabs.push(TabStop { pos: pos / 20.0, align })
+        }
+    }
+    tabs
+}
+
+fn merge_tab_stops(base: Vec<TabStop>, direct: Vec<TabStop>) -> Vec<TabStop> {
+    let out: Vec<TabStop> = base.clone()
+    for tab in direct {
+        if tab.align == 255u8 {
+            let filtered: Vec<TabStop> = Vec.with_capacity(out.len())
+            for existing in out {
+                if std.f32.abs(existing.pos - tab.pos) >= 0.05 {
+                    filtered.push(existing)
+                }
+            }
+            out = filtered
+        } else if tab.align != 254u8 {
+            let replaced = false
+            let i: u64 = 0
+            while i < out.len() {
+                if std.f32.abs(out[i].pos - tab.pos) < 0.05 {
+                    out[i] = tab
+                    replaced = true
+                    break
+                }
+                i += 1u64
+            }
+            if !replaced {
+                out.push(tab)
+            }
+        }
+    }
+    out
+}
+
+fn resolve_style_tabs(styles: Styles, id: str) -> Vec<TabStop> {
+    let tabs: Vec<TabStop> = []
+    if id.len() == 0 {
+        return tabs
+    }
+    let chain: Vec<u64> = []
+    let current = id.clone()
+    let depth: u64 = 0
+    while depth < 12u64 && current.len() > 0 {
+        let found: Option<u64> = .None
+        let i: u64 = 0
+        while i < styles.defs.len() {
+            if styles.defs[i].id == current {
+                found = .Some(i)
+                break
+            }
+            i += 1
+        }
+        match found {
+            .Some(index) => {
+                chain.push(index)
+                current = styles.defs[index].based_on.clone()
+            },
+            .None => break,
+        }
+    }
+    let i: u64 = chain.len()
+    while i > 0 {
+        let index = chain[i - 1u64]
+        tabs = merge_tab_stops(tabs, styles.defs[index].tabs)
+        i -= 1u64
+    }
+    tabs
+}
+
 fn parse_styles(dom: Dom, catalog: FontCatalog) -> Styles {
     let styles = Styles.default()
     let root = dom.root()
@@ -359,7 +449,11 @@ fn parse_styles(dom: Dom, catalog: FontCatalog) -> Styles {
             .Some(ppr) => parse_para_props(dom, ppr),
             .None => ParaProps.default(),
         }
-        styles.defs.push(StyleDef { id, based_on, run, para })
+        let tabs: Vec<TabStop> = match dom.child(node, "pPr") {
+            .Some(ppr) => parse_tabs(dom, ppr),
+            .None => [],
+        }
+        styles.defs.push(StyleDef { id, based_on, run, para, tabs })
     }
 
     styles
@@ -744,6 +838,28 @@ fn run(move p: Parser) -> Doc fails { Error } {
         let dom = Dom.parse(bytes)?
         p.numbering = parse_numbering(dom)
     }
+    if has_part(p.archive, "word/settings.xml") {
+        let bytes = read_part(p.archive, "word/settings.xml", p.opts)?
+        let parsed_settings: Result<Dom, Error> = try {
+            .Ok(Dom.parse(bytes)?)
+        } catch {
+            error => .Err(error)
+        }
+        match parsed_settings {
+            .Ok(sdom) => {
+                match sdom.child(sdom.root(), "defaultTabStop") {
+                    .Some(node) => {
+                        match parse_f32_attr(sdom, node, "val") {
+                            .Some(value) => if value > 0.0 { p.doc.default_tab_stop = value / 20.0 },
+                            .None => {},
+                        }
+                    },
+                    .None => {},
+                }
+            },
+            .Err(_) => {},
+        }
+    }
 
     let doc_bytes = read_part(p.archive, "word/document.xml", p.opts)?
     let dom = Dom.parse(doc_bytes)?
@@ -902,9 +1018,11 @@ fn parse_paragraph(mut p: Parser, dom: Dom, node: u32) -> Vec<Block> fails { Err
     let ppr = dom.child(node, "pPr")
     let style_id = ""
     let direct_para = ParaProps.default()
+    let direct_tabs: Vec<TabStop> = []
     match ppr {
         .Some(props_node) => {
             direct_para = parse_para_props(dom, props_node)
+            direct_tabs = parse_tabs(dom, props_node)
             match dom.child(props_node, "pStyle") {
                 .Some(style_node) => style_id = dom.attr(style_node, "val") ?? "",
                 .None => {},
@@ -913,6 +1031,7 @@ fn parse_paragraph(mut p: Parser, dom: Dom, node: u32) -> Vec<Block> fails { Err
         .None => {},
     }
     let style_props = resolve_style_props(p.styles, style_id)
+    let tabs = merge_tab_stops(resolve_style_tabs(p.styles, style_id), direct_tabs)
     let para_props = style_props.1.merge(direct_para)
     let resolved = para_props.resolve(ResolvedPara.default())
     match resolved.num_id {
@@ -954,6 +1073,7 @@ fn parse_paragraph(mut p: Parser, dom: Dom, node: u32) -> Vec<Block> fails { Err
         in_field: false,
         field_instr: "",
         field_skip_result: false,
+        tabs,
     }
 
     parse_paragraph_children(mut p, dom, node, mut state)?
@@ -972,6 +1092,7 @@ struct ParaState {
     in_field: bool
     field_instr: str
     field_skip_result: bool
+    tabs: Vec<TabStop>
 }
 
 fn flush_para_state(dom: Dom, mut state: ParaState) {
@@ -993,6 +1114,7 @@ fn flush_para_state(dom: Dom, mut state: ParaState) {
         page_break_before: if state.first_chunk { state.para.page_break_before } else { false },
         mark_size: state.base_run.size,
         mark_face: state.base_face,
+        tabs: state.tabs.clone(),
     }
     state.blocks.push(Block.Para { paragraph })
     state.first_chunk = false
@@ -1075,7 +1197,7 @@ fn parse_run_node(
             }
         } else if name == "tab" {
             if !state.field_skip_result {
-                text.push("    ")
+                text.push_char(std.text.Char(9u32))
             }
         } else if name == "br" {
             if !state.field_skip_result {
@@ -1280,6 +1402,10 @@ fn parse_table(mut p: Parser, dom: Dom, node: u32) -> TableBlock fails { Error }
     let row_count: u32 = rows.len().to_u32()
     let cells: Vec<TableCell> = []
     let row_heights: Vec<f32> = Vec.filled(row_count.to_u64(), 0.0)
+    let column_count: u64 = column_widths.len()
+    let invalid_cell: u64 = 0xffff_ffff_ffff_ffffu64
+    let active_cell: Vec<u64> = Vec.filled(column_count, invalid_cell)
+    let active_row: Vec<u32> = Vec.filled(column_count, 0xffff_ffffu32)
 
     let row_index: u32 = 0
     for row in rows {
@@ -1289,7 +1415,7 @@ fn parse_table(mut p: Parser, dom: Dom, node: u32) -> TableBlock fails { Error }
             let properties = dom.child(cell, "tcPr")
             let col_span: u32 = 1u32
             let row_span: u32 = 1u32
-            let skip_cell = false
+            let vmerge: u8 = 0u8
             let fill: Option<Color> = .None
             let border_l: Option<LineStyle> = .None
             let border_r: Option<LineStyle> = .None
@@ -1309,8 +1435,10 @@ fn parse_table(mut p: Parser, dom: Dom, node: u32) -> TableBlock fails { Error }
                     match dom.child(props, "vMerge") {
                         .Some(merge) => {
                             let kind = dom.attr(merge, "val") ?? "continue"
-                            if kind != "restart" {
-                                skip_cell = true
+                            if kind == "restart" {
+                                vmerge = 1u8
+                            } else {
+                                vmerge = 2u8
                             }
                         },
                         .None => {},
@@ -1360,18 +1488,24 @@ fn parse_table(mut p: Parser, dom: Dom, node: u32) -> TableBlock fails { Error }
                 border_b = .Some(fallback)
             }
 
-            let paragraphs: Vec<Paragraph> = []
-            if !skip_cell {
-                let paragraph_nodes = dom.children(cell, "p")
-                for paragraph_node in paragraph_nodes {
-                    let blocks = parse_paragraph(mut p, dom, paragraph_node)?
-                    for block in blocks {
-                        match block.clone() {
-                            .Para { paragraph } => paragraphs.push(paragraph),
-                            _ => {},
-                        }
+            let merge_col = column_index.to_u64()
+            if vmerge == 2u8 {
+                if merge_col < active_cell.len() {
+                    let owner = active_cell[merge_col]
+                    if owner != invalid_cell && active_row[merge_col] + 1u32 == row_index {
+                        let at = owner
+                        let slice = cells.items.slice_mut(at, at + 1u64)
+                        slice[0].row_span += 1u32
+                        active_row[merge_col] = row_index
                     }
                 }
+            } else {
+                if merge_col < active_cell.len() {
+                    active_cell[merge_col] = invalid_cell
+                }
+                let blocks: Vec<Block> = []
+                parse_blocks(mut p, dom, cell, mut blocks)?
+                let new_index = cells.len()
                 cells.push(TableCell {
                     row: row_index,
                     col: column_index,
@@ -1382,8 +1516,12 @@ fn parse_table(mut p: Parser, dom: Dom, node: u32) -> TableBlock fails { Error }
                     border_r,
                     border_t,
                     border_b,
-                    paragraphs,
+                    blocks,
                 })
+                if vmerge == 1u8 && merge_col < active_cell.len() {
+                    active_cell[merge_col] = new_index
+                    active_row[merge_col] = row_index
+                }
             }
             column_index += col_span
         }

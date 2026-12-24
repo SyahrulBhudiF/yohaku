@@ -245,17 +245,17 @@ export class MyService extends Context.Service<
   limits, and errors live in their own modules.
 - Word→PDF lives in `packages/word-pdf-core` (Blood `zip` + `xml` + `image`)
   and renders OOXML defaults, document sections, styles, rich runs, collapsed
-  paragraph spacing, auto/exact/at-least line spacing, lists with level
-  indents, tables with cell fills and borders, inline PNG/JPEG images, default
-  headers/footers, page breaks, and `PAGE`/`NUMPAGES` fields. Layout uses
-  Carlito/Liberation metrics for Calibri, Arial, Times New Roman, and Courier
-  New; embedded TrueType DOCX fonts are deobfuscated and embedded in full.
-  Non-embedded fonts use standard PDF Type1 families scaled to the layout
-  width. Charts, SmartArt, math, footnotes/endnotes, comments, text boxes,
-  VML pictures, columns, multiple sections, nested or merged tables,
-  table-cell images, header/footer tables, floating images, tab stops,
-  justification, and complex script shaping are not rendered; tracked changes
-  render final-state insertions and skip deletions.
+  paragraph spacing, justified text, custom tab stops, auto/exact/at-least
+  line spacing, lists with level indents, tables with cell fills, borders,
+  horizontal and vertical merges, cell images, nested tables, inline PNG/JPEG
+  images, header/footer tables, page breaks, and `PAGE`/`NUMPAGES` fields.
+  Layout uses Carlito/Liberation metrics for Calibri, Arial, Times New Roman,
+  and Courier New; embedded TrueType DOCX fonts are deobfuscated and embedded
+  in full. Non-embedded fonts use standard PDF Type1 families scaled to the
+  layout width. Charts, SmartArt, math, footnotes/endnotes, comments, text
+  boxes, VML pictures, columns, multiple sections, table styles, floating
+  images, bar tabs, and complex script shaping are not rendered; tracked
+  changes render final-state insertions and skip deletions.
 - Video to GIF encoding lives in `packages/gif-core` (Blood): a streaming GIF89a
   encoder with Wu quantization, frame diffing, and reused allocations.
 - Rebuild with `pnpm wasm:build` and test with `pnpm wasm:test`; commit the

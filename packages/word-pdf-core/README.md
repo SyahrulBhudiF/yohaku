@@ -5,10 +5,12 @@ Blood/WASM DOCX → PDF core for Yohaku. It reads the OOXML package with Blood's
 
 It supports page size and margins from the final document section, styles and
 headings, inline bold/italic/underline/colour/font, alignment, paragraph
-spacing with collapsed space between paragraphs, auto/exact/at-least line
-spacing, indents, explicit and automatic page breaks, bullet and numbered
-lists with level indents, tables with cell fills and borders, inline PNG/JPEG
-images, default headers and footers, and `PAGE`/`NUMPAGES` fields.
+spacing with collapsed space between paragraphs, justified paragraphs,
+auto/exact/at-least line spacing, indents, custom left/center/right/decimal tab
+stops with default tab spacing, explicit and automatic page breaks, bullet and
+numbered lists with level indents, tables with cell fills, borders, horizontal
+and vertical cell merges, cell images, nested tables, inline PNG/JPEG images,
+tables in default headers and footers, and `PAGE`/`NUMPAGES` fields.
 
 Layout uses WinAnsi width and line metrics from the Carlito and Liberation
 families, matching Calibri, Arial, Times New Roman, and Courier New. DOCX
@@ -32,11 +34,10 @@ Limitations:
 - Lists support bullet, decimal, roman, and letter formats from the level
   definition; list overrides and complex multilevel restart rules are not
   supported.
-- Table cell images, nested tables, header/footer tables, table styles, and
-  horizontal/vertical cell merges are not rendered. Vertically merged
-  continuation cells are skipped without stretching the starting cell.
+- Table styles are not rendered.
+- Vertically merged cells stretch across their spanned rows; continuation cells
+  are skipped. Bar tabs are ignored.
 - Floating images are treated as inline block images.
-- Tab stops become four spaces, and justified paragraphs render left-aligned.
 - Kerning, ligatures, RTL text, and complex script shaping are not applied.
   Characters outside WinAnsi render as `?`.
 

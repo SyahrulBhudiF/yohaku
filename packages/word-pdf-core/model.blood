@@ -71,6 +71,13 @@ pub struct EmbeddedFont {
 }
 
 @derive(Copy)
+pub struct TabStop {
+    pub pos: f32
+    /// 0 = left, 1 = center, 2 = right, 3 = decimal
+    pub align: u8
+}
+
+@derive(Copy)
 pub struct RunProps {
     pub size: Option<f32>
     pub bold: Option<bool>
@@ -242,6 +249,7 @@ pub struct StyleDef {
     pub based_on: str
     pub run: RunProps
     pub para: ParaProps
+    pub tabs: Vec<TabStop>
 }
 
 pub struct Styles {
@@ -309,6 +317,7 @@ pub struct Paragraph {
     pub page_break_before: bool
     pub mark_size: f32
     pub mark_face: u32
+    pub tabs: Vec<TabStop>
 }
 
 pub struct TableCell {
@@ -321,7 +330,7 @@ pub struct TableCell {
     pub border_r: Option<LineStyle>
     pub border_t: Option<LineStyle>
     pub border_b: Option<LineStyle>
-    pub paragraphs: Vec<Paragraph>
+    pub blocks: Vec<Block>
 }
 
 pub struct TableBlock {
@@ -352,6 +361,7 @@ pub struct Doc {
     pub margin_bottom: f32
     pub header_distance: f32
     pub footer_distance: f32
+    pub default_tab_stop: f32
     pub blocks: Vec<Block>
     pub headers: Vec<Block>
     pub footers: Vec<Block>
@@ -372,6 +382,7 @@ pub fn Doc.new() -> Doc {
         margin_bottom: 72.0,
         header_distance: 36.0,
         footer_distance: 36.0,
+        default_tab_stop: 36.0,
         blocks: [],
         headers: [],
         footers: [],

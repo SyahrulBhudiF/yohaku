@@ -16,6 +16,7 @@ import {
 } from "docx"
 import { strToU8, zipSync } from "fflate"
 import { PDFDocument } from "pdf-lib"
+import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs"
 import { describe, expect, it } from "vitest"
 
 import { convert_docx_to_pdf, initSync } from "@/libs/wasm/word-pdf-core/word_pdf_core.js"
@@ -27,6 +28,62 @@ const wasmPath = new URL(
 )
 
 initSync({ module: readFileSync(wasmPath) })
+
+const DOCX_NAMESPACES =
+  'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" ' +
+  'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" ' +
+  'xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" ' +
+  'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" ' +
+  'xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"'
+
+const makeRawDocx = (body: string, extra: Record<string, Uint8Array> = {}) =>
+  zipSync({
+    "word/document.xml": strToU8(
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ${DOCX_NAMESPACES}><w:body>${body}<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr></w:body></w:document>`,
+    ),
+    ...extra,
+  })
+
+interface PdfTextItem {
+  readonly text: string
+  readonly x: number
+  readonly y: number
+  readonly width: number
+}
+
+const pdfTextItems = async (bytes: Uint8Array) => {
+  const task = getDocument({ data: new Uint8Array(bytes), useSystemFonts: true })
+  const document = await task.promise
+  const pages: Array<Array<PdfTextItem>> = []
+
+  for (let number = 1; number <= document.numPages; number += 1) {
+    const page = await document.getPage(number)
+    const content = await page.getTextContent()
+
+    pages.push(
+      content.items
+        .filter((item) => "str" in item)
+        .map((item) => ({
+          text: "str" in item ? item.str : "",
+          x: "str" in item ? item.transform[4]! : 0,
+          y: "str" in item ? item.transform[5]! : 0,
+          width: "str" in item ? item.width : 0,
+        })),
+    )
+  }
+
+  await task.destroy()
+
+  return pages
+}
+
+const findTextItem = (items: Array<PdfTextItem>, text: string) => {
+  const item = items.find((candidate) => candidate.text.trim() === text)
+
+  expect(item).toBeDefined()
+
+  return item!
+}
 
 const makeDocx = async () => {
   const document = new Document({
@@ -197,6 +254,120 @@ describe("word-pdf-core", () => {
     expect(raw).toContain("/BaseFont /YohakuFace")
     expect(raw).toContain("/FontFile2")
     expect(raw).toContain("/Widths [")
+  })
+
+  it("justifies wrapped paragraphs and leaves the last line aligned left", async () => {
+    const text =
+      "This justified paragraph should wrap across multiple lines so the renderer stretches the spaces between words on every line except the final line while keeping the last line left aligned for normal Word behavior."
+    const justified = makeRawDocx(
+      `<w:p><w:pPr><w:jc w:val="both"/></w:pPr><w:r><w:t>${text}</w:t></w:r></w:p>`,
+    )
+    const left = makeRawDocx(`<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`)
+    const justifiedItems = (await pdfTextItems(convert_docx_to_pdf(justified)))[0]!
+    const leftItems = (await pdfTextItems(convert_docx_to_pdf(left)))[0]!
+    const justifiedFirst = justifiedItems.find((item) => item.text.startsWith("This justified"))
+    const leftFirst = leftItems.find((item) => item.text.startsWith("This justified"))
+
+    expect(justifiedFirst).toBeDefined()
+    expect(leftFirst).toBeDefined()
+    expect(justifiedFirst!.x + justifiedFirst!.width).toBeGreaterThan(
+      leftFirst!.x + leftFirst!.width + 4,
+    )
+    expect(justifiedFirst!.x + justifiedFirst!.width).toBeGreaterThan(72 + 468 - 6)
+    const justifiedLast = justifiedItems.find((item) => item.text.includes("normal Word"))
+
+    expect(justifiedLast?.x).toBeCloseTo(72, 1)
+  })
+
+  it("applies left, center, and right tab stops and reads default tab spacing", async () => {
+    const docx = makeRawDocx(
+      `<w:p><w:pPr><w:tabs><w:tab w:val="left" w:pos="2880"/><w:tab w:val="center" w:pos="5760"/><w:tab w:val="right" w:pos="8640"/></w:tabs></w:pPr><w:r><w:t>Left</w:t><w:tab/><w:t>Middle</w:t><w:tab/><w:t>Center</w:t><w:tab/><w:t>End</w:t></w:r></w:p>` +
+        `<w:p><w:r><w:t>Before</w:t><w:tab/><w:t>After</w:t></w:r></w:p>`,
+      {
+        "word/settings.xml": strToU8(
+          '<?xml version="1.0"?><w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:defaultTabStop w:val="1440"/></w:settings>',
+        ),
+      },
+    )
+    const items = (await pdfTextItems(convert_docx_to_pdf(docx)))[0]!
+    const left = findTextItem(items, "Left")
+
+    const middle = findTextItem(items, "Middle")
+    const center = findTextItem(items, "Center")
+    const end = findTextItem(items, "End")
+
+    expect(left.x).toBeCloseTo(72, 1)
+    expect(middle.x).toBeCloseTo(72 + 144, 1)
+    expect(center.x + center.width / 2).toBeCloseTo(72 + 288, 0)
+    expect(end.x + end.width).toBeCloseTo(72 + 432, 0)
+    expect(findTextItem(items, "After").x).toBeCloseTo(72 + 72, 1)
+  })
+
+  it("renders vertical merges and images inside table cells", async () => {
+    const image = readFileSync(new URL("../../support/fixtures/palette.png", import.meta.url))
+    const drawing =
+      '<w:drawing><wp:inline><wp:extent cx="1270000" cy="1270000"/><wp:docPr id="1" name="pic"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="1" name="img"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rIdImg"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1270000" cy="1270000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing>'
+    const docx = makeRawDocx(
+      `<w:tbl><w:tblGrid><w:gridCol w:w="3600"/><w:gridCol w:w="3600"/></w:tblGrid>` +
+        `<w:tr><w:tc><w:tcPr><w:vMerge w:val="restart"/></w:tcPr><w:p><w:r><w:t>Merged cell text</w:t></w:r></w:p><w:p><w:r>${drawing}</w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Row A</w:t></w:r></w:p></w:tc></w:tr>` +
+        `<w:tr><w:tc><w:tcPr><w:vMerge/></w:tcPr><w:p/></w:tc><w:tc><w:p><w:r><w:t>Row B</w:t></w:r></w:p></w:tc></w:tr>` +
+        `</w:tbl>`,
+      {
+        "word/_rels/document.xml.rels": strToU8(
+          '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdImg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image1.png"/></Relationships>',
+        ),
+        "word/media/image1.png": new Uint8Array(image),
+      },
+    )
+    const pdf = convert_docx_to_pdf(docx)
+    const raw = new TextDecoder("latin1").decode(pdf)
+    const pages = await extractPdfText(pdf)
+    const items = (await pdfTextItems(pdf))[0]!
+    const merged = findTextItem(items, "Merged cell text")
+    const rowA = findTextItem(items, "Row A")
+    const rowB = findTextItem(items, "Row B")
+
+    expect(raw).toContain("/Subtype /Image")
+    expect(pages.join(" ").match(/Merged cell text/g)).toHaveLength(1)
+    expect(merged.y).toBeCloseTo(rowA.y, 0)
+    expect(rowA.y - rowB.y).toBeGreaterThan(30)
+  })
+
+  it("renders nested tables and tables in headers and footers", async () => {
+    const table = (cells: string) =>
+      `<w:tbl><w:tblGrid>${'<w:gridCol w:w="2880"/>'}${'<w:gridCol w:w="2880"/>'}</w:tblGrid>${cells}</w:tbl>`
+    const row = (left: string, right: string) =>
+      `<w:tr><w:tc><w:p><w:r><w:t>${left}</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>${right}</w:t></w:r></w:p></w:tc></w:tr>`
+    const header = `<?xml version="1.0"?><w:hdr ${DOCX_NAMESPACES}><w:tbl><w:tblGrid><w:gridCol w:w="5760"/><w:gridCol w:w="3240"/></w:tblGrid>${row("Header left", "Header right")}</w:tbl></w:hdr>`
+    const footer = `<?xml version="1.0"?><w:ftr ${DOCX_NAMESPACES}>${table(row("Footer left", "Footer right"))}</w:ftr>`
+    const docx = zipSync({
+      "word/document.xml": strToU8(
+        `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ${DOCX_NAMESPACES}><w:body>` +
+          `<w:tbl><w:tblGrid><w:gridCol w:w="5760"/><w:gridCol w:w="2880"/></w:tblGrid>` +
+          `<w:tr><w:tc><w:p><w:r><w:t>Outer cell</w:t></w:r></w:p>${table(row("Inner A", "Inner B"))}</w:tc>` +
+          `<w:tc><w:p><w:r><w:t>Right cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl>` +
+          `<w:sectPr><w:headerReference w:type="default" r:id="rIdHeader"/><w:footerReference w:type="default" r:id="rIdFooter"/><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr>` +
+          `</w:body></w:document>`,
+      ),
+      "word/header1.xml": strToU8(header),
+      "word/footer1.xml": strToU8(footer),
+      "word/_rels/document.xml.rels": strToU8(
+        '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+          '<Relationship Id="rIdHeader" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"/>' +
+          '<Relationship Id="rIdFooter" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/>' +
+          "</Relationships>",
+      ),
+    })
+    const text = (await extractPdfText(convert_docx_to_pdf(docx))).join(" ")
+
+    expect(text).toContain("Outer cell")
+    expect(text).toContain("Inner A")
+    expect(text).toContain("Inner B")
+    expect(text).toContain("Right cell")
+    expect(text).toContain("Header left")
+    expect(text).toContain("Header right")
+    expect(text).toContain("Footer left")
+    expect(text).toContain("Footer right")
   })
 })
 

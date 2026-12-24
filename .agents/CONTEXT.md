@@ -50,8 +50,8 @@ Markdown, and downloads public YouTube, Instagram, or Facebook videos.
    `xlsx-pdf-core` Blood/WASM package (`zip` + `xml`) that reads rows into a flat
    span arena and writes compressed PDF tables. Word to PDF uses the
    `word-pdf-core` Blood/WASM package to render DOCX sections, styles, rich
-   runs, lists, tables, inline images, headers/footers, and page numbers into
-   PDF. PowerPoint to PDF uses the `pptx-pdf-core` Blood/WASM
+   runs, justified text, tab stops, lists, merged and nested tables, inline
+   images, headers/footers, and page numbers into PDF. PowerPoint to PDF uses the `pptx-pdf-core` Blood/WASM
    package to read the OOXML package and write one PDF page per slide, with flat
    shape/paragraph/run records and one text arena. Background removal uses a border-colour matte in a module worker,
    backed by the `background-removal-core` Blood/WASM package, with no model or JS
