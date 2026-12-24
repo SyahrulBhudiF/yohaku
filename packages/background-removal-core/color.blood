@@ -30,6 +30,7 @@ pub struct Background {
     chroma_norm: u64
 }
 
+@overflow(wrap)
 pub fn Background.new(color: Rgb, low: u32) -> Background {
     let red: i32 = color.r.to_i32()
     let green: i32 = color.g.to_i32()
@@ -53,11 +54,14 @@ pub fn Background.new(color: Rgb, low: u32) -> Background {
 /// A pixel matches the background when it is close to the sampled colour, or when it is a
 /// neutral shadow along the background colour ray. The chroma guard keeps light foreground
 /// colours near the background from being keyed out.
+@inline(always)
+@overflow(wrap)
 pub fn Background.matches(bg: Background, data: [u8], index: u64) -> bool {
     let color = bg.color
-    let dr: i32 = data[index].to_i32() - color.r.to_i32()
-    let dg: i32 = data[index + 1].to_i32() - color.g.to_i32()
-    let db: i32 = data[index + 2].to_i32() - color.b.to_i32()
+    let px: [u8] = data[index..index + 3]
+    let dr: i32 = px[0].to_i32() - color.r.to_i32()
+    let dg: i32 = px[1].to_i32() - color.g.to_i32()
+    let db: i32 = px[2].to_i32() - color.b.to_i32()
     let dist_sq: i32 = dr * dr + dg * dg + db * db
 
     if dist_sq <= bg.tight_sq {
@@ -78,7 +82,8 @@ pub fn Background.matches(bg: Background, data: [u8], index: u64) -> bool {
         && (dist_sq.to_u64() * bg.norm) - proj_sq <= bg.chroma_norm
 }
 
-@inline
+@inline(always)
+@overflow(wrap)
 priv fn bin(r: u8, g: u8, b: u8) -> u64 {
     ((r >> BIN_SHIFT).to_u64() << 8)
         | ((g >> BIN_SHIFT).to_u64() << 4)
@@ -115,7 +120,8 @@ priv fn percentile_90(histogram: [u32], count: u32) -> u32 {
     (histogram.len() - 1).to_u32()
 }
 
-@inline
+@inline(always)
+@overflow(wrap)
 priv fn squared_distance(r: u8, g: u8, b: u8, color: Rgb) -> u32 {
     let red: i32 = r.to_i32() - color.r.to_i32()
     let green: i32 = g.to_i32() - color.g.to_i32()
@@ -140,6 +146,7 @@ priv fn add_sample(
     bs.push(data[index + 2])
 }
 
+@overflow(wrap)
 pub fn sample_background(data: [u8], width: u64, height: u64) -> Background {
     let perimeter: u64 = 2 * width + 2 * height.saturating_sub(2)
     let raw_step: u64 = perimeter / MAX_SAMPLES
@@ -180,9 +187,12 @@ pub fn sample_background(data: [u8], width: u64, height: u64) -> Background {
     let bins: Vec<u32> = Vec.filled(BIN_COUNT, 0u32)
     let mode: u64 = 0
     let mode_count: u32 = 0
+    let r_view: [u8] = rs.view_of()
+    let g_view: [u8] = gs.view_of()
+    let b_view: [u8] = bs.view_of()
 
-    for index in 0..rs.len() {
-        let bucket: u64 = bin(rs[index], gs[index], bs[index])
+    for index in 0..r_view.len() {
+        let bucket: u64 = bin(r_view[index], g_view[index], b_view[index])
         let count: u32 = bins[bucket] + 1
 
         bins[bucket] = count
@@ -198,10 +208,10 @@ pub fn sample_background(data: [u8], width: u64, height: u64) -> Background {
     let blues: [u32; 16] = [0u32; 16]
     let inliers: u32 = 0
 
-    for index in 0..rs.len() {
-        let r = rs[index]
-        let g = gs[index]
-        let b = bs[index]
+    for index in 0..r_view.len() {
+        let r = r_view[index]
+        let g = g_view[index]
+        let b = b_view[index]
 
         if bin(r, g, b) == mode {
             reds[(r & BIN_MASK).to_u64()] += 1
@@ -220,8 +230,8 @@ pub fn sample_background(data: [u8], width: u64, height: u64) -> Background {
     let distances: [u32; 257] = [0u32; 257]
     let noise_count: u32 = 0
 
-    for index in 0..rs.len() {
-        let distance = squared_distance(rs[index], gs[index], bs[index], color)
+    for index in 0..r_view.len() {
+        let distance = squared_distance(r_view[index], g_view[index], b_view[index], color)
 
         if distance <= NOISE_RADIUS_SQ {
             distances[distance.to_u64()] += 1

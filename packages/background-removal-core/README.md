@@ -13,5 +13,9 @@ This is a colour-key matte, not a semantic segmenter. It is fast and predictable
 for product/studio shots with a uniform border. Complex scenes need a trimap
 (GrabCut/closed-form matting) or a learned model.
 
+The Blood core is pure, so it needs no services, and reports empty images, oversized
+inputs, short buffers, and missing backgrounds as typed `InvalidInput` failures. The
+Wasm export catches them and returns an empty result, matching the JavaScript API.
+
 Build the browser package with `pnpm wasm:build`; run the tests with
 `pnpm wasm:test`. Building needs Blood 0.0.21, Clang 16+, and `wasm-ld`.

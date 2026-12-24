@@ -35,7 +35,7 @@ test "removes a uniform border and keeps the centre" {
     let width: u64 = 9
     let height: u64 = 9
     let data = rgba(width, height, [250, 250, 250], [20, 20, 20])
-    let output = remove_background(data, width.to_u32(), height.to_u32())
+    let output = remove_background(data, width.to_u32(), height.to_u32())?
 
     assert output.len() == data.len()
     assert output[3] == 0
@@ -50,7 +50,7 @@ test "preserves the original alpha channel" {
 
     data[centre + 3] = 128
 
-    let output = remove_background(data, width.to_u32(), height.to_u32())
+    let output = remove_background(data, width.to_u32(), height.to_u32())?
 
     assert output[centre + 3] > 0
     assert output[centre + 3] < 255
@@ -58,13 +58,22 @@ test "preserves the original alpha channel" {
 
 test "rejects a short buffer" {
     let data: [u8; 8] = [0u8, 0, 0, 0, 0, 0, 0, 0]
+    let result = try remove_background(data, 2u32, 2u32)
 
-    assert remove_background(data, 2u32, 2u32).len() == 0
+    assert result.is_err()
+    assert result.err() is .Some(InvalidInput.ShortBuffer)
+}
+
+test "rejects an empty image" {
+    let result = try remove_background([], 0u32, 4u32)
+
+    assert result.is_err()
+    assert result.err() is .Some(InvalidInput.EmptyImage)
 }
 
 test "handles one pixel wide and tall images" {
     let row: Vec<u8> = [255u8, 255, 255, 255, 20, 40, 60, 255, 255, 255, 255, 255]
-    let out_row = remove_background(row, 3u32, 1u32)
+    let out_row = remove_background(row, 3u32, 1u32)?
 
     assert out_row.len() == row.len()
     assert out_row[3] == 85
@@ -72,7 +81,7 @@ test "handles one pixel wide and tall images" {
     assert out_row[11] == 85
 
     let col: Vec<u8> = [255u8, 255, 255, 255, 20, 40, 60, 255, 255, 255, 255, 255]
-    let out_col = remove_background(col, 1u32, 3u32)
+    let out_col = remove_background(col, 1u32, 3u32)?
 
     assert out_col.len() == col.len()
     assert out_col[3] == 85
@@ -94,7 +103,7 @@ test "chooses the dominant border colour when the subject touches the border" {
         }
     }
 
-    let output = remove_background(data, width.to_u32(), height.to_u32())
+    let output = remove_background(data, width.to_u32(), height.to_u32())?
     assert alpha_at(output, width, 5, 5) == 255
     assert alpha_at(output, width, 15, 5) == 0
 }
@@ -110,7 +119,7 @@ test "keeps a light chromatic subject next to a white border" {
         }
     }
 
-    let output = remove_background(data, width.to_u32(), height.to_u32())
+    let output = remove_background(data, width.to_u32(), height.to_u32())?
     assert alpha_at(output, width, 4, 10) == 255
     assert alpha_at(output, width, 15, 10) == 0
 }
@@ -132,7 +141,7 @@ test "removes neutral shadows connected to the background" {
         }
     }
 
-    let output = remove_background(data, width.to_u32(), height.to_u32())
+    let output = remove_background(data, width.to_u32(), height.to_u32())?
     assert alpha_at(output, width, 17, 10) == 0
     assert alpha_at(output, width, 3, 10) == 255
 }
@@ -154,7 +163,7 @@ test "fills winding concavities reaching from the border" {
         }
     }
 
-    let output = remove_background(data, width.to_u32(), height.to_u32())
+    let output = remove_background(data, width.to_u32(), height.to_u32())?
     assert alpha_at(output, width, 9, 9) == 0
     assert alpha_at(output, width, 3, 9) == 255
 }
@@ -163,7 +172,7 @@ test "handles pure black background without dividing by zero" {
     let width: u64 = 9
     let height: u64 = 9
     let data = rgba(width, height, [0, 0, 0], [220, 40, 40])
-    let output = remove_background(data, width.to_u32(), height.to_u32())
+    let output = remove_background(data, width.to_u32(), height.to_u32())?
     assert alpha_at(output, width, 0, 0) == 0
     assert alpha_at(output, width, 4, 4) == 255
 }
@@ -193,7 +202,7 @@ test "handles colored studio background and its darker shadow" {
         }
     }
 
-    let output = remove_background(data, width.to_u32(), height.to_u32())
+    let output = remove_background(data, width.to_u32(), height.to_u32())?
     assert alpha_at(output, width, 0, 0) == 0
     assert alpha_at(output, width, 16, 10) == 0
     assert alpha_at(output, width, 7, 10) == 255

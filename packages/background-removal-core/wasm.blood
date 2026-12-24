@@ -3,17 +3,23 @@ namespace background_removal_core;
 
 /// Writes the matte RGBA result into `output` and returns its length, or 0 when the input is
 /// invalid or has no border-connected background.
+@overflow(wrap)
 @export("remove_background")
 pub fn remove_background_export(data: [u8], width: u32, height: u32, mut output: [u8]) -> u32 {
-    let result = remove_background(data, width, height)
+    let result = try {
+        remove_background(data, width, height)?
+    } catch {
+        InvalidInput.EmptyImage => return 0,
+        InvalidInput.TooLarge => return 0,
+        InvalidInput.ShortBuffer => return 0,
+        InvalidInput.NoBackground => return 0,
+    }
 
-    if result.len() == 0 || result.len() > output.len() {
+    if result.len() > output.len() {
         return 0
     }
 
-    for index in 0..result.len() {
-        output[index] = result[index]
-    }
+    let _ = std.slice.copy_bytes(mut output, result.view_of())
 
     result.len().to_u32()
 }
