@@ -15,12 +15,10 @@ pub fn Color.white() -> Color {
     Color { r: 255, g: 255, b: 255 }
 }
 
-@derive(Copy, Eq, Show)
-pub enum FontFamily {
-    Sans
-    Serif
-    Mono
-}
+pub const FONT_FAMILY_CALIBRI: u32 = 0u32
+pub const FONT_FAMILY_SANS: u32 = 1u32
+pub const FONT_FAMILY_SERIF: u32 = 2u32
+pub const FONT_FAMILY_MONO: u32 = 3u32
 
 @derive(Copy, Eq, Show)
 pub enum Align {
@@ -44,13 +42,43 @@ pub struct LineStyle {
 }
 
 @derive(Copy)
+pub struct FaceMetric {
+    pub upem: f32
+    pub line_height: f32
+    pub ascent: f32
+    pub descent: f32
+}
+
+pub struct EmbeddedFont {
+    pub start: u32
+    pub len: u32
+    pub pdf_name: str
+    pub upem: u16
+    pub x_min: i16
+    pub y_min: i16
+    pub x_max: i16
+    pub y_max: i16
+    pub italic_angle: f32
+    pub flags: u32
+    pub cap_height: i16
+    pub pdf_ascent: i16
+    pub pdf_descent: i16
+    pub cmap_offset: u32
+    pub cmap_format: u16
+    pub hmtx_offset: u32
+    pub num_hmetrics: u16
+    pub num_glyphs: u16
+}
+
+@derive(Copy)
 pub struct RunProps {
     pub size: Option<f32>
     pub bold: Option<bool>
     pub italic: Option<bool>
     pub underline: Option<bool>
     pub color: Option<Color>
-    pub font: Option<FontFamily>
+    /// Resolved font family id: a built-in family (0..3) or an embedded family.
+    pub font: Option<u32>
 }
 
 pub fn RunProps.default() -> RunProps {
@@ -89,7 +117,7 @@ pub struct ResolvedRun {
     pub italic: bool
     pub underline: bool
     pub color: Color
-    pub font: FontFamily
+    pub font: u32
 }
 
 pub fn RunProps.resolve(props: RunProps, fallback: ResolvedRun) -> ResolvedRun {
@@ -105,12 +133,12 @@ pub fn RunProps.resolve(props: RunProps, fallback: ResolvedRun) -> ResolvedRun {
 
 pub fn ResolvedRun.default() -> ResolvedRun {
     ResolvedRun {
-        size: 11.0,
+        size: 10.0,
         bold: false,
         italic: false,
         underline: false,
         color: Color.black(),
-        font: .Sans,
+        font: FONT_FAMILY_SERIF,
     }
 }
 
@@ -120,6 +148,9 @@ pub struct ParaProps {
     pub space_before: Option<f32>
     pub space_after: Option<f32>
     pub line_spacing: Option<f32>
+    /// 0 = auto multiplier, 1 = exact points, 2 = at-least points.
+    pub line_rule: Option<u8>
+    pub line_points: Option<f32>
     pub margin_left: Option<f32>
     pub indent_first: Option<f32>
     pub page_break_before: Option<bool>
@@ -133,6 +164,8 @@ pub fn ParaProps.default() -> ParaProps {
         space_before: .None,
         space_after: .None,
         line_spacing: .None,
+        line_rule: .None,
+        line_points: .None,
         margin_left: .None,
         indent_first: .None,
         page_break_before: .None,
@@ -147,6 +180,8 @@ pub fn ParaProps.merge(base: ParaProps, other: ParaProps) -> ParaProps {
         space_before: or_opt(other.space_before, base.space_before),
         space_after: or_opt(other.space_after, base.space_after),
         line_spacing: or_opt(other.line_spacing, base.line_spacing),
+        line_rule: or_opt(other.line_rule, base.line_rule),
+        line_points: or_opt(other.line_points, base.line_points),
         margin_left: or_opt(other.margin_left, base.margin_left),
         indent_first: or_opt(other.indent_first, base.indent_first),
         page_break_before: or_opt(other.page_break_before, base.page_break_before),
@@ -161,6 +196,8 @@ pub struct ResolvedPara {
     pub space_before: f32
     pub space_after: f32
     pub line_spacing: f32
+    pub line_rule: u8
+    pub line_points: f32
     pub margin_left: f32
     pub indent_first: f32
     pub page_break_before: bool
@@ -174,6 +211,8 @@ pub fn ParaProps.resolve(props: ParaProps, fallback: ResolvedPara) -> ResolvedPa
         space_before: props.space_before ?? fallback.space_before,
         space_after: props.space_after ?? fallback.space_after,
         line_spacing: props.line_spacing ?? fallback.line_spacing,
+        line_rule: props.line_rule ?? fallback.line_rule,
+        line_points: props.line_points ?? fallback.line_points,
         margin_left: props.margin_left ?? fallback.margin_left,
         indent_first: props.indent_first ?? fallback.indent_first,
         page_break_before: props.page_break_before ?? fallback.page_break_before,
@@ -188,6 +227,8 @@ pub fn ResolvedPara.default() -> ResolvedPara {
         space_before: 0.0,
         space_after: 0.0,
         line_spacing: 1.0,
+        line_rule: 0u8,
+        line_points: 0.0,
         margin_left: 0.0,
         indent_first: 0.0,
         page_break_before: false,
@@ -210,13 +251,18 @@ pub struct Styles {
 }
 
 pub fn Styles.default() -> Styles {
-    Styles { default_run: RunProps.default(), default_para: ParaProps.default(), defs: [] }
+    let run = RunProps.default()
+    run.size = .Some(10.0)
+    run.font = .Some(FONT_FAMILY_SERIF)
+    Styles { default_run: run, default_para: ParaProps.default(), defs: [] }
 }
 
 pub struct NumLevel {
     pub format: str
     pub text: str
     pub start: u64
+    pub indent_left: f32
+    pub hanging: f32
 }
 
 pub struct AbstractNum {
@@ -245,7 +291,7 @@ pub struct Run {
     pub italic: bool
     pub underline: bool
     pub color: Color
-    pub font: FontFamily
+    pub face: u32
     pub field: FieldKind
 }
 
@@ -255,10 +301,14 @@ pub struct Paragraph {
     pub space_before: f32
     pub space_after: f32
     pub line_spacing: f32
+    pub line_rule: u8
+    pub line_points: f32
     pub margin_left: f32
     pub indent_first: f32
     pub bullet: Option<str>
     pub page_break_before: bool
+    pub mark_size: f32
+    pub mark_face: u32
 }
 
 pub struct TableCell {
@@ -307,6 +357,9 @@ pub struct Doc {
     pub footers: Vec<Block>
     pub media: std.bytes.Bytes
     pub media_spans: Vec<MediaSpan>
+    pub face_metrics: Vec<FaceMetric>
+    pub embedded_fonts: Vec<EmbeddedFont>
+    pub font_bytes: std.bytes.Bytes
 }
 
 pub fn Doc.new() -> Doc {
@@ -324,6 +377,9 @@ pub fn Doc.new() -> Doc {
         footers: [],
         media: std.bytes.Bytes.new(),
         media_spans: [],
+        face_metrics: builtin_face_metrics(),
+        embedded_fonts: [],
+        font_bytes: std.bytes.Bytes.new(),
     }
 }
 
@@ -336,4 +392,11 @@ pub fn Doc.media_bytes(doc: Doc, index: u32) -> [u8] {
     let start: u64 = span.start.to_u64()
     let bytes: [u8] = doc.media.view_of()
     bytes[start..start + span.len.to_u64()]
+}
+
+pub fn Doc.font_bytes_at(doc: Doc, index: u32) -> [u8] {
+    let font = doc.embedded_fonts[index.to_u64()]
+    let start: u64 = font.start.to_u64()
+    let bytes: [u8] = doc.font_bytes.view_of()
+    bytes[start..start + font.len.to_u64()]
 }

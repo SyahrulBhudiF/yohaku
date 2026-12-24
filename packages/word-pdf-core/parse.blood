@@ -28,6 +28,7 @@ pub struct Parser {
     pub media_cache: Vec<MediaRef>,
     pub doc: Doc,
     pub num_counters: Vec<NumCounter>,
+    pub catalog: FontCatalog,
 }
 
 fn zip_opts() -> zip.Options {
@@ -120,28 +121,6 @@ fn ascii_lower(value: str) -> str {
     out
 }
 
-fn font_family(typeface: str) -> FontFamily {
-    let name = ascii_lower(typeface)
-    if name.contains("courier")
-        || name.contains("consolas")
-        || name.contains("mono")
-        || name.contains("menlo")
-        || name.contains("code")
-    {
-        .Mono
-    } else if name.contains("times")
-        || name.contains("georgia")
-        || name.contains("serif")
-        || name.contains("cambria")
-        || name.contains("garamond")
-        || name.contains("book antiqua")
-    {
-        .Serif
-    } else {
-        .Sans
-    }
-}
-
 fn bool_toggle(dom: Dom, node: u32) -> bool {
     match dom.attr(node, "val") {
         .Some(value) => value != "0" && value != "false",
@@ -149,7 +128,7 @@ fn bool_toggle(dom: Dom, node: u32) -> bool {
     }
 }
 
-fn parse_run_props(dom: Dom, node: u32) -> RunProps {
+fn parse_run_props(dom: Dom, node: u32, catalog: FontCatalog) -> RunProps {
     let props = RunProps.default()
     let children = dom.all_children(node)
     for child in children {
@@ -179,9 +158,27 @@ fn parse_run_props(dom: Dom, node: u32) -> RunProps {
                 .None => {},
             }
         } else if name == "rFonts" {
-            let typeface = dom.attr(child, "ascii") ?? dom.attr(child, "hAnsi") ?? ""
+            let typeface: str = dom.attr(child, "ascii") ?? dom.attr(child, "hAnsi") ?? ""
+            if typeface.len() == 0 {
+                let theme_attr = dom.attr(child, "asciiTheme")
+                    ?? dom.attr(child, "hAnsiTheme")
+                    ?? dom.attr(child, "eastAsiaTheme")
+                    ?? dom.attr(child, "cstheme")
+                    ?? ""
+                if theme_attr.len() > 0 {
+                    let lower = ascii_lower_text(theme_attr)
+                    if lower.contains("major") {
+                        typeface = catalog.major_font.clone()
+                    } else {
+                        typeface = catalog.minor_font.clone()
+                    }
+                }
+            }
+            if typeface.len() == 0 {
+                typeface = dom.attr(child, "eastAsia") ?? dom.attr(child, "cs") ?? ""
+            }
             if typeface.len() > 0 {
-                props.font = .Some(font_family(typeface))
+                props.font = .Some(catalog.resolve_family(typeface))
             }
         }
     }
@@ -220,10 +217,18 @@ fn parse_para_props(dom: Dom, node: u32) -> ParaProps {
             match parse_f32_attr(dom, child, "line") {
                 .Some(value) => {
                     let rule = dom.attr(child, "lineRule") ?? "auto"
-                    if rule == "auto" {
-                        props.line_spacing = .Some(std.num.clamp(value / 240.0, 0.5, 4.0))
+                    if rule == "exact" {
+                        props.line_rule = .Some(1u8)
+                        props.line_points = .Some(std.f32.max(value / 20.0, 0.0))
+                        props.line_spacing = .Some(1.0)
+                    } else if rule == "atLeast" {
+                        props.line_rule = .Some(2u8)
+                        props.line_points = .Some(std.f32.max(value / 20.0, 0.0))
+                        props.line_spacing = .Some(1.0)
                     } else {
-                        props.line_spacing = .Some(std.num.clamp(value / 20.0 / 13.2, 0.5, 4.0))
+                        props.line_rule = .Some(0u8)
+                        props.line_points = .Some(0.0)
+                        props.line_spacing = .Some(std.num.clamp(value / 240.0, 0.5, 4.0))
                     }
                 },
                 .None => {},
@@ -278,14 +283,49 @@ fn parse_para_props(dom: Dom, node: u32) -> ParaProps {
     props
 }
 
-fn parse_styles(dom: Dom) -> Styles {
+fn stock_styles() -> Styles {
+    let styles = Styles.default()
+    let run = RunProps.default()
+    run.size = .Some(12.0)
+    run.font = .Some(FONT_FAMILY_CALIBRI)
+    styles.default_run = run
+    let para = ParaProps.default()
+    para.space_after = .Some(8.0)
+    para.line_spacing = .Some(278.0 / 240.0)
+    para.line_rule = .Some(0u8)
+    para.line_points = .Some(0.0)
+    styles.default_para = para
+    styles
+}
+
+fn parse_styles(dom: Dom, catalog: FontCatalog) -> Styles {
     let styles = Styles.default()
     let root = dom.root()
+    let has_rpr_default = dom.descendant(root, "rPrDefault") is .Some(_)
+    let has_ppr_default = dom.descendant(root, "pPrDefault") is .Some(_)
+
+    if !has_rpr_default {
+        let stock = RunProps.default()
+        stock.size = .Some(12.0)
+        stock.font = .Some(FONT_FAMILY_CALIBRI)
+        styles.default_run = styles.default_run.merge(stock)
+    }
+    if !has_ppr_default {
+        let stock = ParaProps.default()
+        stock.space_after = .Some(8.0)
+        stock.line_spacing = .Some(278.0 / 240.0)
+        stock.line_rule = .Some(0u8)
+        stock.line_points = .Some(0.0)
+        styles.default_para = styles.default_para.merge(stock)
+    }
 
     match dom.descendant(root, "rPrDefault") {
         .Some(default) => {
             match dom.child(default, "rPr") {
-                .Some(rpr) => styles.default_run = parse_run_props(dom, rpr),
+                .Some(rpr) => {
+                    let parsed = parse_run_props(dom, rpr, catalog)
+                    styles.default_run = styles.default_run.merge(parsed)
+                },
                 .None => {},
             }
         },
@@ -294,7 +334,10 @@ fn parse_styles(dom: Dom) -> Styles {
     match dom.descendant(root, "pPrDefault") {
         .Some(default) => {
             match dom.child(default, "pPr") {
-                .Some(ppr) => styles.default_para = parse_para_props(dom, ppr),
+                .Some(ppr) => {
+                    let parsed = parse_para_props(dom, ppr)
+                    styles.default_para = styles.default_para.merge(parsed)
+                },
                 .None => {},
             }
         },
@@ -309,7 +352,7 @@ fn parse_styles(dom: Dom) -> Styles {
             .None => "",
         }
         let run: RunProps = match dom.child(node, "rPr") {
-            .Some(rpr) => parse_run_props(dom, rpr),
+            .Some(rpr) => parse_run_props(dom, rpr, catalog),
             .None => RunProps.default(),
         }
         let para: ParaProps = match dom.child(node, "pPr") {
@@ -324,7 +367,7 @@ fn parse_styles(dom: Dom) -> Styles {
 
 fn ensure_abstract_levels(mut num: AbstractNum, level: u64) -> () {
     while num.levels.len() <= level {
-        num.levels.push(NumLevel { format: "decimal", text: "%1.", start: 1u64 })
+        num.levels.push(NumLevel { format: "decimal", text: "%1.", start: 1u64, indent_left: 0.0, hanging: 0.0 })
     }
 }
 
@@ -351,7 +394,32 @@ fn parse_numbering(dom: Dom) -> Numbering {
                 .Some(value) => parse_u64_attr(dom, value, "val") ?? 1u64,
                 .None => 1u64,
             }
-            abstract.levels[ilvl] = NumLevel { format, text, start }
+            let indent_left: f32 = 0.0
+            let hanging: f32 = 0.0
+            match dom.child(level_node, "pPr") {
+                .Some(level_ppr) => {
+                    match dom.child(level_ppr, "ind") {
+                        .Some(ind) => {
+                            match parse_f32_attr(dom, ind, "left") {
+                                .Some(value) => indent_left = value / 20.0,
+                                .None => {
+                                    match parse_f32_attr(dom, ind, "start") {
+                                        .Some(value) => indent_left = value / 20.0,
+                                        .None => {},
+                                    }
+                                },
+                            }
+                            match parse_f32_attr(dom, ind, "hanging") {
+                                .Some(value) => hanging = value / 20.0,
+                                .None => {},
+                            }
+                        },
+                        .None => {},
+                    }
+                },
+                .None => {},
+            }
+            abstract.levels[ilvl] = NumLevel { format, text, start, indent_left, hanging }
         }
         numbering.abstracts.push(abstract)
     }
@@ -483,6 +551,155 @@ fn find_rel(rels: Vec<Rel>, id: str) -> Option<Rel> {
     .None
 }
 
+fn rel_target(rels: Vec<Rel>, kind_suffix: str, fallback: str) -> str {
+    for rel in rels {
+        if !rel.external && rel.kind.ends_with(kind_suffix) {
+            return rel.target.clone()
+        }
+    }
+    fallback.clone()
+}
+
+fn part_rels_path(part: str) -> str {
+    let last: u64 = 0
+    let found = false
+    let i: u64 = 0
+    while i < part.len() {
+        if part.byte(i) == '/' {
+            last = i
+            found = true
+        }
+        i += 1u64
+    }
+    if found {
+        "${part[0u64..last + 1u64]}_rels/${part[last + 1u64..part.len()]}.rels"
+    } else {
+        "_rels/${part}.rels"
+    }
+}
+
+fn load_theme_fonts(p: Parser) -> (str, str) fails { Error } {
+    let minor: str = "Calibri"
+    let major: str = "Cambria"
+    let path = rel_target(p.rels, "/theme", "word/theme/theme1.xml")
+    if !has_part(p.archive, path) {
+        return (minor, major)
+    }
+    let bytes = read_part(p.archive, path, p.opts)?
+    let dom = Dom.parse(bytes)?
+    let root = dom.root()
+    match dom.descendant(root, "minorFont") {
+        .Some(node) => {
+            match dom.child(node, "latin") {
+                .Some(latin) => {
+                    match dom.attr(latin, "typeface") {
+                        .Some(value) => if value.len() > 0 { minor = value.clone() },
+                        .None => {},
+                    }
+                },
+                .None => {},
+            }
+        },
+        .None => {},
+    }
+    match dom.descendant(root, "majorFont") {
+        .Some(node) => {
+            match dom.child(node, "latin") {
+                .Some(latin) => {
+                    match dom.attr(latin, "typeface") {
+                        .Some(value) => if value.len() > 0 { major = value.clone() },
+                        .None => {},
+                    }
+                },
+                .None => {},
+            }
+        },
+        .None => {},
+    }
+    (minor, major)
+}
+
+fn load_font_catalog(mut p: Parser, theme_minor: str, theme_major: str) -> FontCatalog fails { Error } {
+    let catalog = FontCatalog.default()
+    catalog.minor_font = theme_minor.clone()
+    catalog.major_font = theme_major.clone()
+    let path = rel_target(p.rels, "/fontTable", "word/fontTable.xml")
+    if !has_part(p.archive, path) {
+        return catalog
+    }
+    let font_rels_path = part_rels_path(path)
+    if has_part(p.archive, font_rels_path) {
+        let rels_bytes = read_part(p.archive, font_rels_path, p.opts)?
+        let rels_dom = Dom.parse(rels_bytes)?
+        let extra_rels = parse_rels(rels_dom)
+        for rel in extra_rels {
+            p.rels.push(rel.clone())
+        }
+    }
+    let bytes = read_part(p.archive, path, p.opts)?
+    let dom = Dom.parse(bytes)?
+    let root = dom.root()
+    let font_nodes = dom.children(root, "font")
+    let kinds: [str; 4] = ["embedRegular", "embedBold", "embedItalic", "embedBoldItalic"]
+    for node in font_nodes {
+        let name = dom.attr(node, "name") ?? continue
+        let alt_name = match dom.child(node, "altName") {
+            .Some(n) => dom.attr(n, "val") ?? "",
+            .None => "",
+        }
+        let faces: [u32; 4] = [NONE_FACE, NONE_FACE, NONE_FACE, NONE_FACE]
+        let slot: u64 = 0
+        while slot < 4u64 {
+            match dom.child(node, kinds[slot]) {
+                .Some(embed_node) => {
+                    match dom.attr_qualified(embed_node, "r:id") {
+                        .Some(rid) => {
+                            match find_rel(p.rels, rid) {
+                                .Some(rel) => {
+                                    if !rel.external && has_part(p.archive, rel.target) {
+                                        let raw = read_part(p.archive, rel.target, p.opts)?
+                                        let key = dom.attr(embed_node, "fontKey") ?? ""
+                                        let decoded = deobfuscate_font(mut raw, key)
+                                        let slice = decoded.view_of()
+                                        let style_suffix = if slot == 0u64 {
+                                            ""
+                                        } else if slot == 1u64 {
+                                            "-Bold"
+                                        } else if slot == 2u64 {
+                                            "-Italic"
+                                        } else {
+                                            "-BoldItalic"
+                                        }
+                                        let pdf_family = "${name}${style_suffix}"
+                                        match parse_embedded_font(slice, pdf_family) {
+                                            .Some(pair) => {
+                                                let face_id = p.doc.face_metrics.len().to_u32()
+                                                let (embedded, metric) = pair
+                                                embedded.start = p.doc.font_bytes.len().to_u32()
+                                                p.doc.font_bytes.push_bytes(slice)
+                                                p.doc.embedded_fonts.push(embedded)
+                                                p.doc.face_metrics.push(metric)
+                                                faces[slot] = face_id
+                                            },
+                                            .None => {},
+                                        }
+                                    }
+                                },
+                                .None => {},
+                            }
+                        },
+                        .None => {},
+                    }
+                },
+                .None => {},
+            }
+            slot += 1u64
+        }
+        catalog.families.push(FontFamilyEntry { name, alt_name, faces })
+    }
+    catalog
+}
+
 pub fn parse(bytes: [u8]) -> Doc fails { Error } {
     let archive = try {
         zip.Archive.from_bytes(bytes)?
@@ -502,6 +719,7 @@ pub fn parse(bytes: [u8]) -> Doc fails { Error } {
         media_cache: [],
         doc: Doc.new(),
         num_counters: [],
+        catalog: FontCatalog.default(),
     }
     run(move p)?
 }
@@ -512,10 +730,14 @@ fn run(move p: Parser) -> Doc fails { Error } {
         let rels_dom = Dom.parse(rels_bytes)?
         p.rels = parse_rels(rels_dom)
     }
+    let theme = load_theme_fonts(p)?
+    p.catalog = load_font_catalog(mut p, theme.0, theme.1)?
     if has_part(p.archive, "word/styles.xml") {
         let bytes = read_part(p.archive, "word/styles.xml", p.opts)?
         let dom = Dom.parse(bytes)?
-        p.styles = parse_styles(dom)
+        p.styles = parse_styles(dom, p.catalog)
+    } else {
+        p.styles = stock_styles()
     }
     if has_part(p.archive, "word/numbering.xml") {
         let bytes = read_part(p.archive, "word/numbering.xml", p.opts)?
@@ -693,11 +915,28 @@ fn parse_paragraph(mut p: Parser, dom: Dom, node: u32) -> Vec<Block> fails { Err
     let style_props = resolve_style_props(p.styles, style_id)
     let para_props = style_props.1.merge(direct_para)
     let resolved = para_props.resolve(ResolvedPara.default())
+    match resolved.num_id {
+        .Some(num_id) => {
+            match find_numbering_level(p.numbering, num_id, resolved.num_level) {
+                .Some(level_def) => {
+                    let has_direct_indent = direct_para.margin_left is .Some(_) || direct_para.indent_first is .Some(_)
+                    let has_style_indent = style_props.1.margin_left is .Some(_) || style_props.1.indent_first is .Some(_)
+                    if !has_direct_indent && !has_style_indent && (level_def.indent_left > 0.0 || level_def.hanging > 0.0) {
+                        resolved.margin_left = level_def.indent_left
+                        resolved.indent_first = -level_def.hanging
+                    }
+                },
+                .None => {},
+            }
+        },
+        .None => {},
+    }
     let run_base_props = style_props.0
     if !style_exists(p.styles, style_id) && style_id.len() > 0 {
         run_base_props = run_base_props.merge(heading_fallback(style_id))
     }
     let base_run = run_base_props.resolve(ResolvedRun.default())
+    let base_face = p.catalog.face_for(base_run.font, base_run.bold, base_run.italic)
 
     let bullet: Option<str> = match resolved.num_id {
         .Some(num_id) => next_bullet_label(mut p, num_id, resolved.num_level),
@@ -708,6 +947,7 @@ fn parse_paragraph(mut p: Parser, dom: Dom, node: u32) -> Vec<Block> fails { Err
         runs: [],
         blocks: [],
         base_run,
+        base_face,
         para: resolved,
         bullet,
         first_chunk: true,
@@ -725,6 +965,7 @@ struct ParaState {
     runs: Vec<Run>
     blocks: Vec<Block>
     base_run: ResolvedRun
+    base_face: u32
     para: ResolvedPara
     bullet: Option<str>
     first_chunk: bool
@@ -744,10 +985,14 @@ fn flush_para_state(dom: Dom, mut state: ParaState) {
         space_before: if state.first_chunk { state.para.space_before } else { 0.0 },
         space_after: if state.first_chunk { state.para.space_after } else { 0.0 },
         line_spacing: state.para.line_spacing,
+        line_rule: state.para.line_rule,
+        line_points: state.para.line_points,
         margin_left: state.para.margin_left,
         indent_first: if state.first_chunk { state.para.indent_first } else { 0.0 },
         bullet: if state.first_chunk { state.bullet.clone() } else { .None },
         page_break_before: if state.first_chunk { state.para.page_break_before } else { false },
+        mark_size: state.base_run.size,
+        mark_face: state.base_face,
     }
     state.blocks.push(Block.Para { paragraph })
     state.first_chunk = false
@@ -788,7 +1033,7 @@ fn push_field_run(mut state: ParaState, field: FieldKind) {
         italic: state.base_run.italic,
         underline: state.base_run.underline,
         color: state.base_run.color,
-        font: state.base_run.font,
+        face: state.base_face,
         field,
     })
 }
@@ -804,7 +1049,7 @@ fn parse_run_node(
     let char_style_id = ""
     match rpr {
         .Some(props_node) => {
-            run_props = parse_run_props(dom, props_node)
+            run_props = parse_run_props(dom, props_node, p.catalog)
             match dom.child(props_node, "rStyle") {
                 .Some(style_node) => char_style_id = dom.attr(style_node, "val") ?? "",
                 .None => {},
@@ -817,6 +1062,7 @@ fn parse_run_node(
         char_props = resolve_style_props(p.styles, char_style_id).0
     }
     let effective = run_props.merge(char_props).resolve(state.base_run)
+    let effective_face = p.catalog.face_for(effective.font, effective.bold, effective.italic)
     let text: str = ""
     let children = dom.all_children(run_node)
     for child in children {
@@ -855,14 +1101,14 @@ fn parse_run_node(
                         let lowered = ascii_lower(state.field_instr)
                         if lowered.contains("numpages") {
                             if text.len() > 0 {
-                                push_text_run(mut state, move text, effective)
+                                push_text_run(mut state, move text, effective, effective_face)
                                 text = ""
                             }
                             push_field_run(mut state, .NumPages)
                             state.field_skip_result = true
                         } else if lowered.contains("page") {
                             if text.len() > 0 {
-                                push_text_run(mut state, move text, effective)
+                                push_text_run(mut state, move text, effective, effective_face)
                                 text = ""
                             }
                             push_field_run(mut state, .Page)
@@ -882,7 +1128,7 @@ fn parse_run_node(
             }
         } else if name == "drawing" {
             if text.len() > 0 {
-                push_text_run(mut state, move text, effective)
+                push_text_run(mut state, move text, effective, effective_face)
                 text = ""
             }
             match parse_drawing(mut p, dom, child)? {
@@ -903,11 +1149,11 @@ fn parse_run_node(
         }
     }
     if text.len() > 0 {
-        push_text_run(mut state, move text, effective)
+        push_text_run(mut state, move text, effective, effective_face)
     }
 }
 
-fn push_text_run(mut state: ParaState, move text: str, style: ResolvedRun) {
+fn push_text_run(mut state: ParaState, move text: str, style: ResolvedRun, face: u32) {
     if text.len() == 0 {
         return
     }
@@ -918,7 +1164,7 @@ fn push_text_run(mut state: ParaState, move text: str, style: ResolvedRun) {
         italic: style.italic,
         underline: style.underline,
         color: style.color,
-        font: style.font,
+        face,
         field: .None,
     })
 }
@@ -1220,6 +1466,17 @@ fn find_abstract(numbering: Numbering, abstract_id: u64) -> Option<u64> {
     .None
 }
 
+fn find_numbering_level(numbering: Numbering, num_id: u64, level: u8) -> Option<NumLevel> {
+    let abstract_id = find_num_ref(numbering, num_id)?
+    let abstract_index = find_abstract(numbering, abstract_id)?
+    let abstract = numbering.abstracts[abstract_index]
+    let level_index = level.to_u64()
+    if level_index >= abstract.levels.len() {
+        return .None
+    }
+    .Some(abstract.levels[level_index].clone())
+}
+
 fn find_num_ref(numbering: Numbering, num_id: u64) -> Option<u64> {
     let i: u64 = 0
     while i < numbering.refs.len() {
@@ -1241,6 +1498,19 @@ fn next_bullet_label(mut p: Parser, num_id: u64, level: u8) -> Option<str> {
     }
     let level_def = abstract.levels[level_index]
     if level_def.format == "bullet" {
+        if level_def.text.len() > 0 {
+            if level_def.text == "●"
+                || level_def.text == "○"
+                || level_def.text == "■"
+                || level_def.text == "▪"
+                || level_def.text == "□"
+                || level_def.text == "◦"
+                || level_def.text == "❖"
+            {
+                return .Some("•")
+            }
+            return .Some(level_def.text.clone())
+        }
         if level == 0u8 {
             return .Some("•")
         } else if level == 1u8 {

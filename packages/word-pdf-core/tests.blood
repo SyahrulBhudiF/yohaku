@@ -34,3 +34,40 @@ test "rejects mismatched xml tags" {
     let bytes = make_malformed_docx()?
     assert (try convert(bytes)).err() is .Some(Error.InvalidDocx)
 }
+
+test "parses the mixed-endian font key and deobfuscates the header" {
+    let key = parse_font_key("{00112233-4455-6677-8899-AABBCCDDEEFF}")
+    match key {
+        .Some(bytes) => {
+            assert bytes.len() == 16u64
+            assert bytes[0] == 255u8
+            assert bytes[1] == 238u8
+            assert bytes[7] == 136u8
+            assert bytes[8] == 102u8
+            assert bytes[9] == 119u8
+            assert bytes[15] == 51u8
+        },
+        .None => assert false,
+    }
+
+    let data: Vec<u8> = Vec.filled(32u64, 0u8)
+    let decoded = deobfuscate_font(mut data, "{00112233-4455-6677-8899-AABBCCDDEEFF}")
+    assert decoded.len() == 32u64
+    assert decoded[0] == 255u8
+    assert decoded[15] == 51u8
+    assert decoded[16] == 255u8
+    assert decoded[31] == 51u8
+}
+
+test "keeps already-plain font bytes untouched" {
+    let data: Vec<u8> = Vec.filled(32u64, 0u8)
+    data[0] = 0x00u8
+    data[1] = 0x01u8
+    data[2] = 0x00u8
+    data[3] = 0x00u8
+    let decoded = deobfuscate_font(mut data, "{00112233-4455-6677-8899-AABBCCDDEEFF}")
+    assert decoded[0] == 0x00u8
+    assert decoded[1] == 0x01u8
+    assert decoded[2] == 0x00u8
+    assert decoded[3] == 0x00u8
+}

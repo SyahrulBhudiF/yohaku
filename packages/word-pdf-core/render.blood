@@ -1,21 +1,5 @@
 namespace word_pdf_core;
 
-priv const HELVETICA_WIDTHS: [u16; 95] = [
-    278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556,
-    556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556, 1015, 667, 667, 722, 722, 667,
-    611, 778, 722, 278, 500, 667, 556, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667,
-    667, 611, 278, 278, 278, 469, 556, 333, 556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500,
-    222, 833, 556, 556, 556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584,
-]
-
-priv const HELVETICA_BOLD_WIDTHS: [u16; 95] = [
-    278, 333, 474, 556, 556, 889, 722, 238, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556,
-    556, 556, 556, 556, 556, 556, 556, 333, 333, 584, 584, 584, 611, 975, 722, 722, 722, 722, 667,
-    611, 778, 722, 278, 556, 722, 611, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667,
-    667, 611, 333, 278, 333, 584, 556, 333, 556, 611, 556, 611, 556, 333, 611, 611, 278, 278, 556,
-    278, 889, 611, 611, 611, 611, 389, 556, 333, 611, 556, 778, 556, 556, 500, 389, 280, 389, 584,
-]
-
 priv fn font_base(index: u64) -> str {
     if index == 0 {
         "Helvetica"
@@ -44,62 +28,20 @@ priv fn font_base(index: u64) -> str {
     }
 }
 
-priv fn font_name(font: FontFamily, bold: bool, italic: bool) -> str {
+priv fn font_name(face: u32) -> str {
+    if face >= BUILTIN_FACE_COUNT {
+        return "FE${face - BUILTIN_FACE_COUNT}"
+    }
+    let family = face / 4u32
+    let variant = face % 4u32
     let base: u64 = 0
-    if font is .Serif {
+    if family == FONT_FAMILY_SERIF {
         base = 4
-    } else if font is .Mono {
+    } else if family == FONT_FAMILY_MONO {
         base = 8
     }
-    let variant: u64 = 0
-    if bold && italic {
-        variant = 3
-    } else if bold {
-        variant = 1
-    } else if italic {
-        variant = 2
-    }
-    let number = base + variant + 1u64
+    let number = base + variant.to_u64() + 1u64
     "F${number}"
-}
-
-priv fn winansi_byte(cp: u32) -> u8 {
-    if cp <= 0x7fu32 {
-        return cp.to_u8()
-    }
-    if cp >= 0xa0u32 && cp <= 0xffu32 {
-        return cp.to_u8()
-    }
-    match cp {
-        0x20ac => 0x80u8,
-        0x201a => 0x82u8,
-        0x0192 => 0x83u8,
-        0x201e => 0x84u8,
-        0x2026 => 0x85u8,
-        0x2020 => 0x86u8,
-        0x2021 => 0x87u8,
-        0x02c6 => 0x88u8,
-        0x2030 => 0x89u8,
-        0x0160 => 0x8au8,
-        0x2039 => 0x8bu8,
-        0x0152 => 0x8cu8,
-        0x017d => 0x8eu8,
-        0x2018 => 0x91u8,
-        0x2019 => 0x92u8,
-        0x201c => 0x93u8,
-        0x201d => 0x94u8,
-        0x2022 => 0x95u8,
-        0x2013 => 0x96u8,
-        0x2014 => 0x97u8,
-        0x02dc => 0x98u8,
-        0x2122 => 0x99u8,
-        0x0161 => 0x9au8,
-        0x203a => 0x9bu8,
-        0x0153 => 0x9cu8,
-        0x017e => 0x9eu8,
-        0x0178 => 0x9fu8,
-        _ => '?',
-    }
 }
 
 priv fn push_num(mut out: std.bytes.Bytes, value: f32) {
@@ -136,59 +78,8 @@ priv fn push_stream(mut out: std.bytes.Bytes, data: [u8]) {
     out.push_str("\nendstream\n")
 }
 
-priv fn is_cjk(cp: u32) -> bool {
-    (cp >= 0x2e80u32 && cp <= 0x9fffu32)
-        || (cp >= 0xac00u32 && cp <= 0xd7afu32)
-        || (cp >= 0xf900u32 && cp <= 0xfaffu32)
-        || (cp >= 0x20000u32 && cp <= 0x2fa1fu32)
-}
-
 priv fn is_whitespace(cp: u32) -> bool {
     cp == 32u32 || cp == 9u32 || cp == 11u32 || cp == 13u32 || cp == 0xa0u32
-}
-
-priv fn char_len(cp: u32) -> u64 {
-    if cp <= 0x7fu32 {
-        1
-    } else if cp <= 0x7ffu32 {
-        2
-    } else if cp <= 0xffffu32 {
-        3
-    } else {
-        4
-    }
-}
-
-priv fn measure_char(cp: u32, size: f32, font: FontFamily, bold: bool) -> f32 {
-    let units: f32 = 0.0
-    if cp >= 32u32 && cp <= 126u32 {
-        let index: u64 = cp.to_u64() - 32u64
-        let raw: u16 = if bold {
-            HELVETICA_BOLD_WIDTHS[index]
-        } else {
-            HELVETICA_WIDTHS[index]
-        }
-        units = raw.to_f32()
-    } else if is_cjk(cp) {
-        units = 1000.0
-    } else {
-        units = 550.0
-    }
-    let factor: f32 = 1.0
-    if font is .Serif {
-        factor = 0.95
-    } else if font is .Mono {
-        factor = 0.6
-    }
-    units * factor * size / 1000.0
-}
-
-priv fn measure(text: str, size: f32, font: FontFamily, bold: bool) -> f32 {
-    let total: f32 = 0.0
-    for cp in text.chars() {
-        total += measure_char(cp, size, font, bold)
-    }
-    total
 }
 
 @derive(Copy)
@@ -198,7 +89,7 @@ priv struct TextStyle {
     italic: bool
     underline: bool
     color: Color
-    font: FontFamily
+    face: u32
 }
 
 priv struct Token {
@@ -220,6 +111,9 @@ priv struct Line {
     width: f32
     size: f32
     align: Align
+    natural: f32
+    ascent: f32
+    page_break: bool
 }
 
 priv fn flush_word(
@@ -234,7 +128,7 @@ priv fn flush_word(
     ("", 0.0)
 }
 
-priv fn tokenize_runs(paragraph: Paragraph, mut tokens: Vec<Token>, field_page: u64, field_total: u64) {
+priv fn tokenize_runs(doc: Doc, paragraph: Paragraph, mut tokens: Vec<Token>, field_page: u64, field_total: u64) {
     for run in paragraph.runs {
         let style = TextStyle {
             size: run.size,
@@ -242,14 +136,14 @@ priv fn tokenize_runs(paragraph: Paragraph, mut tokens: Vec<Token>, field_page: 
             italic: run.italic,
             underline: run.underline,
             color: run.color,
-            font: run.font,
+            face: run.face,
         }
         if run.field is .Page {
             let text = "{{PAGE}}"
             if field_page > 0u64 {
                 text = "${field_page}"
             }
-            tokens.push(Token { text: text.clone(), width: measure(text, run.size, run.font, run.bold), style, whitespace: false, kind: 0u8 })
+            tokens.push(Token { text: text.clone(), width: measure_text(doc, text, run.size, run.face), style, whitespace: false, kind: 0u8 })
             continue
         }
         if run.field is .NumPages {
@@ -257,7 +151,7 @@ priv fn tokenize_runs(paragraph: Paragraph, mut tokens: Vec<Token>, field_page: 
             if field_total > 0u64 {
                 text = "${field_total}"
             }
-            tokens.push(Token { text: text.clone(), width: measure(text, run.size, run.font, run.bold), style, whitespace: false, kind: 0u8 })
+            tokens.push(Token { text: text.clone(), width: measure_text(doc, text, run.size, run.face), style, whitespace: false, kind: 0u8 })
             continue
         }
         let word_text: str = ""
@@ -277,8 +171,8 @@ priv fn tokenize_runs(paragraph: Paragraph, mut tokens: Vec<Token>, field_page: 
                 tokens.push(Token { text: "\n", width: 0.0, style, whitespace: false, kind: 2u8 })
                 continue
             }
-            let width = measure_char(cp, run.size, run.font, run.bold)
-            if is_whitespace(cp) || is_cjk(cp) {
+            let width = measure_cp(doc, cp, run.size, run.face)
+            if is_whitespace(cp) || font_is_cjk(cp) {
                 let flushed = flush_word(mut tokens, word_text, word_width, style)
                 word_text = flushed.0
                 word_width = flushed.1
@@ -302,21 +196,51 @@ priv fn tokenize_runs(paragraph: Paragraph, mut tokens: Vec<Token>, field_page: 
 }
 
 priv fn push_line(mut lines: Vec<Line>, move line: Line) -> Line {
-    let next = Line { segments: [], width: 0.0, size: line.size, align: line.align }
+    let next = Line {
+        segments: [],
+        width: 0.0,
+        size: line.size,
+        align: line.align,
+        natural: 0.0,
+        ascent: 0.0,
+        page_break: false,
+    }
     lines.push(line)
     next
 }
 
-priv fn layout_paragraph_lines(paragraph: Paragraph, available_width: f32, field_page: u64, field_total: u64) -> Vec<Line> {
+priv fn layout_paragraph_lines(
+    doc: Doc,
+    paragraph: Paragraph,
+    available_width: f32,
+    field_page: u64,
+    field_total: u64,
+) -> Vec<Line> {
     let lines: Vec<Line> = []
     let tokens: Vec<Token> = []
-    tokenize_runs(paragraph, mut tokens, field_page, field_total)
+    tokenize_runs(doc, paragraph, mut tokens, field_page, field_total)
     if tokens.len() == 0 {
-        lines.push(Line { segments: [], width: 0.0, size: 11.0, align: paragraph.align })
+        lines.push(Line {
+            segments: [],
+            width: 0.0,
+            size: paragraph.mark_size,
+            align: paragraph.align,
+            natural: 0.0,
+            ascent: 0.0,
+            page_break: false,
+        })
         return lines
     }
     let mut_line_size: f32 = 0.0
-    let current = Line { segments: [], width: 0.0, size: 0.0, align: paragraph.align }
+    let current = Line {
+        segments: [],
+        width: 0.0,
+        size: 0.0,
+        align: paragraph.align,
+        natural: 0.0,
+        ascent: 0.0,
+        page_break: false,
+    }
     let first = true
     for token in tokens {
         if token.kind == 2u8 {
@@ -327,8 +251,18 @@ priv fn layout_paragraph_lines(paragraph: Paragraph, available_width: f32, field
         }
         if token.kind == 3u8 {
             current = push_line(mut lines, move current)
-            lines.push(Line { segments: [], width: 0.0, size: 0.0, align: paragraph.align })
+            lines.push(Line {
+                segments: [],
+                width: 0.0,
+                size: 0.0,
+                align: paragraph.align,
+                natural: 0.0,
+                ascent: 0.0,
+                page_break: true,
+            })
             current.size = 0.0
+            current.natural = 0.0
+            current.ascent = 0.0
             first = false
             continue
         }
@@ -345,30 +279,72 @@ priv fn layout_paragraph_lines(paragraph: Paragraph, available_width: f32, field
         if token.style.size > current.size {
             current.size = token.style.size
         }
+        let metric = doc.face_metric(token.style.face)
+        let token_natural = metric.line_height * token.style.size
+        let token_ascent = metric.ascent * token.style.size
+        if token_natural > current.natural {
+            current.natural = token_natural
+        }
+        if token_ascent > current.ascent {
+            current.ascent = token_ascent
+        }
         current.segments.push(Segment { text: token.text.clone(), width: token.width, style: token.style })
         first = false
     }
-    if current.segments.len() > 0 || first || current.size > 0.0 {
+    if current.segments.len() > 0 || first || current.size > 0.0 || current.natural > 0.0 {
         lines.push(current)
     }
     lines
 }
 
-priv fn layout_paragraphs_height(paragraphs: Vec<Paragraph>, width: f32) -> f32 {
-    let total: f32 = 0.0
-    for paragraph in paragraphs {
-        let lines = layout_paragraph_lines(paragraph, width, 0u64, 0u64)
-        total += paragraph.space_before
-        for line in lines {
-            let size = if line.size > 0.0 { line.size } else { 11.0 }
-            total += size * 1.2 * paragraph.line_spacing
-            if line.segments.len() == 0 {
-                // A blank line still advances by its paragraph spacing.
-                total += 0.0
-            }
-        }
-        total += paragraph.space_after
+priv fn line_metrics(doc: Doc, paragraph: Paragraph, line: Line) -> (f32, f32) {
+    let natural: f32 = line.natural
+    let ascent: f32 = line.ascent
+    if line.segments.len() == 0 || natural <= 0.0 {
+        let metric = doc.face_metric(paragraph.mark_face)
+        let size = if paragraph.mark_size > 0.0 { paragraph.mark_size } else { 10.0 }
+        natural = metric.line_height * size
+        ascent = metric.ascent * size
     }
+    if paragraph.line_rule == 1u8 {
+        let box = paragraph.line_points
+        return (box, box * 0.8)
+    }
+    if paragraph.line_rule == 2u8 {
+        let box = std.f32.max(natural, paragraph.line_points)
+        let drop = ascent + std.f32.max(box - natural, 0.0)
+        return (box, drop)
+    }
+    let box = natural * paragraph.line_spacing
+    let drop = ascent
+    if box < natural {
+        drop = std.f32.max(ascent - (natural - box), 0.0)
+    }
+    (box, drop)
+}
+
+priv fn layout_paragraphs_height(doc: Doc, paragraphs: Vec<Paragraph>, width: f32) -> f32 {
+    let total: f32 = 0.0
+    let prev_after: f32 = 0.0
+    let first = true
+    for paragraph in paragraphs {
+        if first {
+            total += paragraph.space_before
+        } else {
+            total += std.f32.max(prev_after, paragraph.space_before)
+        }
+        let lines = layout_paragraph_lines(doc, paragraph, width, 0u64, 0u64)
+        for line in lines {
+            if line.page_break {
+                continue
+            }
+            let (box, _) = line_metrics(doc, paragraph, line)
+            total += box
+        }
+        prev_after = paragraph.space_after
+        first = false
+    }
+    total += prev_after
     total
 }
 
@@ -415,8 +391,18 @@ priv fn rect_op(mut content: std.bytes.Bytes, x: f32, y: f32, width: f32, height
     content.push_str(" re\n")
 }
 
+priv fn type1_text_width(text: str, size: f32, face: u32) -> f32 {
+    let total: u32 = 0u32
+    for cp in text.chars() {
+        let code = winansi_byte(cp)
+        total += type1_width_units(face, code).to_u32()
+    }
+    total.to_f32() * size / 1000.0
+}
+
 priv fn draw_text_run(
     mut content: std.bytes.Bytes,
+    doc: Doc,
     text: str,
     x: f32,
     baseline: f32,
@@ -425,12 +411,22 @@ priv fn draw_text_run(
     if text.len() == 0 {
         return
     }
-    let font = font_name(style.font, style.bold, style.italic)
+    let target_width = measure_text(doc, text, style.size, style.face)
+    let scale: f32 = 100.0
+    if style.face < BUILTIN_FACE_COUNT {
+        let natural = type1_text_width(text, style.size, style.face)
+        if natural > 0.0 {
+            scale = target_width / natural * 100.0
+        }
+    }
+    let font = font_name(style.face)
     content.push_str("BT\n/")
     content.push_str(font)
     content.push_byte(' ')
     push_num(mut content, style.size)
     content.push_str(" Tf\n")
+    push_num(mut content, scale)
+    content.push_str(" Tz\n")
     set_fill(mut content, style.color)
     content.push_str("1 0 0 1 ")
     push_num(mut content, x)
@@ -444,7 +440,7 @@ priv fn draw_text_run(
         push_num(mut content, std.f32.max(style.size * 0.06, 0.4))
         content.push_str(" w\n")
         move_to(mut content, x, baseline - style.size * 0.1)
-        line_to(mut content, x + measure(text, style.size, style.font, style.bold), baseline - style.size * 0.1)
+        line_to(mut content, x + target_width, baseline - style.size * 0.1)
         content.push_str("S\n")
     }
 }
@@ -496,6 +492,7 @@ priv fn Layout.content_width(layout: Layout) -> f32 {
 
 priv fn draw_line_segments(
     mut content: std.bytes.Bytes,
+    doc: Doc,
     line: Line,
     x: f32,
     baseline: f32,
@@ -504,7 +501,7 @@ priv fn draw_line_segments(
     let _ = page_height
     let cursor = x
     for segment in line.segments {
-        draw_text_run(mut content, segment.text, cursor, baseline, segment.style)
+        draw_text_run(mut content, doc, segment.text, cursor, baseline, segment.style)
         cursor += segment.width
     }
 }
@@ -518,36 +515,45 @@ priv fn render_paragraph(
         layout.new_page()
     }
     let bullet = paragraph.bullet
+    let left = layout.margin_left + paragraph.margin_left
     let bullet_width: f32 = match bullet {
-        .Some(label) => measure(label, 11.0, .Sans, false) + 5.0,
+        .Some(label) => measure_text(doc, label, paragraph.mark_size, paragraph.mark_face) + 5.0,
         .None => 0.0,
     }
-    let text_left: f32 = layout.margin_left
-        + paragraph.margin_left
-        + std.f32.max(paragraph.indent_first, bullet_width)
+    let hanging = paragraph.indent_first < 0.0
+    let bullet_x = if hanging { left + paragraph.indent_first } else { left }
+    let text_left: f32 = if hanging {
+        left + std.f32.max(paragraph.indent_first, 0.0)
+    } else {
+        left + std.f32.max(paragraph.indent_first, bullet_width)
+    }
     let available = std.f32.max(layout.page_width - layout.margin_right - text_left, 24.0)
-    let lines = layout_paragraph_lines(paragraph, available, 0u64, 0u64)
+    let lines = layout_paragraph_lines(doc, paragraph, available, 0u64, 0u64)
     if lines.len() == 0 {
         return
     }
-    layout.ensure_space(paragraph.space_before)
-    layout.y -= paragraph.space_before
+    if layout.has_content || layout.pages.len() == 0u64 {
+        layout.ensure_space(paragraph.space_before)
+    }
+    if layout.has_content || layout.pages.len() == 0u64 {
+        layout.y -= paragraph.space_before
+    }
 
     let mut_first_line = true
     for line in lines {
-        if line.segments.len() == 0 && line.size == 0.0 {
+        if line.page_break {
             layout.new_page()
             mut_first_line = true
             continue
         }
-        let size = if line.size > 0.0 { line.size } else { 11.0 }
-        let line_height = size * 1.2 * paragraph.line_spacing
-        layout.ensure_space(line_height)
-        layout.y -= line_height
+        let (line_box, drop) = line_metrics(doc, paragraph, line)
+        layout.ensure_space(line_box)
+        let top = layout.y
+        layout.y -= line_box
         layout.has_content = true
-        let baseline = layout.y + size * 0.8
-        let line_x: f32 = if mut_first_line && paragraph.indent_first < 0.0 {
-            layout.margin_left + paragraph.margin_left + paragraph.indent_first
+        let baseline = top - drop
+        let line_x: f32 = if mut_first_line && hanging && bullet is .None {
+            left + paragraph.indent_first
         } else {
             text_left
         }
@@ -565,23 +571,24 @@ priv fn render_paragraph(
                 if mut_first_line {
                     draw_text_run(
                         mut layout.content,
+                        doc,
                         label,
-                        layout.margin_left + paragraph.margin_left,
+                        bullet_x,
                         baseline,
                         TextStyle {
-                            size: 11.0,
+                            size: paragraph.mark_size,
                             bold: false,
                             italic: false,
                             underline: false,
                             color: Color.black(),
-                            font: .Sans,
+                            face: paragraph.mark_face,
                         },
                     )
                 }
             },
             .None => {},
         }
-        draw_line_segments(mut layout.content, line, start_x, baseline, layout.page_height)
+        draw_line_segments(mut layout.content, doc, line, start_x, baseline, layout.page_height)
         mut_first_line = false
     }
     layout.y -= paragraph.space_after
@@ -639,7 +646,8 @@ priv fn render_table(mut layout: Layout, doc: Doc, table: TableBlock) {
         col_offsets.push(cursor_x)
         cursor_x += width
     }
-    let padding: f32 = 4.0
+    let padding_x: f32 = 5.4
+    let padding_y: f32 = 0.0
 
     let row_index: u32 = 0
     while row_index < table.row_count {
@@ -648,8 +656,8 @@ priv fn render_table(mut layout: Layout, doc: Doc, table: TableBlock) {
         for cell in table.cells {
             if cell.row == row_index {
                 let width = cell_width(table, cell)
-                let inner_width = std.f32.max(width - padding * 2.0, 12.0)
-                let height = layout_paragraphs_height(cell.paragraphs, inner_width) + padding * 2.0
+                let inner_width = std.f32.max(width - padding_x * 2.0, 12.0)
+                let height = layout_paragraphs_height(doc, cell.paragraphs, inner_width) + padding_y * 2.0
                 if height > row_height {
                     row_height = height
                 }
@@ -727,21 +735,30 @@ priv fn render_table(mut layout: Layout, doc: Doc, table: TableBlock) {
             }
 
             // Render cell paragraphs inside a clipped cell box.
-            let inner_x = x + padding
-            let inner_width = std.f32.max(width - padding * 2.0, 12.0)
-            let cell_top = row_top - padding
+            let inner_x = x + padding_x
+            let inner_width = std.f32.max(width - padding_x * 2.0, 12.0)
+            let cell_top = row_top - padding_y
             layout.content.push_str("q\n")
             rect_op(mut layout.content, x, bottom_pdf, width, row_height)
             layout.content.push_str("W n\n")
             let cursor_y = cell_top
+            let prev_after: f32 = 0.0
+            let first_para = true
             for paragraph in cell.paragraphs {
-                let lines = layout_paragraph_lines(paragraph, inner_width, 0u64, 0u64)
-                cursor_y -= paragraph.space_before
+                if first_para {
+                    cursor_y -= paragraph.space_before
+                } else {
+                    cursor_y -= std.f32.max(prev_after, paragraph.space_before)
+                }
+                let lines = layout_paragraph_lines(doc, paragraph, inner_width, 0u64, 0u64)
                 for line in lines {
-                    let size = if line.size > 0.0 { line.size } else { 11.0 }
-                    let line_height = size * 1.2 * paragraph.line_spacing
-                    cursor_y -= line_height
-                    let baseline = cursor_y + size * 0.8
+                    if line.page_break {
+                        continue
+                    }
+                    let (line_box, drop) = line_metrics(doc, paragraph, line)
+                    let line_top = cursor_y
+                    cursor_y -= line_box
+                    let baseline = line_top - drop
                     let alignment_offset: f32 = if line.align is .Center {
                         std.f32.max(inner_width - line.width, 0.0) / 2.0
                     } else if line.align is .Right {
@@ -749,10 +766,12 @@ priv fn render_table(mut layout: Layout, doc: Doc, table: TableBlock) {
                     } else {
                         0.0
                     }
-                    draw_line_segments(mut layout.content, line, inner_x + alignment_offset, baseline, layout.page_height)
+                    draw_line_segments(mut layout.content, doc, line, inner_x + alignment_offset, baseline, layout.page_height)
                 }
-                cursor_y -= paragraph.space_after
+                prev_after = paragraph.space_after
+                first_para = false
             }
+            cursor_y -= prev_after
             layout.content.push_str("Q\n")
         }
         row_index += 1u32
@@ -940,24 +959,40 @@ priv fn prepare_images(
 
 priv fn blocks_height(doc: Doc, blocks: Vec<Block>, width: f32) -> f32 {
     let total: f32 = 0.0
+    let prev_after: f32 = 0.0
+    let first = true
     for block in blocks {
         match block.clone() {
             .Para { paragraph } => {
-                total += paragraph.space_before
-                let lines = layout_paragraph_lines(paragraph, width, 0u64, 0u64)
-                for line in lines {
-                    let size = if line.size > 0.0 { line.size } else { 11.0 }
-                    total += size * 1.2 * paragraph.line_spacing
+                if first {
+                    total += paragraph.space_before
+                } else {
+                    total += std.f32.max(prev_after, paragraph.space_before)
                 }
-                total += paragraph.space_after
+                let lines = layout_paragraph_lines(doc, paragraph, width, 0u64, 0u64)
+                for line in lines {
+                    if line.page_break {
+                        continue
+                    }
+                    let (box, _) = line_metrics(doc, paragraph, line)
+                    total += box
+                }
+                prev_after = paragraph.space_after
+                first = false
             },
-            .Image { width, height, .. } => {
-                let _ = width
+            .Image { width: image_width, height, .. } => {
+                let _ = image_width
                 total += height
+                prev_after = 0.0
+                first = false
             },
-            .Table { .. } => {},
+            .Table { .. } => {
+                prev_after = 0.0
+                first = false
+            },
         }
     }
+    total += prev_after
     total
 }
 
@@ -970,27 +1005,35 @@ priv fn render_blocks_fixed(
     page_number: u64,
     page_count: u64,
 ) {
-    let _ = images
     let content_width = doc.content_width()
+    let _ = content_width
+    let prev_after: f32 = 0.0
+    let first_block = true
     for block in blocks {
         match block.clone() {
             .Para { paragraph } => {
-                y -= paragraph.space_before
+                if first_block {
+                    y -= paragraph.space_before
+                } else {
+                    y -= std.f32.max(prev_after, paragraph.space_before)
+                }
                 let bullet_width: f32 = match paragraph.bullet {
-                    .Some(label) => measure(label, 11.0, .Sans, false) + 5.0,
+                    .Some(label) => measure_text(doc, label, paragraph.mark_size, paragraph.mark_face) + 5.0,
                     .None => 0.0,
                 }
                 let left = doc.margin_left + paragraph.margin_left
                 let text_left = left + std.f32.max(paragraph.indent_first, bullet_width)
                 let available = std.f32.max(doc.page_width - doc.margin_right - text_left, 24.0)
-                let lines = layout_paragraph_lines(paragraph, available, page_number, page_count)
+                let lines = layout_paragraph_lines(doc, paragraph, available, page_number, page_count)
                 let mut_first = true
                 for line in lines {
-                    let size = if line.size > 0.0 { line.size } else { 11.0 }
-                    let line_height = size * 1.2 * paragraph.line_spacing
-                    y -= line_height
-                    let baseline = y + size * 0.8
-                    let pdf_baseline = doc.page_height - baseline
+                    if line.page_break {
+                        continue
+                    }
+                    let (line_box, drop) = line_metrics(doc, paragraph, line)
+                    let line_top = y
+                    y -= line_box
+                    let baseline = line_top - drop
                     let alignment_offset: f32 = if line.align is .Center {
                         std.f32.max(available - line.width, 0.0) / 2.0
                     } else if line.align is .Right {
@@ -1003,30 +1046,33 @@ priv fn render_blocks_fixed(
                             if mut_first {
                                 draw_text_run(
                                     mut content,
+                                    doc,
                                     label,
                                     left,
-                                    pdf_baseline,
+                                    baseline,
                                     TextStyle {
-                                        size: 11.0,
+                                        size: paragraph.mark_size,
                                         bold: false,
                                         italic: false,
                                         underline: false,
                                         color: Color.black(),
-                                        font: .Sans,
+                                        face: paragraph.mark_face,
                                     },
                                 )
                             }
                         },
                         .None => {},
                     }
-                    draw_line_segments(mut content, line, text_left + alignment_offset, pdf_baseline, doc.page_height)
+                    draw_line_segments(mut content, doc, line, text_left + alignment_offset, baseline, doc.page_height)
                     mut_first = false
                 }
-                y -= paragraph.space_after
+                prev_after = paragraph.space_after
+                first_block = false
             },
             .Image { image, width, height, align } => {
                 y -= height
-                let _ = content_width
+                prev_after = 0.0
+                first_block = false
                 if image.to_u64() < images.len() && images[image.to_u64()].valid {
                     let x = if align is .Center {
                         doc.margin_left + std.f32.max(doc.content_width() - width, 0.0) / 2.0
@@ -1042,7 +1088,7 @@ priv fn render_blocks_fixed(
                     content.push_byte(' ')
                     push_num(mut content, x)
                     content.push_byte(' ')
-                    push_num(mut content, doc.page_height - y)
+                    push_num(mut content, y)
                     content.push_str(" cm\n/Im${image} Do\nQ\n")
                 }
             },
@@ -1080,6 +1126,83 @@ priv fn marker_bytes(value: u64) -> Vec<u8> {
     std.bytes.of_str(text)
 }
 
+priv fn embedded_face_width(bytes: [u8], font: EmbeddedFont, code: u8) -> u32 {
+    let cp = winansi_codepoint(code)
+    if cp == 0u32 {
+        return 0u32
+    }
+    let glyph = ttf_glyph_id(bytes, font, cp)
+    if glyph == 0u32 {
+        return 0u32
+    }
+    let advance = ttf_advance_width(bytes, font, glyph)
+    advance * 1000u32 / font.upem.to_u32()
+}
+
+priv fn write_embedded_font_object(
+    mut out: std.bytes.Bytes,
+    mut offsets: Vec<(u32, u64)>,
+    doc: Doc,
+    index: u32,
+    font_id: u32,
+    desc_id: u32,
+    file_id: u32,
+) {
+    let font = doc.embedded_fonts[index.to_u64()]
+    let bytes = doc.font_bytes_at(index)
+    let upem = font.upem.to_u32()
+    begin_obj(mut out, mut offsets, font_id)
+    out.push_str("<< /Type /Font /Subtype /TrueType /BaseFont /")
+    out.push_str(font.pdf_name)
+    out.push_str(" /FirstChar 32 /LastChar 255 /Widths [")
+    let code: u32 = 32u32
+    while code <= 255u32 {
+        if code > 32u32 {
+            out.push_byte(' ')
+        }
+        let width = embedded_face_width(bytes, font, code.to_u8())
+        out.push_u64(width.to_u64())
+        code += 1u32
+    }
+    out.push_str("] /Encoding /WinAnsiEncoding /FontDescriptor ")
+    out.push_u64(desc_id.to_u64())
+    out.push_str(" 0 R >>\n")
+    end_obj(mut out)
+
+    let ascent_1000 = (font.pdf_ascent.to_i32() * 1000i32) / upem.to_i32()
+    let descent_1000 = (font.pdf_descent.to_i32() * 1000i32) / upem.to_i32()
+    let cap_1000 = (font.cap_height.to_i32() * 1000i32) / upem.to_i32()
+    begin_obj(mut out, mut offsets, desc_id)
+    out.push_str("<< /Type /FontDescriptor /FontName /")
+    out.push_str(font.pdf_name)
+    out.push_str(" /Flags ")
+    out.push_u64(font.flags.to_u64())
+    out.push_str(" /FontBBox [")
+    out.push_str("${font.x_min} ${font.y_min} ${font.x_max} ${font.y_max}")
+    out.push_str("] /ItalicAngle ")
+    push_num(mut out, font.italic_angle)
+    out.push_str(" /Ascent ")
+    out.push_str("${ascent_1000}")
+    out.push_str(" /Descent ")
+    out.push_str("${descent_1000}")
+    out.push_str(" /CapHeight ")
+    out.push_str("${cap_1000}")
+    out.push_str(" /StemV 80 /MissingWidth 500 /FontFile2 ")
+    out.push_u64(file_id.to_u64())
+    out.push_str(" 0 R >>\n")
+    end_obj(mut out)
+
+    let encoded = std.compress.deflate.deflate_zlib_level(bytes, 6u8)
+    begin_obj(mut out, mut offsets, file_id)
+    out.push_str("<< /Length1 ")
+    out.push_u64(font.len.to_u64())
+    out.push_str(" /Filter /FlateDecode /Length ")
+    out.push_u64(encoded.len())
+    out.push_str(" >>\n")
+    push_stream(mut out, encoded.view_of())
+    end_obj(mut out)
+}
+
 pub fn render(doc: Doc) -> Vec<u8> fails { Error } {
     let out = std.bytes.Bytes.with_capacity(65_536)
     out.push_str("%PDF-1.7\n")
@@ -1103,16 +1226,57 @@ pub fn render(doc: Doc) -> Vec<u8> fails { Error } {
         fi += 1
     }
 
+    let embedded_font_ids: Vec<u32> = Vec.with_capacity(doc.embedded_fonts.len())
+    let efi: u64 = 0
+    while efi < doc.embedded_fonts.len() {
+        let font_id = next_id
+        let desc_id = next_id + 1u32
+        let file_id = next_id + 2u32
+        next_id += 3u32
+        write_embedded_font_object(
+            mut out,
+            mut object_offsets,
+            doc,
+            efi.to_u32(),
+            font_id,
+            desc_id,
+            file_id,
+        )
+        embedded_font_ids.push(font_id)
+        efi += 1u64
+    }
+
     let prepared = prepare_images(mut out, mut object_offsets, mut next_id, doc)
     let images = prepared.0
     next_id = prepared.1
 
     let layout = Layout.new(doc)
+    let prev_after: f32 = 0.0
+    let first_block = true
     for block in doc.blocks {
         match block.clone() {
-            .Para { paragraph } => render_paragraph(mut layout, doc, paragraph),
-            .Table { table } => render_table(mut layout, doc, table),
-            .Image { image, width, height, align } => render_image(mut layout, doc, image, width, height, align, images),
+            .Para { paragraph } => {
+                let adjusted = paragraph.clone()
+                if first_block {
+                    adjusted.space_before = paragraph.space_before
+                } else {
+                    adjusted.space_before = std.f32.max(prev_after, paragraph.space_before)
+                }
+                adjusted.space_after = 0.0
+                render_paragraph(mut layout, doc, adjusted)
+                prev_after = paragraph.space_after
+                first_block = false
+            },
+            .Table { table } => {
+                render_table(mut layout, doc, table)
+                prev_after = 0.0
+                first_block = false
+            },
+            .Image { image, width, height, align } => {
+                render_image(mut layout, doc, image, width, height, align, images)
+                prev_after = 0.0
+                first_block = false
+            },
         }
     }
     if layout.has_content || layout.pages.len() == 0 {
@@ -1134,7 +1298,7 @@ pub fn render(doc: Doc) -> Vec<u8> fails { Error } {
 
         if doc.headers.len() > 0 {
             let _ = header_height
-            let header_y = doc.header_distance
+            let header_y = doc.page_height - doc.header_distance
             render_blocks_fixed(
                 mut content,
                 doc,
@@ -1146,7 +1310,7 @@ pub fn render(doc: Doc) -> Vec<u8> fails { Error } {
             )
         }
         if doc.footers.len() > 0 {
-            let footer_top = doc.page_height - doc.footer_distance - footer_height
+            let footer_top = doc.footer_distance + footer_height
             render_blocks_fixed(mut content, doc, footer_blocks, mut footer_top, images, page_index + 1u64, page_count)
         }
 
@@ -1186,6 +1350,15 @@ pub fn render(doc: Doc) -> Vec<u8> fails { Error } {
             out.push_u64(3u64 + f)
             out.push_str(" 0 R ")
             f += 1
+        }
+        let ef: u64 = 0
+        while ef < embedded_font_ids.len() {
+            out.push_str("/FE")
+            out.push_u64(ef)
+            out.push_byte(' ')
+            out.push_u64(embedded_font_ids[ef].to_u64())
+            out.push_str(" 0 R ")
+            ef += 1u64
         }
         out.push_str(">>")
         let has_images = false
