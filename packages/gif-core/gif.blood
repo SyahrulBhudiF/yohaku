@@ -1,18 +1,5 @@
 namespace gif_core;
 
-priv const DIFF_TOLERANCE: i16 = 3
-
-@inline
-priv fn is_unchanged(r: u8, g: u8, b: u8, pr: u8, pg: u8, pb: u8) -> bool {
-    let dr: i16 = r.to_i16() - pr.to_i16()
-    let dg: i16 = g.to_i16() - pg.to_i16()
-    let db: i16 = b.to_i16() - pb.to_i16()
-    let ar: i16 = if dr < 0 { -dr } else { dr }
-    let ag: i16 = if dg < 0 { -dg } else { dg }
-    let ab: i16 = if db < 0 { -db } else { db }
-    ar <= DIFF_TOLERANCE && ag <= DIFF_TOLERANCE && ab <= DIFF_TOLERANCE
-}
-
 priv fn push_le16(mut out: Vec<u8>, value: u16) {
     out.push((value & 0xffu16).to_u8())
     out.push((value >> 8u16).to_u8())
@@ -192,9 +179,11 @@ priv fn write_frame_bytes(
     let bits: u8 = log2_pow2(entries)
     out.push(0x80u8 | (bits - 1u8))
     let needed: u64 = entries * 3
+    out.push_bytes(palette)
+    let pad: u64 = needed - palette.len()
     let i: u64 = 0
-    while i < needed {
-        out.push(if i < palette.len() { palette[i] } else { 0u8 })
+    while i < pad {
+        out.push(0u8)
         i += 1
     }
 
@@ -266,7 +255,7 @@ pub fn GifStream.new(width: u32, height: u32, max_colors: u32) -> GifStream fail
         max_colors: colors,
         frame_count: 0,
         quantizer: WuQuantizer.new(),
-        prev_rgb: Vec.filled(pixels * 3, 0u8),
+        prev_rgb: Vec.filled(pixels * 3 + 4u64, 0u8),
         indexed: Vec.with_capacity(pixels),
         palette: Vec.with_capacity(colors * 3),
         output,
@@ -309,81 +298,111 @@ pub fn GifStream.write_frame(mut s: GifStream, rgba: [u8], delay_cs: u32) -> () 
 }
 
 @overflow(wrap)
-priv fn GifStream.write_initial_frame(mut s: GifStream, rgba: [u8], delay_cs: u16) {
-    let pixels: u64 = s.width.to_u64() * s.height.to_u64()
-    s.quantizer.clear_histogram()
-    let p: u64 = 0
-    while p < pixels {
-        let at: u64 = p * 4
-        s.quantizer.add_rgb(rgba[at], rgba[at + 1], rgba[at + 2])
-        p += 1
-    }
+priv fn GifStream.write_initial_frame(mut s: GifStream, rgba: [u8], delay_cs: u16)
+    requires rgba.len() == s.width.to_u64() * s.height.to_u64() * 4u64
+    && s.prev_rgb.len() == s.width.to_u64() * s.height.to_u64() * 3u64 + 4u64
+{
+    let w: u64 = s.width.to_u64()
+    let h: u64 = s.height.to_u64()
+    let pixels: u64 = w * h
+    let prev = s.prev_rgb.slice_mut(0u64, pixels * 3u64 + 4u64)
+    s.quantizer.collect_histogram(rgba, w, h, 0u64, w - 1u64, 0u64, h - 1u64, false, prev)
 
     let _ = s.quantizer.build_palette(s.max_colors, mut s.palette)
     s.indexed.clear()
     s.indexed.reserve(pixels)
-    let q: u64 = 0
-    while q < pixels {
-        let at: u64 = q * 4
-        let color_idx: u8 = s.quantizer.lookup(rgba[at], rgba[at + 1], rgba[at + 2])
+    let lut = s.quantizer.lut.slice_mut(0u64, LUT_LEN)
+    let pal_len: u64 = s.palette.len()
+    let pal: [u8; 772] = [0u8; 772]
+    std.slice.copy_bytes(mut pal[0u64..pal_len], s.palette.view_of())
+    let pal_count: u64 = pal_len / 3u64
+    let pal32: [u32; 256] = [0u32; 256]
+    let pci: u64 = 0u64
+    while pci < pal_count {
+        let po: u64 = pci * 3u64
+        pal32[pci] = pal[po].to_u32() | (pal[po + 1u64].to_u32() << 8u32) | (pal[po + 2u64].to_u32() << 16u32)
+        pci += 1u64
+    }
+    let src: u64 = 0
+    let dst: u64 = 0
+    let src_end: u64 = pixels * 4u64
+    while src < src_end {
+        let px: u32 = std.bytes.load_u32_le(rgba, src)
+        let r: u8 = (px & 0xffu32).to_u8()
+        let g: u8 = ((px >> 8u32) & 0xffu32).to_u8()
+        let b: u8 = ((px >> 16u32) & 0xffu32).to_u8()
+        let color_idx: u8 = lut[rgb555_key(r, g, b)]
         s.indexed.push(color_idx)
-        let pal_off: u64 = color_idx.to_u64() * 3
-        let dst_off: u64 = q * 3
-        s.prev_rgb[dst_off] = s.palette[pal_off]
-        s.prev_rgb[dst_off + 1] = s.palette[pal_off + 1]
-        s.prev_rgb[dst_off + 2] = s.palette[pal_off + 2]
-        q += 1
+        let rgb: u32 = pal32[color_idx.to_u64()]
+        std.bytes.store_u32_le_slice(mut prev, dst, rgb)
+        src += 4u64
+        dst += 3u64
     }
 
-    let palette_copy: Vec<u8> = s.palette.clone()
-    let indexed_copy: Vec<u8> = s.indexed.clone()
     write_frame_bytes(
         mut s.output,
         s.width,
         s.height,
         0u16,
         0u16,
-        palette_copy.view_of(),
+        pal[0u64..pal_len],
         .None,
         delay_cs,
-        indexed_copy.view_of(),
+        s.indexed.view_of(),
     )
 }
 
 @overflow(wrap)
-priv fn GifStream.write_diff_frame(mut s: GifStream, rgba: [u8], delay_cs: u16) {
+priv fn GifStream.write_diff_frame(mut s: GifStream, rgba: [u8], delay_cs: u16)
+    requires rgba.len() == s.width.to_u64() * s.height.to_u64() * 4u64
+    && s.prev_rgb.len() == s.width.to_u64() * s.height.to_u64() * 3u64 + 4u64
+{
     let w: u64 = s.width.to_u64()
     let h: u64 = s.height.to_u64()
+    let prev = s.prev_rgb.slice_mut(0u64, w * h * 3u64 + 4u64)
     let min_x: u64 = w
     let max_x: u64 = 0
     let min_y: u64 = h
     let max_y: u64 = 0
     let changed: u64 = 0
     let y: u64 = 0
+    let row_src: u64 = 0
+    let row_dst: u64 = 0
+    let row_stride_src: u64 = w * 4u64
+    let row_stride_dst: u64 = w * 3u64
 
     while y < h {
-        let row_px: u64 = y * w
+        let src: u64 = row_src
+        let dst: u64 = row_dst
+        let row_min: u64 = w
+        let row_max: u64 = 0u64
         let x: u64 = 0
         while x < w {
-            let p: u64 = row_px + x
-            let src: u64 = p * 4
-            let dst: u64 = p * 3
-            if !is_unchanged(
-                rgba[src],
-                rgba[src + 1],
-                rgba[src + 2],
-                s.prev_rgb[dst],
-                s.prev_rgb[dst + 1],
-                s.prev_rgb[dst + 2],
-            ) {
-                if x < min_x { min_x = x }
-                if x > max_x { max_x = x }
-                if y < min_y { min_y = y }
-                if y > max_y { max_y = y }
+            let px: u32 = std.bytes.load_u32_le(rgba, src)
+            let r: u8 = (px & 0xffu32).to_u8()
+            let g: u8 = ((px >> 8u32) & 0xffu32).to_u8()
+            let b: u8 = ((px >> 16u32) & 0xffu32).to_u8()
+            let pp: u32 = std.bytes.load_u32_le(prev, dst)
+            let pr: u8 = (pp & 0xffu32).to_u8()
+            let pg: u8 = ((pp >> 8u32) & 0xffu32).to_u8()
+            let pb: u8 = ((pp >> 16u32) & 0xffu32).to_u8()
+            if !is_unchanged(r, g, b, pr, pg, pb) {
+                if row_min == w { row_min = x }
+                row_max = x
                 changed += 1
             }
+            src += 4u64
+            dst += 3u64
             x += 1
         }
+        if row_min < w {
+            if row_min < min_x { min_x = row_min }
+            if row_max > max_x { max_x = row_max }
+            if y < min_y { min_y = y }
+            max_y = y
+        }
+        row_src += row_stride_src
+        row_dst += row_stride_dst
         y += 1
     }
 
@@ -414,33 +433,7 @@ priv fn GifStream.write_diff_frame(mut s: GifStream, rgba: [u8], delay_cs: u16) 
     } else {
         s.max_colors
     }
-    s.quantizer.clear_histogram()
-    let y2: u64 = min_y
-    while y2 <= max_y {
-        let row_px: u64 = y2 * w
-        let x2: u64 = min_x
-        while x2 <= max_x {
-            let p: u64 = row_px + x2
-            let src: u64 = p * 4
-            if has_transparent {
-                let dst: u64 = p * 3
-                if is_unchanged(
-                    rgba[src],
-                    rgba[src + 1],
-                    rgba[src + 2],
-                    s.prev_rgb[dst],
-                    s.prev_rgb[dst + 1],
-                    s.prev_rgb[dst + 2],
-                ) {
-                    x2 += 1
-                    continue
-                }
-            }
-            s.quantizer.add_rgb(rgba[src], rgba[src + 1], rgba[src + 2])
-            x2 += 1
-        }
-        y2 += 1
-    }
+    s.quantizer.collect_histogram(rgba, w, h, min_x, max_x, min_y, max_y, has_transparent, prev)
 
     let pal_count: u64 = s.quantizer.build_palette(palette_limit, mut s.palette)
     let transparent_idx: Option<u8> = if has_transparent {
@@ -453,53 +446,69 @@ priv fn GifStream.write_diff_frame(mut s: GifStream, rgba: [u8], delay_cs: u16) 
     }
     s.indexed.clear()
     s.indexed.reserve(rect_pixels)
+    let lut = s.quantizer.lut.slice_mut(0u64, LUT_LEN)
+    let pal_len: u64 = s.palette.len()
+    let pal: [u8; 772] = [0u8; 772]
+    std.slice.copy_bytes(mut pal[0u64..pal_len], s.palette.view_of())
+    let pal_count: u64 = pal_len / 3u64
+    let pal32: [u32; 256] = [0u32; 256]
+    let pci: u64 = 0u64
+    while pci < pal_count {
+        let po: u64 = pci * 3u64
+        pal32[pci] = pal[po].to_u32() | (pal[po + 1u64].to_u32() << 8u32) | (pal[po + 2u64].to_u32() << 16u32)
+        pci += 1u64
+    }
+    let count_x: u64 = rect_w
+    let stride_src: u64 = w * 4u64
+    let stride_dst: u64 = w * 3u64
     let y3: u64 = min_y
+    let row_src3: u64 = (min_y * w + min_x) * 4u64
+    let row_dst3: u64 = (min_y * w + min_x) * 3u64
     while y3 <= max_y {
-        let row_px: u64 = y3 * w
-        let x3: u64 = min_x
-        while x3 <= max_x {
-            let p: u64 = row_px + x3
-            let src: u64 = p * 4
-            let dst: u64 = p * 3
-            let r: u8 = rgba[src]
-            let g: u8 = rgba[src + 1]
-            let b: u8 = rgba[src + 2]
+        let src: u64 = row_src3
+        let dst: u64 = row_dst3
+        let x3: u64 = 0
+        while x3 < count_x {
+            let px: u32 = std.bytes.load_u32_le(rgba, src)
+            let r: u8 = (px & 0xffu32).to_u8()
+            let g: u8 = ((px >> 8u32) & 0xffu32).to_u8()
+            let b: u8 = ((px >> 16u32) & 0xffu32).to_u8()
             if transparent_idx is .Some(t_idx) {
-                if is_unchanged(
-                    r,
-                    g,
-                    b,
-                    s.prev_rgb[dst],
-                    s.prev_rgb[dst + 1],
-                    s.prev_rgb[dst + 2],
-                ) {
+                let pp: u32 = std.bytes.load_u32_le(prev, dst)
+                let pr: u8 = (pp & 0xffu32).to_u8()
+                let pg: u8 = ((pp >> 8u32) & 0xffu32).to_u8()
+                let pb: u8 = ((pp >> 16u32) & 0xffu32).to_u8()
+                if is_unchanged(r, g, b, pr, pg, pb) {
                     s.indexed.push(t_idx)
-                    x3 += 1
+                    src += 4u64
+                    dst += 3u64
+                    x3 += 1u64
                     continue
                 }
             }
-            let color_idx: u8 = s.quantizer.lookup(r, g, b)
+            let color_idx: u8 = lut[rgb555_key(r, g, b)]
             s.indexed.push(color_idx)
-            let pal_off: u64 = color_idx.to_u64() * 3
-            s.prev_rgb[dst] = s.palette[pal_off]
-            s.prev_rgb[dst + 1] = s.palette[pal_off + 1]
-            s.prev_rgb[dst + 2] = s.palette[pal_off + 2]
-            x3 += 1
+            let rgb: u32 = pal32[color_idx.to_u64()]
+            std.bytes.store_u16_le_slice(mut prev, dst, (rgb & 0xffffu32).to_u16())
+            prev[dst + 2u64] = ((rgb >> 16u32) & 0xffu32).to_u8()
+            src += 4u64
+            dst += 3u64
+            x3 += 1u64
         }
-        y3 += 1
+        row_src3 += stride_src
+        row_dst3 += stride_dst
+        y3 += 1u64
     }
 
-    let palette_copy: Vec<u8> = s.palette.clone()
-    let indexed_copy: Vec<u8> = s.indexed.clone()
     write_frame_bytes(
         mut s.output,
         rect_w.to_u16(),
         rect_h.to_u16(),
         min_x.to_u16(),
         min_y.to_u16(),
-        palette_copy.view_of(),
+        pal[0u64..pal_len],
         transparent_idx,
         delay_cs,
-        indexed_copy.view_of(),
+        s.indexed.view_of(),
     )
 }

@@ -9,7 +9,7 @@ pub const MAX_GIF_OUTPUT_BYTES: u64 = 64 * 1024 * 1024
 
 priv const SIDE: u64 = 33
 priv const HIST_LEN: u64 = SIDE * SIDE * SIDE
-priv const LUT_LEN: u64 = 32 * 32 * 32
+pub const LUT_LEN: u64 = 32 * 32 * 32
 
 @derive(Copy)
 pub struct Box3 {
@@ -24,6 +24,30 @@ pub struct Box3 {
 
 priv fn zero_box() -> Box3 {
     Box3 { r0: 0, r1: 0, g0: 0, g1: 0, b0: 0, b1: 0, vol: 0 }
+}
+
+priv const F_WT: u64 = 0
+priv const F_R: u64 = 1
+priv const F_G: u64 = 2
+priv const F_B: u64 = 3
+priv const F_2: u64 = 4
+priv const CLEAR_BOX_LIMIT: u64 = 4096
+
+/// Interleaved histogram cell. Weight and channel sums stay within i32 for the
+/// 230,400-pixel limit; the squared-term sum needs i64.
+@derive(Copy)
+priv struct HistBin {
+    v: [i32; 4]
+    m2: i64
+}
+
+priv fn zero_bin() -> HistBin {
+    HistBin { v: [0i32; 4], m2: 0i64 }
+}
+
+@inline(always)
+priv fn bin_field(b: HistBin, field: u64) -> i64 {
+    if field == F_2 { b.m2 } else { b.v[field].to_i64() }
 }
 
 @derive(Copy)
@@ -45,11 +69,7 @@ pub fn rgb555_key(r: u8, g: u8, b: u8) -> u64 {
 }
 
 pub struct WuQuantizer {
-    wt: Vec<i64>
-    mr: Vec<i64>
-    mg: Vec<i64>
-    mb: Vec<i64>
-    m2: Vec<f64>
+    bins: Vec<HistBin>
     lut: Vec<u8>
     min_r: u64
     max_r: u64
@@ -61,11 +81,7 @@ pub struct WuQuantizer {
 
 pub fn WuQuantizer.new() -> WuQuantizer {
     WuQuantizer {
-        wt: Vec.filled(HIST_LEN, 0i64),
-        mr: Vec.filled(HIST_LEN, 0i64),
-        mg: Vec.filled(HIST_LEN, 0i64),
-        mb: Vec.filled(HIST_LEN, 0i64),
-        m2: Vec.filled(HIST_LEN, 0.0f64),
+        bins: Vec.filled(HIST_LEN, zero_bin()),
         lut: Vec.filled(LUT_LEN, 0u8),
         min_r: SIDE,
         max_r: 0u64,
@@ -77,11 +93,7 @@ pub fn WuQuantizer.new() -> WuQuantizer {
 }
 
 pub fn WuQuantizer.clear_histogram(mut q: WuQuantizer) {
-    q.wt = Vec.filled(HIST_LEN, 0i64)
-    q.mr = Vec.filled(HIST_LEN, 0i64)
-    q.mg = Vec.filled(HIST_LEN, 0i64)
-    q.mb = Vec.filled(HIST_LEN, 0i64)
-    q.m2 = Vec.filled(HIST_LEN, 0.0f64)
+    std.slice.fill(mut q.bins.slice_mut(0u64, HIST_LEN), zero_bin())
     q.min_r = SIDE
     q.max_r = 0u64
     q.min_g = SIDE
@@ -101,8 +113,8 @@ pub fn WuQuantizer.add_rgb(mut q: WuQuantizer, r: u8, g: u8, b: u8) {
     let gi: i64 = g.to_i64()
     let bi: i64 = b.to_i64()
 
-    let current = q.wt[index]
-    if current == 0i64 {
+    let current = q.bins[index].v[F_WT]
+    if current == 0i32 {
         if ir < q.min_r { q.min_r = ir }
         if ir > q.max_r { q.max_r = ir }
         if ig < q.min_g { q.min_g = ig }
@@ -110,11 +122,149 @@ pub fn WuQuantizer.add_rgb(mut q: WuQuantizer, r: u8, g: u8, b: u8) {
         if ib < q.min_b { q.min_b = ib }
         if ib > q.max_b { q.max_b = ib }
     }
-    q.wt[index] = current + 1i64
-    q.mr[index] += ri
-    q.mg[index] += gi
-    q.mb[index] += bi
-    q.m2[index] += (ri * ri + gi * gi + bi * bi).to_f64()
+    q.bins[index].v[F_WT] = current + 1i32
+    q.bins[index].v[F_R] += ri.to_i32()
+    q.bins[index].v[F_G] += gi.to_i32()
+    q.bins[index].v[F_B] += bi.to_i32()
+    q.bins[index].m2 += ri * ri + gi * gi + bi * bi
+}
+
+pub const DIFF_TOLERANCE: i16 = 3
+
+@inline(always)
+pub fn is_unchanged(r: u8, g: u8, b: u8, pr: u8, pg: u8, pb: u8) -> bool {
+    let dr: i16 = r.to_i16() - pr.to_i16()
+    let dg: i16 = g.to_i16() - pg.to_i16()
+    let db: i16 = b.to_i16() - pb.to_i16()
+    let ar: i16 = if dr < 0 { -dr } else { dr }
+    let ag: i16 = if dg < 0 { -dg } else { dg }
+    let ab: i16 = if db < 0 { -db } else { db }
+    ar <= DIFF_TOLERANCE && ag <= DIFF_TOLERANCE && ab <= DIFF_TOLERANCE
+}
+
+/// Clears the histogram and accumulates one rectangular RGBA region, skipping
+/// pixels within the diff tolerance of `prev` when `skip_unchanged` is set.
+@overflow(wrap)
+pub fn WuQuantizer.collect_histogram(
+    mut q: WuQuantizer,
+    rgba: [u8],
+    width: u64,
+    height: u64,
+    min_x: u64,
+    max_x: u64,
+    min_y: u64,
+    max_y: u64,
+    skip_unchanged: bool,
+    prev: [u8],
+)
+    requires rgba.len() == width * height * 4u64
+    && prev.len() >= width * height * 3u64 + 1u64
+    && min_x <= max_x && max_x < width && min_y <= max_y && max_y < height
+{
+    let bins = q.bins.slice_mut(0u64, HIST_LEN)
+    // Only the previous frame's bounding box was written by the histogram and
+    // prefix-sum passes, so sparse frames avoid zeroing the full 3D table.
+    if q.max_r > 0u64 && q.max_g > 0u64 && q.max_b > 0u64 {
+        let clear_count: u64 = (q.max_r - q.min_r + 1u64)
+            * (q.max_g - q.min_g + 1u64)
+            * (q.max_b - q.min_b + 1u64)
+        if clear_count > CLEAR_BOX_LIMIT {
+            std.slice.fill(mut bins, zero_bin())
+        } else {
+            let cr: u64 = q.min_r
+            while cr <= q.max_r {
+                let cg: u64 = q.min_g
+                let r_base: u64 = cr * SIDE * SIDE
+                while cg <= q.max_g {
+                    let cb: u64 = q.min_b
+                    let row_base: u64 = r_base + cg * SIDE
+                    while cb <= q.max_b {
+                        bins[row_base + cb] = zero_bin()
+                        cb += 1u64
+                    }
+                    cg += 1u64
+                }
+                cr += 1u64
+            }
+        }
+    }
+
+    let min_r: u64 = SIDE
+    let max_r: u64 = 0u64
+    let min_g: u64 = SIDE
+    let max_g: u64 = 0u64
+    let min_b: u64 = SIDE
+    let max_b: u64 = 0u64
+    let count_x: u64 = max_x - min_x + 1u64
+    let stride_src: u64 = width * 4u64
+    let stride_dst: u64 = width * 3u64
+    let row_src: u64 = (min_y * width + min_x) * 4u64
+    let row_dst: u64 = (min_y * width + min_x) * 3u64
+    let y: u64 = min_y
+
+    while y <= max_y {
+        let src: u64 = row_src
+        let dst: u64 = row_dst
+        let x: u64 = 0u64
+
+        while x < count_x {
+            let px: u32 = std.bytes.load_u32_le(rgba, src)
+            let r: u8 = (px & 0xffu32).to_u8()
+            let g: u8 = ((px >> 8u32) & 0xffu32).to_u8()
+            let b: u8 = ((px >> 16u32) & 0xffu32).to_u8()
+
+            if skip_unchanged {
+                let pp: u32 = std.bytes.load_u32_le(prev, dst)
+                let pr: u8 = (pp & 0xffu32).to_u8()
+                let pg: u8 = ((pp >> 8u32) & 0xffu32).to_u8()
+                let pb: u8 = ((pp >> 16u32) & 0xffu32).to_u8()
+                if is_unchanged(r, g, b, pr, pg, pb) {
+                    src += 4u64
+                    dst += 3u64
+                    x += 1u64
+                    continue
+                }
+            }
+
+            let ir: u64 = (r >> 3).to_u64() + 1u64
+            let ig: u64 = (g >> 3).to_u64() + 1u64
+            let ib: u64 = (b >> 3).to_u64() + 1u64
+            let index: u64 = idx33(ir, ig, ib)
+            let ri: i64 = r.to_i64()
+            let gi: i64 = g.to_i64()
+            let bi: i64 = b.to_i64()
+            let current: i32 = bins[index].v[F_WT]
+
+            if current == 0i32 {
+                if ir < min_r { min_r = ir }
+                if ir > max_r { max_r = ir }
+                if ig < min_g { min_g = ig }
+                if ig > max_g { max_g = ig }
+                if ib < min_b { min_b = ib }
+                if ib > max_b { max_b = ib }
+            }
+
+            bins[index].v[F_WT] = current + 1i32
+            bins[index].v[F_R] += ri.to_i32()
+            bins[index].v[F_G] += gi.to_i32()
+            bins[index].v[F_B] += bi.to_i32()
+            bins[index].m2 += ri * ri + gi * gi + bi * bi
+            src += 4u64
+            dst += 3u64
+            x += 1u64
+        }
+
+        row_src += stride_src
+        row_dst += stride_dst
+        y += 1u64
+    }
+
+    q.min_r = min_r
+    q.max_r = max_r
+    q.min_g = min_g
+    q.max_g = max_g
+    q.min_b = min_b
+    q.max_b = max_b
 }
 
 @inline(always)
@@ -122,90 +272,89 @@ pub fn WuQuantizer.lookup(q: WuQuantizer, r: u8, g: u8, b: u8) -> u8 {
     q.lut[rgb555_key(r, g, b)]
 }
 
-@inline
+@inline(always)
 @overflow(wrap)
-priv fn vol_i64(c: Box3, t: [i64]) -> i64 {
-    t[idx33(c.r1, c.g1, c.b1)] - t[idx33(c.r1, c.g1, c.b0)] - t[idx33(c.r1, c.g0, c.b1)]
-        + t[idx33(c.r1, c.g0, c.b0)]
-        - t[idx33(c.r0, c.g1, c.b1)]
-        + t[idx33(c.r0, c.g1, c.b0)]
-        + t[idx33(c.r0, c.g0, c.b1)]
-        - t[idx33(c.r0, c.g0, c.b0)]
+priv fn vol_i64(c: Box3, t: [HistBin], field: u64) -> i64 {
+    bin_field(t[idx33(c.r1, c.g1, c.b1)], field)
+        - bin_field(t[idx33(c.r1, c.g1, c.b0)], field)
+        - bin_field(t[idx33(c.r1, c.g0, c.b1)], field)
+        + bin_field(t[idx33(c.r1, c.g0, c.b0)], field)
+        - bin_field(t[idx33(c.r0, c.g1, c.b1)], field)
+        + bin_field(t[idx33(c.r0, c.g1, c.b0)], field)
+        + bin_field(t[idx33(c.r0, c.g0, c.b1)], field)
+        - bin_field(t[idx33(c.r0, c.g0, c.b0)], field)
 }
 
-@inline
+@inline(always)
 @overflow(wrap)
-priv fn vol_f64(c: Box3, t: [f64]) -> f64 {
-    t[idx33(c.r1, c.g1, c.b1)] - t[idx33(c.r1, c.g1, c.b0)] - t[idx33(c.r1, c.g0, c.b1)]
-        + t[idx33(c.r1, c.g0, c.b0)]
-        - t[idx33(c.r0, c.g1, c.b1)]
-        + t[idx33(c.r0, c.g1, c.b0)]
-        + t[idx33(c.r0, c.g0, c.b1)]
-        - t[idx33(c.r0, c.g0, c.b0)]
-}
-
-@inline
-@overflow(wrap)
-priv fn bottom_i64(c: Box3, axis: Axis, t: [i64]) -> i64 {
+priv fn bottom_i64(c: Box3, axis: Axis, t: [HistBin], field: u64) -> i64 {
     match axis {
         .Red => {
-            -t[idx33(c.r0, c.g1, c.b1)]
-                + t[idx33(c.r0, c.g1, c.b0)]
-                + t[idx33(c.r0, c.g0, c.b1)]
-                - t[idx33(c.r0, c.g0, c.b0)]
+            -bin_field(t[idx33(c.r0, c.g1, c.b1)], field)
+                + bin_field(t[idx33(c.r0, c.g1, c.b0)], field)
+                + bin_field(t[idx33(c.r0, c.g0, c.b1)], field)
+                - bin_field(t[idx33(c.r0, c.g0, c.b0)], field)
         },
         .Green => {
-            -t[idx33(c.r1, c.g0, c.b1)]
-                + t[idx33(c.r1, c.g0, c.b0)]
-                + t[idx33(c.r0, c.g0, c.b1)]
-                - t[idx33(c.r0, c.g0, c.b0)]
+            -bin_field(t[idx33(c.r1, c.g0, c.b1)], field)
+                + bin_field(t[idx33(c.r1, c.g0, c.b0)], field)
+                + bin_field(t[idx33(c.r0, c.g0, c.b1)], field)
+                - bin_field(t[idx33(c.r0, c.g0, c.b0)], field)
         },
         .Blue => {
-            -t[idx33(c.r1, c.g1, c.b0)]
-                + t[idx33(c.r1, c.g0, c.b0)]
-                + t[idx33(c.r0, c.g1, c.b0)]
-                - t[idx33(c.r0, c.g0, c.b0)]
+            -bin_field(t[idx33(c.r1, c.g1, c.b0)], field)
+                + bin_field(t[idx33(c.r1, c.g0, c.b0)], field)
+                + bin_field(t[idx33(c.r0, c.g1, c.b0)], field)
+                - bin_field(t[idx33(c.r0, c.g0, c.b0)], field)
         },
     }
 }
 
-@inline
+@inline(always)
 @overflow(wrap)
-priv fn top_i64(c: Box3, axis: Axis, pos: u64, t: [i64]) -> i64 {
+priv fn top_i64(c: Box3, axis: Axis, pos: u64, t: [HistBin], field: u64) -> i64 {
     match axis {
         .Red => {
-            t[idx33(pos, c.g1, c.b1)] - t[idx33(pos, c.g1, c.b0)] - t[idx33(pos, c.g0, c.b1)]
-                + t[idx33(pos, c.g0, c.b0)]
+            bin_field(t[idx33(pos, c.g1, c.b1)], field)
+                - bin_field(t[idx33(pos, c.g1, c.b0)], field)
+                - bin_field(t[idx33(pos, c.g0, c.b1)], field)
+                + bin_field(t[idx33(pos, c.g0, c.b0)], field)
         },
         .Green => {
-            t[idx33(c.r1, pos, c.b1)] - t[idx33(c.r1, pos, c.b0)] - t[idx33(c.r0, pos, c.b1)]
-                + t[idx33(c.r0, pos, c.b0)]
+            bin_field(t[idx33(c.r1, pos, c.b1)], field)
+                - bin_field(t[idx33(c.r1, pos, c.b0)], field)
+                - bin_field(t[idx33(c.r0, pos, c.b1)], field)
+                + bin_field(t[idx33(c.r0, pos, c.b0)], field)
         },
         .Blue => {
-            t[idx33(c.r1, c.g1, pos)] - t[idx33(c.r1, c.g0, pos)] - t[idx33(c.r0, c.g1, pos)]
-                + t[idx33(c.r0, c.g0, pos)]
+            bin_field(t[idx33(c.r1, c.g1, pos)], field)
+                - bin_field(t[idx33(c.r1, c.g0, pos)], field)
+                - bin_field(t[idx33(c.r0, c.g1, pos)], field)
+                + bin_field(t[idx33(c.r0, c.g0, pos)], field)
         },
     }
 }
 
 @overflow(wrap)
 priv fn variance(q: WuQuantizer, cube: Box3) -> f64 {
-    let w: f64 = vol_i64(cube, q.wt).to_f64()
+    let bins = q.bins.view_of()
+    let w: f64 = vol_i64(cube, bins, F_WT).to_f64()
     if w <= 0.0 {
         return 0.0
     }
 
-    let dr: f64 = vol_i64(cube, q.mr).to_f64()
-    let dg: f64 = vol_i64(cube, q.mg).to_f64()
-    let db: f64 = vol_i64(cube, q.mb).to_f64()
-    let xx: f64 = vol_f64(cube, q.m2)
+    let dr: f64 = vol_i64(cube, bins, F_R).to_f64()
+    let dg: f64 = vol_i64(cube, bins, F_G).to_f64()
+    let db: f64 = vol_i64(cube, bins, F_B).to_f64()
+    let xx: f64 = vol_i64(cube, bins, F_2).to_f64()
     let result: f64 = xx - (dr * dr + dg * dg + db * db) / w
     if result > 0.0 { result } else { 0.0 }
 }
 
+@inline(always)
 @overflow(wrap)
 priv fn maximize(
-    q: WuQuantizer,
+    bins: [HistBin],
     cube: Box3,
     axis: Axis,
     first: u64,
@@ -215,25 +364,25 @@ priv fn maximize(
     whole_b: i64,
     whole_w: i64,
 ) -> (f64, Option<u64>) {
-    let base_r: i64 = bottom_i64(cube, axis, q.mr)
-    let base_g: i64 = bottom_i64(cube, axis, q.mg)
-    let base_b: i64 = bottom_i64(cube, axis, q.mb)
-    let base_w: i64 = bottom_i64(cube, axis, q.wt)
+    let base_r: i64 = bottom_i64(cube, axis, bins, F_R)
+    let base_g: i64 = bottom_i64(cube, axis, bins, F_G)
+    let base_b: i64 = bottom_i64(cube, axis, bins, F_B)
+    let base_w: i64 = bottom_i64(cube, axis, bins, F_WT)
     let max_score: f64 = 0.0
     let cut: Option<u64> = .None
     let pos: u64 = first
 
     while pos < last {
-        let half_w: i64 = base_w + top_i64(cube, axis, pos, q.wt)
+        let half_w: i64 = base_w + top_i64(cube, axis, pos, bins, F_WT)
         if half_w != 0 {
             let rest_w: i64 = whole_w - half_w
             if rest_w == 0 {
                 break
             }
 
-            let half_r: i64 = base_r + top_i64(cube, axis, pos, q.mr)
-            let half_g: i64 = base_g + top_i64(cube, axis, pos, q.mg)
-            let half_b: i64 = base_b + top_i64(cube, axis, pos, q.mb)
+            let half_r: i64 = base_r + top_i64(cube, axis, pos, bins, F_R)
+            let half_g: i64 = base_g + top_i64(cube, axis, pos, bins, F_G)
+            let half_b: i64 = base_b + top_i64(cube, axis, pos, bins, F_B)
             let rest_r: i64 = whole_r - half_r
             let rest_g: i64 = whole_g - half_g
             let rest_b: i64 = whole_b - half_b
@@ -259,12 +408,13 @@ priv fn maximize(
 
 @overflow(wrap)
 priv fn cut(q: WuQuantizer, mut set1: Box3, mut set2: Box3) -> bool {
-    let whole_r: i64 = vol_i64(set1, q.mr)
-    let whole_g: i64 = vol_i64(set1, q.mg)
-    let whole_b: i64 = vol_i64(set1, q.mb)
-    let whole_w: i64 = vol_i64(set1, q.wt)
+    let bins = q.bins.view_of()
+    let whole_r: i64 = vol_i64(set1, bins, F_R)
+    let whole_g: i64 = vol_i64(set1, bins, F_G)
+    let whole_b: i64 = vol_i64(set1, bins, F_B)
+    let whole_w: i64 = vol_i64(set1, bins, F_WT)
     let (max_r, cut_r) = maximize(
-        q,
+        bins,
         set1,
         .Red,
         set1.r0 + 1,
@@ -275,7 +425,7 @@ priv fn cut(q: WuQuantizer, mut set1: Box3, mut set2: Box3) -> bool {
         whole_w,
     )
     let (max_g, cut_g) = maximize(
-        q,
+        bins,
         set1,
         .Green,
         set1.g0 + 1,
@@ -286,7 +436,7 @@ priv fn cut(q: WuQuantizer, mut set1: Box3, mut set2: Box3) -> bool {
         whole_w,
     )
     let (max_b, cut_b) = maximize(
-        q,
+        bins,
         set1,
         .Blue,
         set1.b0 + 1,
@@ -370,17 +520,16 @@ pub fn WuQuantizer.build_palette(
     } else {
         max_colors
     }
-    let cubes: Vec<Box3> = Vec.filled(256, zero_box())
-    let vv: Vec<f64> = Vec.filled(256, 0.0f64)
+    let cubes: [Box3; 256] = [zero_box(); 256]
+    let vv: [f64; 256] = [0.0f64; 256]
 
     if q.max_r == 0u64 || q.max_g == 0u64 || q.max_b == 0u64 {
         palette_rgb.push(0u8)
         palette_rgb.push(0)
         palette_rgb.push(0)
-        let k: u64 = 0
-        while k < LUT_LEN {
-            q.lut[k] = 0u8
-            k += 1u64
+        {
+            let lut = q.lut.slice_mut(0u64, LUT_LEN)
+            std.slice.fill(mut lut, 0u8)
         }
         return 1
     }
@@ -394,14 +543,13 @@ pub fn WuQuantizer.build_palette(
         vol: 0,
     }
 
-    if vol_i64(cubes[0], q.wt) == 0 {
+    if vol_i64(cubes[0], q.bins.view_of(), F_WT) == 0 {
         palette_rgb.push(0u8)
         palette_rgb.push(0)
         palette_rgb.push(0)
-        let k: u64 = 0
-        while k < LUT_LEN {
-            q.lut[k] = 0u8
-            k += 1
+        {
+            let lut = q.lut.slice_mut(0u64, LUT_LEN)
+            std.slice.fill(mut lut, 0u8)
         }
         return 1
     }
@@ -444,12 +592,13 @@ pub fn WuQuantizer.build_palette(
 
     while ci < count {
         let cube: Box3 = cubes[ci]
-        let weight: i64 = vol_i64(cube, q.wt)
+        let bins = q.bins.view_of()
+        let weight: i64 = vol_i64(cube, bins, F_WT)
         if weight > 0 {
             let half: i64 = weight / 2i64
-            let r_raw: i64 = (vol_i64(cube, q.mr) + half) / weight
-            let g_raw: i64 = (vol_i64(cube, q.mg) + half) / weight
-            let b_raw: i64 = (vol_i64(cube, q.mb) + half) / weight
+            let r_raw: i64 = (vol_i64(cube, bins, F_R) + half) / weight
+            let g_raw: i64 = (vol_i64(cube, bins, F_G) + half) / weight
+            let b_raw: i64 = (vol_i64(cube, bins, F_B) + half) / weight
             let r: u8 = clamp_byte(r_raw)
             let g: u8 = clamp_byte(g_raw)
             let b: u8 = clamp_byte(b_raw)
@@ -457,25 +606,28 @@ pub fn WuQuantizer.build_palette(
             palette_rgb.push(g)
             palette_rgb.push(b)
             let tag: u8 = palette_count.to_u8()
-            let ir: u64 = cube.r0 + 1
+            {
+                let lut = q.lut.slice_mut(0u64, LUT_LEN)
+                let ir: u64 = cube.r0 + 1
 
-            while ir <= cube.r1 {
-                let r_shift: u64 = (ir - 1) << 10
-                let ig: u64 = cube.g0 + 1
+                while ir <= cube.r1 {
+                    let r_shift: u64 = (ir - 1) << 10
+                    let ig: u64 = cube.g0 + 1
 
-                while ig <= cube.g1 {
-                    let rg_shift: u64 = r_shift | ((ig - 1) << 5)
-                    let ib: u64 = cube.b0 + 1
+                    while ig <= cube.g1 {
+                        let rg_shift: u64 = r_shift | ((ig - 1) << 5)
+                        let ib: u64 = cube.b0 + 1
 
-                    while ib <= cube.b1 {
-                        q.lut[rg_shift | (ib - 1)] = tag
-                        ib += 1
+                        while ib <= cube.b1 {
+                            lut[rg_shift | (ib - 1)] = tag
+                            ib += 1
+                        }
+
+                        ig += 1
                     }
 
-                    ig += 1
+                    ir += 1
                 }
-
-                ir += 1
             }
 
             palette_count += 1
@@ -487,10 +639,9 @@ pub fn WuQuantizer.build_palette(
         palette_rgb.push(0u8)
         palette_rgb.push(0)
         palette_rgb.push(0)
-        let k: u64 = 0
-        while k < LUT_LEN {
-            q.lut[k] = 0u8
-            k += 1
+        {
+            let lut = q.lut.slice_mut(0u64, LUT_LEN)
+            std.slice.fill(mut lut, 0u8)
         }
         return 1
     }
@@ -510,28 +661,34 @@ priv fn clamp_byte(value: i64) -> u8 {
 
 @inline(never)
 @overflow(wrap)
-priv fn build_moments(mut q: WuQuantizer) {
-    let area_wt: [i64; 33] = [0i64; 33]
-    let area_r: [i64; 33] = [0i64; 33]
-    let area_g: [i64; 33] = [0i64; 33]
-    let area_b: [i64; 33] = [0i64; 33]
-    let area_2: [f64; 33] = [0.0f64; 33]
+priv fn build_moments(mut q: WuQuantizer)
+    requires q.bins.len() == HIST_LEN
+    && q.min_r >= 1u64 && q.min_r <= SIDE && q.max_r < SIDE
+    && q.min_g >= 1u64 && q.min_g <= SIDE && q.max_g < SIDE
+    && q.min_b >= 1u64 && q.min_b <= SIDE && q.max_b < SIDE
+{
+    let area_wt: [i32; 33] = [0i32; 33]
+    let area_r: [i32; 33] = [0i32; 33]
+    let area_g: [i32; 33] = [0i32; 33]
+    let area_b: [i32; 33] = [0i32; 33]
+    let area_2: [i64; 33] = [0i64; 33]
     let min_r = q.min_r
     let max_r = q.max_r
     let min_g = q.min_g
     let max_g = q.max_g
     let min_b = q.min_b
     let max_b = q.max_b
+    let bins = q.bins.slice_mut(0u64, HIST_LEN)
     let r: u64 = min_r
 
     while r <= max_r {
         let i: u64 = min_b
         while i <= max_b {
-            area_wt[i] = 0i64
-            area_r[i] = 0i64
-            area_g[i] = 0i64
-            area_b[i] = 0i64
-            area_2[i] = 0.0f64
+            area_wt[i] = 0i32
+            area_r[i] = 0i32
+            area_g[i] = 0i32
+            area_b[i] = 0i32
+            area_2[i] = 0i64
             i += 1u64
         }
 
@@ -541,21 +698,21 @@ priv fn build_moments(mut q: WuQuantizer) {
         while g <= max_g {
             let row_base: u64 = r_base + g * SIDE
             let prev_row_base: u64 = prev_base + g * SIDE
-            let line_wt: i64 = 0i64
-            let line_r: i64 = 0i64
-            let line_g: i64 = 0i64
-            let line_b: i64 = 0i64
-            let line_2: f64 = 0.0f64
+            let line_wt: i32 = 0i32
+            let line_r: i32 = 0i32
+            let line_g: i32 = 0i32
+            let line_b: i32 = 0i32
+            let line_2: i64 = 0i64
             let b: u64 = min_b
 
             while b <= max_b {
                 let c = row_base + b
                 let p = prev_row_base + b
-                line_wt += q.wt[c]
-                line_r += q.mr[c]
-                line_g += q.mg[c]
-                line_b += q.mb[c]
-                line_2 += q.m2[c]
+                line_wt += bins[c].v[F_WT]
+                line_r += bins[c].v[F_R]
+                line_g += bins[c].v[F_G]
+                line_b += bins[c].v[F_B]
+                line_2 += bins[c].m2
                 let aw = area_wt[b] + line_wt
                 let ar = area_r[b] + line_r
                 let ag = area_g[b] + line_g
@@ -566,11 +723,11 @@ priv fn build_moments(mut q: WuQuantizer) {
                 area_g[b] = ag
                 area_b[b] = ab
                 area_2[b] = a2
-                q.wt[c] = q.wt[p] + aw
-                q.mr[c] = q.mr[p] + ar
-                q.mg[c] = q.mg[p] + ag
-                q.mb[c] = q.mb[p] + ab
-                q.m2[c] = q.m2[p] + a2
+                bins[c].v[F_WT] = bins[p].v[F_WT] + aw
+                bins[c].v[F_R] = bins[p].v[F_R] + ar
+                bins[c].v[F_G] = bins[p].v[F_G] + ag
+                bins[c].v[F_B] = bins[p].v[F_B] + ab
+                bins[c].m2 = bins[p].m2 + a2
                 b += 1u64
             }
             g += 1u64
