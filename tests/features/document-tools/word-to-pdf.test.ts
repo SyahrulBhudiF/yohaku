@@ -428,6 +428,53 @@ describe("word-pdf-core", () => {
     expect(text).toContain("Endnote body text")
     expect(text.indexOf("Footnote body text")).toBeLessThan(text.indexOf("Endnote body text"))
   })
+
+  it("uses each section's page size, header, and inherited footer", async () => {
+    const header = (text: string) =>
+      `<?xml version="1.0"?><w:hdr ${DOCX_NAMESPACES}><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:hdr>`
+    const footer =
+      `<?xml version="1.0"?><w:ftr ${DOCX_NAMESPACES}><w:p><w:r><w:t>Page </w:t></w:r>` +
+      '<w:fldSimple w:instr="PAGE"><w:r><w:t>1</w:t></w:r></w:fldSimple>' +
+      '<w:r><w:t> of </w:t></w:r><w:fldSimple w:instr="NUMPAGES"><w:r><w:t>1</w:t></w:r></w:fldSimple></w:p></w:ftr>'
+    const firstSection =
+      `<w:p><w:pPr><w:sectPr><w:headerReference w:type="default" r:id="rIdHeaderA"/><w:footerReference w:type="default" r:id="rIdFooterA"/>` +
+      `<w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr></w:pPr>` +
+      `<w:r><w:t>Portrait body</w:t></w:r></w:p>`
+    const secondSection =
+      `<w:p><w:r><w:t>Landscape body</w:t></w:r></w:p>` +
+      `<w:sectPr><w:headerReference w:type="default" r:id="rIdHeaderB"/><w:pgSz w:w="15840" w:h="12240"/>` +
+      `<w:pgMar w:top="1080" w:right="1080" w:bottom="1080" w:left="1080"/></w:sectPr>`
+    const docx = zipSync({
+      "word/document.xml": strToU8(
+        `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ${DOCX_NAMESPACES}><w:body>${firstSection}${secondSection}</w:body></w:document>`,
+      ),
+      "word/header1.xml": strToU8(header("Portrait header")),
+      "word/header2.xml": strToU8(header("Landscape header")),
+      "word/footer1.xml": strToU8(footer),
+      "word/_rels/document.xml.rels": strToU8(
+        '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+          '<Relationship Id="rIdHeaderA" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"/>' +
+          '<Relationship Id="rIdFooterA" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/>' +
+          '<Relationship Id="rIdHeaderB" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header2.xml"/>' +
+          "</Relationships>",
+      ),
+    })
+    const pdf = convert_docx_to_pdf(docx)
+    const loaded = await PDFDocument.load(pdf)
+    const pages = await extractPdfText(pdf)
+
+    expect(loaded.getPageCount()).toBe(2)
+    expect(loaded.getPage(0).getWidth()).toBeCloseTo(612, 1)
+    expect(loaded.getPage(0).getHeight()).toBeCloseTo(792, 1)
+    expect(loaded.getPage(1).getWidth()).toBeCloseTo(792, 1)
+    expect(loaded.getPage(1).getHeight()).toBeCloseTo(612, 1)
+    expect(pages[0]).toContain("Portrait body")
+    expect(pages[0]).toContain("Portrait header")
+    expect(pages[0]).toContain("Page 1 of 2")
+    expect(pages[1]).toContain("Landscape body")
+    expect(pages[1]).toContain("Landscape header")
+    expect(pages[1]).toContain("Page 2 of 2")
+  })
 })
 
 const makeSyntheticTtf = () => {

@@ -3,8 +3,9 @@
 Blood/WASM DOCX → PDF core for Yohaku. It reads the OOXML package with Blood's
 `zip`, `xml`, and `image` packages and writes a paginated PDF.
 
-It supports page size and margins from the final document section, styles and
-headings, inline bold/italic/underline/colour/font, alignment, paragraph
+It supports multiple document sections with their own page sizes, margins,
+headers, footers, and page numbering, styles and headings, inline
+bold/italic/underline/colour/font, alignment, paragraph
 spacing with collapsed space between paragraphs, justified paragraphs,
 auto/exact/at-least line spacing, indents, custom left/center/right/decimal tab
 stops with default tab spacing, explicit and automatic page breaks, bullet and
@@ -34,9 +35,8 @@ Limitations:
 - Complex VML shape styles, gradients, and groups are not rendered.
 - Tracked changes render the final text: insertions are kept and deletions are
   skipped; formatting revisions are ignored.
-- Only the final section's page setup is used. Multiple sections, mixed page
-  sizes or orientations, and multi-column layouts are not rendered, and section
-  breaks do not start a new page.
+- Continuous section breaks start a new page, and multi-column layouts are not
+  rendered.
 - Lists support bullet, decimal, roman, and letter formats from the level
   definition; list overrides and complex multilevel restart rules are not
   supported.

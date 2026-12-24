@@ -244,7 +244,8 @@ export class MyService extends Context.Service<
 - `wasm.blood` is the public WASM boundary only. Parsing, layout, rendering,
   limits, and errors live in their own modules.
 - Word→PDF lives in `packages/word-pdf-core` (Blood `zip` + `xml` + `image`)
-  and renders OOXML defaults, document sections, styles, rich runs, collapsed
+  and renders OOXML defaults, multiple document sections with their own page
+  sizes, margins, headers, and footers, styles, rich runs, collapsed
   paragraph spacing, justified text, custom tab stops, auto/exact/at-least
   line spacing, lists with level indents, tables with cell fills, borders,
   horizontal and vertical merges, cell images, nested tables, inline PNG/JPEG
@@ -254,10 +255,11 @@ export class MyService extends Context.Service<
   and Courier New; embedded TrueType DOCX fonts are deobfuscated and embedded
   in full. Non-embedded fonts use standard PDF Type1 families scaled to the
   layout width. Charts, SmartArt, math, comments, embedded OLE objects,
-  columns, multiple sections, table styles, bar tabs, complex VML shapes, and
-  complex script shaping are not rendered; annotated objects are positioned but
-  text does not wrap around them, footnotes/endnotes render after the body, and
-  tracked changes render final-state insertions and skip deletions.
+  columns, table styles, bar tabs, complex VML shapes, and complex script
+  shaping are not rendered; continuous section breaks start a new page,
+  annotated objects are positioned but text does not wrap around them,
+  footnotes/endnotes render after the body, and tracked changes render
+  final-state insertions and skip deletions.
 - Video to GIF encoding lives in `packages/gif-core` (Blood): a streaming GIF89a
   encoder with Wu quantization, frame diffing, and reused allocations.
 - Rebuild with `pnpm wasm:build` and test with `pnpm wasm:test`; commit the

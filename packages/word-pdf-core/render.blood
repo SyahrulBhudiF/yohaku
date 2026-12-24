@@ -577,6 +577,19 @@ priv struct Layout {
     margin_bottom: f32
 }
 
+priv fn apply_section(mut doc: Doc, section: DocumentSection) {
+    doc.page_width = section.page_width
+    doc.page_height = section.page_height
+    doc.margin_left = section.margin_left
+    doc.margin_right = section.margin_right
+    doc.margin_top = section.margin_top
+    doc.margin_bottom = section.margin_bottom
+    doc.header_distance = section.header_distance
+    doc.footer_distance = section.footer_distance
+    doc.headers = section.headers.clone()
+    doc.footers = section.footers.clone()
+}
+
 priv fn Layout.new(doc: Doc) -> Layout {
     Layout {
         pages: [],
@@ -1334,6 +1347,11 @@ priv struct ImageObject {
     image_id: u32
 }
 
+priv struct PageData {
+    body: std.bytes.Bytes
+    section: u64
+}
+
 priv fn write_image_object(
     mut out: std.bytes.Bytes,
     mut offsets: Vec<(u32, u64)>,
@@ -1805,7 +1823,7 @@ priv fn write_embedded_font_object(
     end_obj(mut out)
 }
 
-pub fn render(doc: Doc) -> Vec<u8> fails { Error } {
+pub fn render(mut doc: Doc) -> Vec<u8> fails { Error } {
     let out = std.bytes.Bytes.with_capacity(65_536)
     out.push_str("%PDF-1.7\n")
     out.push_bytes([37u8, 226, 227, 207, 211, 10])
@@ -1852,141 +1870,177 @@ pub fn render(doc: Doc) -> Vec<u8> fails { Error } {
     let images = prepared.0
     next_id = prepared.1
 
-    let layout = Layout.new(doc)
-    let prev_after: f32 = 0.0
-    let first_block = true
-    for block in doc.blocks {
-        match block.clone() {
-            .Para { paragraph } => {
-                let adjusted = paragraph.clone()
-                if first_block {
-                    adjusted.space_before = paragraph.space_before
-                } else {
-                    adjusted.space_before = std.f32.max(prev_after, paragraph.space_before)
-                }
-                adjusted.space_after = 0.0
-                render_paragraph(mut layout, doc, adjusted)
-                prev_after = paragraph.space_after
-                first_block = false
-            },
-            .Table { table } => {
-                render_table(mut layout, doc, table, images)
-                prev_after = 0.0
-                first_block = false
-            },
-            .Image { image, width, height, align } => {
-                render_image(mut layout, doc, image, width, height, align, images)
-                prev_after = 0.0
-                first_block = false
-            },
-            .Shape { shape } => {
-                if shape.anchored {
-                    let _ = render_shape(
-                        mut layout.content,
-                        doc,
-                        shape,
-                        images,
-                        layout.y,
-                    )
-                } else {
-                    layout.ensure_space(shape.height)
-                    let top = layout.y
-                    layout.y -= shape.height
-                    layout.has_content = true
-                    let _ = render_shape(mut layout.content, doc, shape, images, top)
+    let sections: Vec<DocumentSection> = if doc.sections.len() > 0u64 {
+        std.mem.take(mut doc.sections)
+    } else {
+        [DocumentSection {
+            page_width: doc.page_width,
+            page_height: doc.page_height,
+            margin_left: doc.margin_left,
+            margin_right: doc.margin_right,
+            margin_top: doc.margin_top,
+            margin_bottom: doc.margin_bottom,
+            header_distance: doc.header_distance,
+            footer_distance: doc.footer_distance,
+            blocks: std.mem.take(mut doc.blocks),
+            headers: doc.headers.clone(),
+            footers: doc.footers.clone(),
+        }]
+    }
+
+    let pages: Vec<PageData> = []
+    let section_count = sections.len()
+    let section_index: u64 = 0
+    while section_index < section_count {
+        let section = sections[section_index]
+        apply_section(mut doc, section)
+        let layout = Layout.new(doc)
+        let prev_after: f32 = 0.0
+        let first_block = true
+        for block in section.blocks {
+            match block.clone() {
+                .Para { paragraph } => {
+                    let adjusted = paragraph.clone()
+                    if first_block {
+                        adjusted.space_before = paragraph.space_before
+                    } else {
+                        adjusted.space_before = std.f32.max(prev_after, paragraph.space_before)
+                    }
+                    adjusted.space_after = 0.0
+                    render_paragraph(mut layout, doc, adjusted)
+                    prev_after = paragraph.space_after
+                    first_block = false
+                },
+                .Table { table } => {
+                    render_table(mut layout, doc, table, images)
                     prev_after = 0.0
                     first_block = false
-                }
-            },
-        }
-    }
-    let note_pass: u64 = 0
-    while note_pass < 2u64 {
-        let want_endnote = note_pass == 1u64
-        for note in doc.notes {
-            if note.endnote != want_endnote {
-                continue
-            }
-            if layout.has_content {
-                layout.ensure_space(18.0)
-            }
-            let prefix_text = if note.endnote {
-                "Endnote ${note.number}: "
-            } else {
-                "${note.number}. "
-            }
-            let first_para = true
-            for block in note.blocks {
-                match block.clone() {
-                    .Para { paragraph } => {
-                        let adjusted = paragraph.clone()
-                        if first_para {
-                            let prefix = Run {
-                                text: prefix_text.clone(),
-                                size: paragraph.mark_size,
-                                bold: false,
-                                italic: false,
-                                underline: false,
-                                color: Color.black(),
-                                face: paragraph.mark_face,
-                                field: .None,
-                            }
-                            let runs: Vec<Run> = Vec.with_capacity(adjusted.runs.len() + 1u64)
-                            runs.push(prefix)
-                            for item in adjusted.runs {
-                                runs.push(item.clone())
-                            }
-                            adjusted.runs = runs
-                            first_para = false
-                        }
-                        render_paragraph(mut layout, doc, adjusted)
-                    },
-                    .Table { table } => {
-                        render_table(mut layout, doc, table, images)
-                    },
-                    .Image { image, width, height, align } => {
-                        render_image(mut layout, doc, image, width, height, align, images)
-                    },
-                    .Shape { shape } => {
-                        if shape.anchored {
-                            let _ = render_shape(
-                                mut layout.content,
-                                doc,
-                                shape,
-                                images,
-                                layout.y,
-                            )
-                        } else {
-                            layout.ensure_space(shape.height)
-                            let top = layout.y
-                            layout.y -= shape.height
-                            layout.has_content = true
-                            let _ = render_shape(mut layout.content, doc, shape, images, top)
-                        }
-                    },
-                }
+                },
+                .Image { image, width, height, align } => {
+                    render_image(mut layout, doc, image, width, height, align, images)
+                    prev_after = 0.0
+                    first_block = false
+                },
+                .Shape { shape } => {
+                    if shape.anchored {
+                        let _ = render_shape(
+                            mut layout.content,
+                            doc,
+                            shape,
+                            images,
+                            layout.y,
+                        )
+                    } else {
+                        layout.ensure_space(shape.height)
+                        let top = layout.y
+                        layout.y -= shape.height
+                        layout.has_content = true
+                        let _ = render_shape(mut layout.content, doc, shape, images, top)
+                        prev_after = 0.0
+                        first_block = false
+                    }
+                },
             }
         }
-        note_pass += 1u64
+        if section_index + 1u64 == section_count {
+            let note_pass: u64 = 0
+            while note_pass < 2u64 {
+                let want_endnote = note_pass == 1u64
+                for note in doc.notes {
+                    if note.endnote != want_endnote {
+                        continue
+                    }
+                    if layout.has_content {
+                        layout.ensure_space(18.0)
+                    }
+                    let prefix_text = if note.endnote {
+                        "Endnote ${note.number}: "
+                    } else {
+                        "${note.number}. "
+                    }
+                    let first_para = true
+                    for block in note.blocks {
+                        match block.clone() {
+                            .Para { paragraph } => {
+                                let adjusted = paragraph.clone()
+                                if first_para {
+                                    let prefix = Run {
+                                        text: prefix_text.clone(),
+                                        size: paragraph.mark_size,
+                                        bold: false,
+                                        italic: false,
+                                        underline: false,
+                                        color: Color.black(),
+                                        face: paragraph.mark_face,
+                                        field: .None,
+                                    }
+                                    let runs: Vec<Run> = Vec.with_capacity(adjusted.runs.len() + 1u64)
+                                    runs.push(prefix)
+                                    for item in adjusted.runs {
+                                        runs.push(item.clone())
+                                    }
+                                    adjusted.runs = runs
+                                    first_para = false
+                                }
+                                render_paragraph(mut layout, doc, adjusted)
+                            },
+                            .Table { table } => {
+                                render_table(mut layout, doc, table, images)
+                            },
+                            .Image { image, width, height, align } => {
+                                render_image(mut layout, doc, image, width, height, align, images)
+                            },
+                            .Shape { shape } => {
+                                if shape.anchored {
+                                    let _ = render_shape(
+                                        mut layout.content,
+                                        doc,
+                                        shape,
+                                        images,
+                                        layout.y,
+                                    )
+                                } else {
+                                    layout.ensure_space(shape.height)
+                                    let top = layout.y
+                                    layout.y -= shape.height
+                                    layout.has_content = true
+                                    let _ = render_shape(mut layout.content, doc, shape, images, top)
+                                }
+                            },
+                        }
+                    }
+                }
+                note_pass += 1u64
+            }
+        }
+        if layout.has_content || layout.pages.len() == 0 {
+            layout.pages.push(std.mem.take(mut layout.content))
+        }
+        let page_in_section: u64 = 0
+        while page_in_section < layout.pages.len() {
+            pages.push(PageData {
+                body: layout.pages[page_in_section].clone(),
+                section: section_index,
+            })
+            page_in_section += 1u64
+        }
+        section_index += 1u64
     }
-    if layout.has_content || layout.pages.len() == 0 {
-        layout.pages.push(std.mem.take(mut layout.content))
-    }
-    let page_count = layout.pages.len()
-
-    let header_blocks = doc.headers.clone()
-    let footer_blocks = doc.footers.clone()
-    let header_height = blocks_height(doc, header_blocks, doc.content_width())
-    let footer_height = blocks_height(doc, footer_blocks, doc.content_width())
+    let page_count = pages.len()
 
     let page_ids: Vec<u32> = Vec.with_capacity(page_count)
     let page_index: u64 = 0
     while page_index < page_count {
-        let body_content = layout.pages[page_index].clone()
+        let page = pages[page_index]
+        let section = sections[page.section]
+        apply_section(mut doc, section)
+        let body_content = page.body
         let content = std.bytes.Bytes.with_capacity(body_content.len() + 2048u64)
         content.push_bytes(body_content.view_of())
 
-        if doc.headers.len() > 0 {
+        if section.headers.len() > 0u64 {
+            let header_blocks = section.headers.clone()
+            let header_height = blocks_height(doc, header_blocks, doc.content_width())
             let _ = header_height
             let header_y = doc.page_height - doc.header_distance
             render_blocks_fixed(
@@ -1999,9 +2053,19 @@ pub fn render(doc: Doc) -> Vec<u8> fails { Error } {
                 page_count,
             )
         }
-        if doc.footers.len() > 0 {
+        if section.footers.len() > 0u64 {
+            let footer_blocks = section.footers.clone()
+            let footer_height = blocks_height(doc, footer_blocks, doc.content_width())
             let footer_top = doc.footer_distance + footer_height
-            render_blocks_fixed(mut content, doc, footer_blocks, mut footer_top, images, page_index + 1u64, page_count)
+            render_blocks_fixed(
+                mut content,
+                doc,
+                footer_blocks,
+                mut footer_top,
+                images,
+                page_index + 1u64,
+                page_count,
+            )
         }
 
         let page_marker = marker_bytes(page_index + 1u64)

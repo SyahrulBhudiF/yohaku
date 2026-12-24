@@ -2,5 +2,5 @@ namespace word_pdf_core;
 
 pub fn convert(bytes: [u8]) -> Vec<u8> fails { Error } {
     let doc = parse(bytes)?
-    render(doc)?
+    render(mut doc)?
 }

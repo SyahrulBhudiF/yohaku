@@ -926,26 +926,79 @@ fn run(move p: Parser) -> Doc fails { Error } {
     let root = dom.root()
     let body = dom.child(root, "body") ?? root
 
-    // Page setup and header/footer references come from the final section.
-    let sect_pr: Option<u32> = .None
-    let body_children = dom.all_children(body)
-    for child in body_children {
-        if dom.name(child) == "sectPr" {
-            sect_pr = .Some(child)
-        }
-    }
-    match sect_pr {
-        .Some(sect) => {
-            parse_page_setup(mut p, dom, sect)
-            parse_header_footer_refs(mut p, dom, sect)?
+    parse_body_sections(mut p, dom, body)?
+    p.doc
+}
+
+fn finish_section(
+    mut p: Parser,
+    dom: Dom,
+    sect: Option<u32>,
+    mut blocks: Vec<Block>,
+) -> DocumentSection fails { Error } {
+    match sect {
+        .Some(node) => {
+            parse_page_setup(mut p, dom, node)
+            parse_header_footer_refs(mut p, dom, node)?
         },
         .None => {},
     }
+    DocumentSection {
+        page_width: p.doc.page_width,
+        page_height: p.doc.page_height,
+        margin_left: p.doc.margin_left,
+        margin_right: p.doc.margin_right,
+        margin_top: p.doc.margin_top,
+        margin_bottom: p.doc.margin_bottom,
+        header_distance: p.doc.header_distance,
+        footer_distance: p.doc.footer_distance,
+        blocks: std.mem.take(mut blocks),
+        headers: p.doc.headers.clone(),
+        footers: p.doc.footers.clone(),
+    }
+}
 
+fn parse_body_sections(mut p: Parser, dom: Dom, body: u32) fails { Error } {
+    let sections: Vec<DocumentSection> = []
     let blocks: Vec<Block> = []
-    parse_blocks(mut p, dom, body, mut blocks)?
-    p.doc.blocks = blocks
-    p.doc
+    let final_sect: Option<u32> = .None
+    let children = dom.all_children(body)
+    for child in children {
+        let name = dom.name(child)
+        if name == "p" {
+            let paragraph_blocks = parse_paragraph(mut p, dom, child)?
+            for block in paragraph_blocks {
+                blocks.push(block.clone())
+            }
+            let section_break: Option<u32> = match dom.child(child, "pPr") {
+                .Some(ppr) => dom.child(ppr, "sectPr"),
+                .None => .None,
+            }
+            match section_break {
+                .Some(sect) => {
+                    let section = finish_section(mut p, dom, .Some(sect), mut blocks)?
+                    sections.push(section)
+                    blocks = []
+                },
+                .None => {},
+            }
+        } else if name == "tbl" {
+            let table = parse_table(mut p, dom, child)?
+            blocks.push(Block.Table { table })
+        } else if name == "sdt" {
+            match dom.child(child, "sdtContent") {
+                .Some(content) => parse_blocks(mut p, dom, content, mut blocks)?,
+                .None => {},
+            }
+        } else if name == "customXml" || name == "ins" || name == "moveTo" {
+            parse_blocks(mut p, dom, child, mut blocks)?
+        } else if name == "sectPr" {
+            final_sect = .Some(child)
+        }
+    }
+    let last = finish_section(mut p, dom, final_sect, mut blocks)?
+    sections.push(last)
+    p.doc.sections = sections
 }
 
 fn parse_page_setup(mut p: Parser, dom: Dom, sect: u32) {

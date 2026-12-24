@@ -378,6 +378,20 @@ pub struct MediaSpan {
     pub format: u8
 }
 
+pub struct DocumentSection {
+    pub page_width: f32
+    pub page_height: f32
+    pub margin_left: f32
+    pub margin_right: f32
+    pub margin_top: f32
+    pub margin_bottom: f32
+    pub header_distance: f32
+    pub footer_distance: f32
+    pub blocks: Vec<Block>
+    pub headers: Vec<Block>
+    pub footers: Vec<Block>
+}
+
 pub struct Doc {
     pub page_width: f32
     pub page_height: f32
@@ -391,6 +405,7 @@ pub struct Doc {
     pub blocks: Vec<Block>
     pub headers: Vec<Block>
     pub footers: Vec<Block>
+    pub sections: Vec<DocumentSection>
     pub notes: Vec<NoteBlock>
     pub media: std.bytes.Bytes
     pub media_spans: Vec<MediaSpan>
@@ -413,6 +428,7 @@ pub fn Doc.new() -> Doc {
         blocks: [],
         headers: [],
         footers: [],
+        sections: [],
         notes: [],
         media: std.bytes.Bytes.new(),
         media_spans: [],
