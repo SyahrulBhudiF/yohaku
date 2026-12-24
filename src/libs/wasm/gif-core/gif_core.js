@@ -83,6 +83,7 @@ export class WasmGifEncoder {
     this.__handle = handle
     this.__width = width
     this.__height = height
+    this.__finished = false
   }
 
   write_frame(rgba, delay_cs) {
@@ -103,7 +104,10 @@ export class WasmGifEncoder {
   }
 
   finish() {
-    if (this.__handle === 0n) throw new Error("GIF encoder has already finished.")
+    if (this.__handle === 0n || this.__finished) {
+      throw new Error("GIF encoder has already finished.")
+    }
+    this.__finished = true
     const run = (capacity) => {
       const buf = allocate(capacity)
       let packed

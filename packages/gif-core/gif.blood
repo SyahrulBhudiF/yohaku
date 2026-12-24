@@ -303,6 +303,10 @@ pub fn GifStream.write_frame(mut s: GifStream, rgba: [u8], delay_cs: u32) -> () 
         fail .FrameSize
     }
 
+    if s.finished {
+        fail .Finished
+    }
+
     if s.frame_count == 0 {
         s.write_initial_frame(rgba, delay_cs.to_u16())
     } else {

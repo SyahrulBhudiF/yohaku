@@ -37,3 +37,11 @@ test "rejects invalid dimensions and frame lengths" {
     let stream = GifStream.new(16u32, 16u32, 128u32)?
     assert (try stream.write_frame([0u8, 0, 0], 10u32)).err() is .Some(Error.FrameSize)
 }
+
+test "rejects frames after finalize" {
+    let stream = GifStream.new(16u32, 16u32, 128u32)?
+    let frame = solid_rgba(16, 16, 1u8, 2u8, 3u8)
+    stream.write_frame(frame.view_of(), 10u32)?
+    stream.finalize()
+    assert (try stream.write_frame(frame.view_of(), 10u32)).err() is .Some(Error.Finished)
+}

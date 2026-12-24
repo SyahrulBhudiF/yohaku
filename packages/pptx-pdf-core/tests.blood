@@ -30,3 +30,16 @@ test "rejects files that are not presentation packages" {
     assert (try convert(b"not a presentation")).err()
         is .Some(Error.InvalidPresentation)
 }
+
+test "rejects mismatched xml tags" {
+    assert (try Dom.parse(b"<a><b></a>")).err() is .Some(Error.InvalidPresentation)
+    assert (try Dom.parse(b"<a><b></b>")).err() is .Some(Error.InvalidPresentation)
+}
+
+test "keeps placeholder types distinct" {
+    assert placeholder_kind("dt") is .Dt
+    assert placeholder_kind("ftr") is .Ftr
+    assert placeholder_kind("sldNum") is .SldNum
+    assert placeholder_kind("other") is .Other
+    assert placeholder_kind("unknown-type") is .Unknown
+}

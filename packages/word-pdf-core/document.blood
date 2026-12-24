@@ -42,6 +42,7 @@ priv fn parse_paragraphs(bytes: [u8]) -> Vec<Paragraph> fails { Error } {
     scanner.push(bytes)
     scanner.finish()
     let paragraphs: Vec<Paragraph> = []
+    let tags: Vec<str> = []
     let text: str = ""
     let style: str = ""
     let heading: u8 = 0
@@ -61,6 +62,19 @@ priv fn parse_paragraphs(bytes: [u8]) -> Vec<Paragraph> fails { Error } {
                 let buf = scanner.buffer()
                 let kind = token.kind
                 let local = token.local(buf)
+
+                if kind is .StartTag {
+                    tags.push(std.text.from_utf8_slice(local) ?? "")
+                } else if kind is .EndTag {
+                    if tags.len() == 0 {
+                        fail .InvalidDocx
+                    }
+                    let top = tags[tags.len() - 1]
+                    if !std.bytes.eq(local, top) {
+                        fail .InvalidDocx
+                    }
+                    let _ = tags.pop() ?? ""
+                }
 
                 if kind is .StartTag || kind is .EmptyTag {
                     if local.eq(b"p") {
@@ -109,6 +123,10 @@ priv fn parse_paragraphs(bytes: [u8]) -> Vec<Paragraph> fails { Error } {
             .NeedMore => break,
             .Eof => break,
         }
+    }
+
+    if tags.len() != 0 {
+        fail .InvalidDocx
     }
 
     paragraphs

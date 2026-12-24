@@ -22,3 +22,15 @@ test "converts docx paragraphs into a PDF" {
 test "rejects invalid docx input" {
     assert (try convert(b"not a docx")).err() is .Some(Error.InvalidDocx)
 }
+
+priv fn make_malformed_docx() -> Vec<u8> fails { zip.Error } {
+    let document = "<?xml version=\"1.0\"?><w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body><w:p><w:r><w:t>Hello</w:t></w:r></w:bad></w:body></w:document>"
+    let archive = zip.Archive.new()
+    archive.put("word/document.xml", document, .Deflated)?
+    zip.Archive.to_bytes(archive)
+}
+
+test "rejects mismatched xml tags" {
+    let bytes = make_malformed_docx()?
+    assert (try convert(bytes)).err() is .Some(Error.InvalidDocx)
+}

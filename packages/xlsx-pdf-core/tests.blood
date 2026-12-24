@@ -42,3 +42,15 @@ test "rejects invalid bytes and page options" {
     assert (try convert(make_xlsx() ?? [], b"a4", b"sideways")).err()
         is .Some(Error.InvalidOrientation)
 }
+
+test "maps excel error cells to readable labels" {
+    let shared: Vec<str> = []
+    assert cell_display("#DIV/0!", "e", shared) == "#Div0"
+    assert cell_display("#N/A", "e", shared) == "#NA"
+    assert cell_display("#VALUE!", "e", shared) == "#Value"
+    assert cell_display("#REF!", "e", shared) == "#Ref"
+    assert cell_display("#NAME?", "e", shared) == "#Name"
+    assert cell_display("#NUM!", "e", shared) == "#Num"
+    assert cell_display("#NULL!", "e", shared) == "#Null"
+    assert cell_display("#GETTING_DATA", "e", shared) == "#GettingData"
+}

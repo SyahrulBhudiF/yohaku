@@ -52,7 +52,19 @@ pub enum PlaceholderKind {
     Body
     SubTitle
     Obj
+    Dt
+    Ftr
+    SldNum
+    Hdr
+    SldImg
+    Chart
+    Media
+    ClipArt
+    Dgm
+    Pic
+    Tbl
     Other
+    Unknown
 }
 
 fn placeholder_kind(name: str) -> PlaceholderKind {
@@ -66,8 +78,32 @@ fn placeholder_kind(name: str) -> PlaceholderKind {
         .SubTitle
     } else if name == "obj" {
         .Obj
-    } else {
+    } else if name == "dt" {
+        .Dt
+    } else if name == "ftr" {
+        .Ftr
+    } else if name == "sldNum" {
+        .SldNum
+    } else if name == "hdr" {
+        .Hdr
+    } else if name == "sldImg" {
+        .SldImg
+    } else if name == "chart" {
+        .Chart
+    } else if name == "media" {
+        .Media
+    } else if name == "clipArt" {
+        .ClipArt
+    } else if name == "dgm" {
+        .Dgm
+    } else if name == "pic" {
+        .Pic
+    } else if name == "tbl" {
+        .Tbl
+    } else if name == "other" {
         .Other
+    } else {
+        .Unknown
     }
 }
 

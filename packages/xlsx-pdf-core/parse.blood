@@ -299,6 +299,31 @@ priv fn cell_display(
     }
 
     if cell_type == "e" {
+        let code = raw.trim()
+        if code == "#DIV/0!" {
+            return "#Div0"
+        }
+        if code == "#N/A" {
+            return "#NA"
+        }
+        if code == "#VALUE!" {
+            return "#Value"
+        }
+        if code == "#REF!" {
+            return "#Ref"
+        }
+        if code == "#NAME?" {
+            return "#Name"
+        }
+        if code == "#NUM!" {
+            return "#Num"
+        }
+        if code == "#NULL!" {
+            return "#Null"
+        }
+        if code == "#GETTING_DATA" {
+            return "#GettingData"
+        }
         return "#ERR"
     }
 

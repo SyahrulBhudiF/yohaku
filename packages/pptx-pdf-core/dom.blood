@@ -87,9 +87,15 @@ pub fn Dom.parse(bytes: [u8]) -> Dom fails { Error } {
                         stack.push(index)
                     }
                 } else if kind is .EndTag {
-                    if stack.len() > 0 {
-                        let _ = stack.pop() ?? 0u32
+                    let local = std.text.from_utf8_slice(token.local(buf)) ?? ""
+                    if stack.len() == 0 {
+                        fail .InvalidPresentation
                     }
+                    let top: u32 = stack[stack.len() - 1]
+                    if dom.name(top) != local {
+                        fail .InvalidPresentation
+                    }
+                    let _ = stack.pop() ?? 0u32
                 } else if kind is .Text {
                     if stack.len() > 0 {
                         let index = stack[stack.len() - 1]
@@ -103,6 +109,10 @@ pub fn Dom.parse(bytes: [u8]) -> Dom fails { Error } {
             .NeedMore => break,
             .Eof => break,
         }
+    }
+
+    if stack.len() != 0 {
+        fail .InvalidPresentation
     }
 
     dom
