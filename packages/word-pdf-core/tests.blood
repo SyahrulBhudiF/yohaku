@@ -23,6 +23,12 @@ test "rejects invalid docx input" {
     assert (try convert(b"not a docx")).err() is .Some(Error.InvalidDocx)
 }
 
+test "rejects mismatched xml tag prefixes" {
+    assert (try Dom.parse(b"<w:document xmlns:w=\"u\"></x:document>")).err()
+        is .Some(Error.InvalidDocx)
+    assert (try Dom.parse(b"<w:document xmlns:w=\"u\"></w:document>")).err() is .None
+}
+
 priv fn make_malformed_docx() -> Vec<u8> fails { zip.Error } {
     let document = "<?xml version=\"1.0\"?><w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body><w:p><w:r><w:t>Hello</w:t></w:r></w:bad></w:body></w:document>"
     let archive = zip.Archive.new()

@@ -43,6 +43,12 @@ test "rejects invalid bytes and page options" {
         is .Some(Error.InvalidOrientation)
 }
 
+test "rejects mismatched xml tag prefixes" {
+    assert (try parse_workbook_sheets(b"<w:workbook xmlns:w=\"u\"></x:workbook>")).err()
+        is .Some(Error.InvalidWorkbook)
+    assert (try parse_workbook_sheets(b"<w:workbook xmlns:w=\"u\"></w:workbook>")).err() is .None
+}
+
 test "maps excel error cells to readable labels" {
     let shared: Vec<str> = []
     assert cell_display("#DIV/0!", "e", shared) == "#Div0"

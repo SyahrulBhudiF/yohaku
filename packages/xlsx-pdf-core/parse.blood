@@ -91,13 +91,13 @@ priv fn parse_rels(bytes: [u8]) -> Vec<(str, str)> fails { Error } {
         match step {
             .Token { token } => {
                 if token.kind is .StartTag {
-                    tags.push(std.text.from_utf8_slice(token.local(scanner.buffer())) ?? "")
+                    tags.push(std.text.from_utf8_slice(token.qualified(scanner.buffer())) ?? "")
                 } else if token.kind is .EndTag {
                     if tags.len() == 0 {
                         fail .InvalidWorkbook
                     }
                     let top = tags[tags.len() - 1]
-                    if !std.bytes.eq(token.local(scanner.buffer()), top) {
+                    if !std.bytes.eq(token.qualified(scanner.buffer()), top) {
                         fail .InvalidWorkbook
                     }
                     let _ = tags.pop() ?? ""
@@ -141,13 +141,13 @@ priv fn parse_workbook_sheets(bytes: [u8]) -> Vec<SheetRef> fails { Error } {
         match step {
             .Token { token } => {
                 if token.kind is .StartTag {
-                    tags.push(std.text.from_utf8_slice(token.local(scanner.buffer())) ?? "")
+                    tags.push(std.text.from_utf8_slice(token.qualified(scanner.buffer())) ?? "")
                 } else if token.kind is .EndTag {
                     if tags.len() == 0 {
                         fail .InvalidWorkbook
                     }
                     let top = tags[tags.len() - 1]
-                    if !std.bytes.eq(token.local(scanner.buffer()), top) {
+                    if !std.bytes.eq(token.qualified(scanner.buffer()), top) {
                         fail .InvalidWorkbook
                     }
                     let _ = tags.pop() ?? ""
@@ -202,13 +202,13 @@ priv fn parse_shared_strings(bytes: [u8]) -> Vec<str> fails { Error } {
                     if tags.len() == 0 && local.eq(b"sst") {
                         saw_root = true
                     }
-                    tags.push(std.text.from_utf8_slice(local) ?? "")
+                    tags.push(std.text.from_utf8_slice(token.qualified(buf)) ?? "")
                 } else if kind is .EndTag {
                     if tags.len() == 0 {
                         fail .InvalidWorkbook
                     }
                     let top = tags[tags.len() - 1]
-                    if !std.bytes.eq(local, top) {
+                    if !std.bytes.eq(token.qualified(buf), top) {
                         fail .InvalidWorkbook
                     }
                     let _ = tags.pop() ?? ""

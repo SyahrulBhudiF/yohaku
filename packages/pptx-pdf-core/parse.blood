@@ -451,6 +451,21 @@ pub fn parse(bytes: [u8]) -> Deck fails { Error } {
     run(move p)?
 }
 
+fn apply_theme(mut p: Parser, theme_path: str) fails { Error } {
+    let bytes = package_read(mut p, theme_path)?
+    let parsed: Result<Dom, Error> = try {
+        .Ok(Dom.parse(bytes)?)
+    } catch {
+        error => .Err(error)
+    }
+    match parsed {
+        .Ok(dom) => {
+            p.theme = parse_theme(dom, dom.root())
+        },
+        .Err(_) => {},
+    }
+}
+
 fn run(move p: Parser) -> Deck fails { Error } {
     let presentation_path = office_document(mut p)?
     let presentation = read_presentation(mut p, presentation_path)?
@@ -464,11 +479,7 @@ fn run(move p: Parser) -> Deck fails { Error } {
             match presentation.theme_path {
                 .None => {
                     match first_relationship_kind(mut p, path, "/theme")? {
-                        .Some(theme_path) => {
-                            let bytes = package_read(mut p, theme_path)?
-                            let dom = Dom.parse(bytes)?
-                            p.theme = parse_theme(dom, dom.root())
-                        },
+                        .Some(theme_path) => apply_theme(mut p, theme_path)?,
                         .None => {},
                     }
                 },
@@ -479,11 +490,7 @@ fn run(move p: Parser) -> Deck fails { Error } {
     }
 
     match presentation.theme_path {
-        .Some(theme_path) => {
-            let bytes = package_read(mut p, theme_path)?
-            let dom = Dom.parse(bytes)?
-            p.theme = parse_theme(dom, dom.root())
-        },
+        .Some(theme_path) => apply_theme(mut p, theme_path)?,
         .None => {},
     }
 

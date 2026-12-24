@@ -56,6 +56,7 @@ pub fn Dom.parse(bytes: [u8]) -> Dom fails { Error } {
     scanner.finish()
     let dom = Dom.new()
     let stack: Vec<u32> = []
+    let open_names: Vec<str> = []
 
     loop {
         let step = try {
@@ -71,6 +72,7 @@ pub fn Dom.parse(bytes: [u8]) -> Dom fails { Error } {
                 if kind is .StartTag || kind is .EmptyTag {
                     let parent: u32 = if stack.len() > 0 { stack[stack.len() - 1] } else { NO_NODE }
                     let name = std.text.from_utf8_slice(token.local(buf)) ?? ""
+                    let qualified = std.text.from_utf8_slice(token.qualified(buf)) ?? ""
                     let index = dom.add(name, parent, stack.len().to_u32())
                     let attrs = token.attrs(buf)
                     loop {
@@ -85,17 +87,18 @@ pub fn Dom.parse(bytes: [u8]) -> Dom fails { Error } {
                     }
                     if kind is .StartTag {
                         stack.push(index)
+                        open_names.push(qualified)
                     }
                 } else if kind is .EndTag {
-                    let local = std.text.from_utf8_slice(token.local(buf)) ?? ""
-                    if stack.len() == 0 {
+                    if open_names.len() == 0 {
                         fail .InvalidDocx
                     }
-                    let top: u32 = stack[stack.len() - 1]
-                    if dom.name(top) != local {
+                    let top = open_names[open_names.len() - 1]
+                    if !std.bytes.eq(token.qualified(buf), top) {
                         fail .InvalidDocx
                     }
                     let _ = stack.pop() ?? 0u32
+                    let _ = open_names.pop() ?? ""
                 } else if kind is .Text {
                     if stack.len() > 0 {
                         let index = stack[stack.len() - 1]
