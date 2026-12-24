@@ -196,10 +196,11 @@ export class MyService extends Context.Service<
   `MAX_VECTOR_SIDE` (1024 px); presets are high, balanced, and line. The Rust
   `vtracer` path was evaluated but reverted because its photographic output was
   too posterized.
-- Image to PDF uses `packages/image-pdf-core` (Rust/WASM): PNG is decoded and
-  Flate-compressed, JPEG stays DCT-encoded, and page geometry is stored in a
-  `soa-rs` `Soa<PageLayout>`. The browser path does not call pdf-lib; pdf-lib is
-  only a test dependency for loading generated PDFs.
+- Image to PDF uses `packages/image-pdf-core` (Blood/WASM): PNG is decoded with
+  Blood's `image` package and Flate-compressed with `std.compress.deflate`, JPEG
+  stays DCT-encoded, and page geometry supports `fit` and A4. The browser path
+  does not call pdf-lib; pdf-lib is only a test dependency for loading generated
+  PDFs.
 - All three paths cap input at `MAX_IMAGE_PIXELS` (24 MP) where applicable and
   process in memory; never upload the source image. Keep the WASM packages
   lazy-loaded.

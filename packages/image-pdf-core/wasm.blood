@@ -1,0 +1,47 @@
+namespace image_pdf_core;
+
+/// Returns `(status << 32) | value`: status 0 is success with the byte count in `value`,
+/// status 1 means the output buffer was too small and `value` is the required byte count,
+/// and status 2..8 are typed build errors.
+@overflow(wrap)
+@export("build_pdf")
+pub fn build_pdf_export(
+    data: [u8],
+    lengths: [u32],
+    formats: [u8],
+    page_size: [u8],
+    mut output: [u8],
+) -> u64 {
+    let pdf = try {
+        build_pdf(data, lengths, formats, page_size)?
+    } catch {
+        Error.IncompleteMetadata => return 2u64 << 32u64,
+        Error.Truncated => return 3u64 << 32u64,
+        Error.TrailingBytes => return 4u64 << 32u64,
+        Error.NoPixels => return 5u64 << 32u64,
+        Error.TooLarge => return 6u64 << 32u64,
+        Error.UnsupportedFormat => return 7u64 << 32u64,
+        Error.DecodeFailed => return 8u64 << 32u64,
+    }
+
+    if pdf.len() > output.len() {
+        return (1u64 << 32u64) | pdf.len()
+    }
+
+    let _ = std.slice.copy_bytes(mut output, pdf.view_of())
+
+    pdf.len()
+}
+
+/// Keep-alive anchor for the `@export` set.
+@export("image_pdf_root")
+pub fn root(flag: u32) -> u32 {
+    if flag == 0x4946_4446 {
+        let png = image.png_encode(image.Image { w: 1u32, h: 1u32, pixels: [0u8, 0, 0, 255] }) ?? []
+        let lengths: [u32; 1] = [png.len().to_u32()]
+        let formats: [u8; 1] = [0u8]
+        let _ = build_pdf(png, lengths, formats, b"fit") ?? []
+    }
+
+    0x4946_4446
+}

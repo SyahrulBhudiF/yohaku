@@ -1,0 +1,355 @@
+/// Builds a minimal image-only PDF from concatenated PNG and JPEG buffers.
+namespace image_pdf_core;
+
+@derive(Copy)
+priv struct PageMeta {
+    start: u64
+    len: u64
+    format: u8
+    width: u32
+    height: u32
+    has_alpha: bool
+}
+
+priv fn image_caps() -> image.Caps {
+    image.Caps { max_pixels: MAX_PIXELS, max_chunks: image.DEFAULT_MAX_CHUNKS }
+}
+
+@overflow(wrap)
+priv fn inspect_page(data: [u8], start: u64, len: u64, format: u8) -> PageMeta fails { Error } {
+    let bytes: [u8] = data[start..start + len]
+    let caps = image_caps()
+
+    if format == 0 {
+        let header = try {
+            image.inspect(bytes, caps)?
+        } catch {
+            image.Error.PixelLimit { .. } => fail .TooLarge,
+            image.Error.Unsupported => fail .UnsupportedFormat,
+            image.Error.Malformed => fail .DecodeFailed,
+        }
+
+        if header.format != .Png {
+            fail .DecodeFailed
+        }
+
+        if header.w == 0 || header.h == 0 {
+            fail .NoPixels
+        }
+
+        PageMeta {
+            start,
+            len,
+            format,
+            width: header.w,
+            height: header.h,
+            has_alpha: header.has_alpha,
+        }
+    } else if format == 1 {
+        let header = try {
+            image.inspect(bytes, caps)?
+        } catch {
+            image.Error.PixelLimit { .. } => fail .TooLarge,
+            image.Error.Unsupported => fail .UnsupportedFormat,
+            image.Error.Malformed => fail .DecodeFailed,
+        }
+
+        if header.format != .Jpeg {
+            fail .DecodeFailed
+        }
+
+        if header.w == 0 || header.h == 0 {
+            fail .NoPixels
+        }
+
+        PageMeta { start, len, format, width: header.w, height: header.h, has_alpha: false }
+    } else {
+        fail .UnsupportedFormat
+    }
+}
+
+priv fn decode_png(bytes: [u8]) -> image.Image fails { Error } {
+    let caps = image_caps()
+
+    try {
+        image.png_decode(bytes, caps, .Libpng)?
+    } catch {
+        image.Error.PixelLimit { .. } => fail .TooLarge,
+        image.Error.Unsupported => fail .UnsupportedFormat,
+        image.Error.Malformed => fail .DecodeFailed,
+    }
+}
+
+@overflow(wrap)
+priv fn push_num(mut out: std.bytes.Bytes, x: f32) {
+    let s: str = ""
+    std.text.push_f32_shortest(mut s, x)
+    out.push_str(s)
+}
+
+@overflow(wrap)
+priv fn begin_obj(mut out: std.bytes.Bytes, mut offsets: Vec<u64>, id: u32) {
+    offsets[id.to_u64()] = out.len()
+    out.push_u64(id.to_u64())
+    out.push_str(" 0 obj\n")
+}
+
+priv fn end_obj(mut out: std.bytes.Bytes) {
+    out.push_str("endobj\n")
+}
+
+priv fn push_stream_header(mut out: std.bytes.Bytes, len: u64) {
+    out.push_str("<< /Length ")
+    out.push_u64(len)
+    out.push_str(" >>\nstream\n")
+}
+
+priv fn push_stream_end(mut out: std.bytes.Bytes) {
+    out.push_str("\nendstream\nendobj\n")
+}
+
+@overflow(wrap)
+priv fn write_image_object(
+    mut out: std.bytes.Bytes,
+    mut offsets: Vec<u64>,
+    id: u32,
+    page: PageMeta,
+    bytes: [u8],
+    filter: str,
+    smask_id: u32,
+) {
+    begin_obj(mut out, mut offsets, id)
+    out.push_str("<< /Type /XObject /Subtype /Image /Width ")
+    out.push_u64(page.width.to_u64())
+    out.push_str(" /Height ")
+    out.push_u64(page.height.to_u64())
+    out.push_str(" /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /")
+    out.push_str(filter)
+    out.push_str(" /Length ")
+    out.push_u64(bytes.len())
+
+    if smask_id != 0 {
+        out.push_str(" /SMask ")
+        out.push_u64(smask_id.to_u64())
+        out.push_str(" 0 R")
+    }
+
+    out.push_str(" >>\nstream\n")
+    out.push_bytes(bytes)
+    push_stream_end(mut out)
+}
+
+@overflow(wrap)
+priv fn write_smask_object(
+    mut out: std.bytes.Bytes,
+    mut offsets: Vec<u64>,
+    id: u32,
+    page: PageMeta,
+    bytes: [u8],
+) {
+    begin_obj(mut out, mut offsets, id)
+    out.push_str("<< /Type /XObject /Subtype /Image /Width ")
+    out.push_u64(page.width.to_u64())
+    out.push_str(" /Height ")
+    out.push_u64(page.height.to_u64())
+    out.push_str(" /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode /Length ")
+    out.push_u64(bytes.len())
+    out.push_str(" >>\nstream\n")
+    out.push_bytes(bytes)
+    push_stream_end(mut out)
+}
+
+@overflow(wrap)
+pub fn build_pdf(
+    data: [u8],
+    lengths: [u32],
+    formats: [u8],
+    page_size: [u8],
+) -> Vec<u8> fails { Error } {
+    if lengths.len() != formats.len() || lengths.len() == 0 {
+        fail .IncompleteMetadata
+    }
+
+    let count: u64 = lengths.len()
+    let pages: Vec<PageMeta> = Vec.with_capacity(count)
+    let offset: u64 = 0
+    let index: u64 = 0
+
+    while index < count {
+        let len: u64 = lengths[index].to_u64()
+
+        if len > data.len() - offset {
+            fail .Truncated
+        }
+
+        pages.push(inspect_page(data, offset, len, formats[index])?)
+        offset += len
+        index += 1
+    }
+
+    if offset != data.len() {
+        fail .TrailingBytes
+    }
+
+    let alpha_count: u64 = 0
+
+    for page in pages {
+        if page.has_alpha {
+            alpha_count += 1
+        }
+    }
+
+    let total_ids: u64 = 3 + count * 3 + alpha_count
+    let offsets: Vec<u64> = Vec.filled(total_ids, 0u64)
+    let out: std.bytes.Bytes = std.bytes.Bytes.with_capacity(data.len() + count * 1024 + 1024)
+
+    out.push_str("%PDF-1.7\n")
+    out.push_bytes([37u8, 226, 227, 207, 211, 10])
+
+    begin_obj(mut out, mut offsets, 1u32)
+    out.push_str("<< /Type /Catalog /Pages 2 0 R >>\n")
+    end_obj(mut out)
+
+    let a4: bool = std.bytes.eq(page_size, b"a4")
+    let page_ids: Vec<u32> = Vec.with_capacity(count)
+    let next_id: u32 = 3
+    let page_index: u64 = 0
+
+    while page_index < count {
+        let page = pages[page_index]
+        let page_id: u32 = next_id
+        let content_id: u32 = next_id + 1
+        let image_id: u32 = next_id + 2
+
+        next_id += 3
+
+        let smask_id: u32 = 0
+
+        if page.has_alpha {
+            smask_id = next_id
+            next_id += 1
+        }
+
+        page_ids.push(page_id)
+
+        let layout = layout_page(page.width, page.height, a4)
+
+        begin_obj(mut out, mut offsets, page_id)
+        out.push_str("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ")
+        push_num(mut out, layout.page_width)
+        out.push_byte(' ')
+        push_num(mut out, layout.page_height)
+        out.push_str("] /Contents ")
+        out.push_u64(content_id.to_u64())
+        out.push_str(" 0 R /Resources << /XObject << /Im1 ")
+        out.push_u64(image_id.to_u64())
+        out.push_str(" 0 R >> >> >>\n")
+        end_obj(mut out)
+
+        let content: std.bytes.Bytes = std.bytes.Bytes.with_capacity(128)
+
+        content.push_str("q\n")
+        push_num(mut content, layout.draw_width)
+        content.push_str(" 0 0 ")
+        push_num(mut content, layout.draw_height)
+        content.push_byte(' ')
+        push_num(mut content, layout.x)
+        content.push_byte(' ')
+        push_num(mut content, layout.y)
+        content.push_str(" cm\n/Im1 Do\nQ\n")
+
+        begin_obj(mut out, mut offsets, content_id)
+        push_stream_header(mut out, content.len())
+        out.push_bytes(content.view_of())
+        push_stream_end(mut out)
+
+        let bytes: [u8] = data[page.start..page.start + page.len]
+
+        if page.format == 1 {
+            write_image_object(mut out, mut offsets, image_id, page, bytes, "DCTDecode", 0u32)
+        } else {
+            let img = decode_png(bytes)?
+            let pixels: [u8] = img.pixels.view_of()
+            let pixel_count: u64 = page.width.to_u64() * page.height.to_u64()
+
+            if pixels.len() != pixel_count * 4 {
+                fail .DecodeFailed
+            }
+
+            let rgb: Vec<u8> = Vec.with_capacity(pixel_count * 3)
+            let alpha: Vec<u8> = Vec.with_capacity(if page.has_alpha { pixel_count } else { 0 })
+            let p: u64 = 0
+
+            while p < pixel_count {
+                let at: u64 = p * 4
+
+                rgb.push(pixels[at])
+                rgb.push(pixels[at + 1])
+                rgb.push(pixels[at + 2])
+
+                if page.has_alpha {
+                    alpha.push(pixels[at + 3])
+                }
+
+                p += 1
+            }
+
+            let encoded_rgb = std.compress.deflate.deflate_zlib_level(rgb.view_of(), 1u8)
+
+            write_image_object(
+                mut out,
+                mut offsets,
+                image_id,
+                page,
+                encoded_rgb.view_of(),
+                "FlateDecode",
+                smask_id,
+            )
+
+            if page.has_alpha {
+                let encoded_alpha = std.compress.deflate.deflate_zlib_level(alpha.view_of(), 1u8)
+
+                write_smask_object(mut out, mut offsets, smask_id, page, encoded_alpha.view_of())
+            }
+        }
+
+        page_index += 1
+    }
+
+    begin_obj(mut out, mut offsets, 2u32)
+    out.push_str("<< /Type /Pages /Kids [")
+
+    for page_id in page_ids {
+        out.push_u64(page_id.to_u64())
+        out.push_str(" 0 R ")
+    }
+
+    out.push_str("] /Count ")
+    out.push_u64(count)
+    out.push_str(" >>\n")
+    end_obj(mut out)
+
+    let xref_at: u64 = out.len()
+
+    out.push_str("xref\n0 ")
+    out.push_u64(total_ids)
+    out.push_str("\n0000000000 65535 f \n")
+
+    let id: u64 = 1
+
+    while id < total_ids {
+        let padded: str = ""
+        std.text.push_u64_pad_start(mut padded, offsets[id], 10u64, std.text.Char(48u32))
+        out.push_str(padded)
+        out.push_str(" 00000 n \n")
+        id += 1
+    }
+
+    out.push_str("trailer\n<< /Size ")
+    out.push_u64(total_ids)
+    out.push_str(" /Root 1 0 R >>\nstartxref\n")
+    out.push_u64(xref_at)
+    out.push_str("\n%%EOF\n")
+
+    out.into_vec()
+}

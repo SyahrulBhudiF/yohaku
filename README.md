@@ -58,7 +58,7 @@ Run one test file with `pnpm test:run tests/path/to/test.test.ts`. Read [AGENTS.
 
 ## Architecture
 
-Yohaku is a TanStack Start application deployed to Cloudflare Workers with Alchemy. Feature pages and UI live in `src/features/`; routes stay thin. Client-side processing is organized behind Effect services. Image codecs use WebAssembly where appropriate, PDF rendering uses pdf.js, PDF assembly and spreadsheet export use focused Rust/WASM cores, background removal uses a Blood/WASM matte, and media conversion uses Mediabunny with browser-native decoding and a LAME WASM MP3 encoder in a worker. Public YouTube, Instagram, and Facebook link resolution uses a Rust/WASM adapter; the Worker only validates and streams allowlisted upstream requests. UI components use Base UI with Material Design 3 styling.
+Yohaku is a TanStack Start application deployed to Cloudflare Workers with Alchemy. Feature pages and UI live in `src/features/`; routes stay thin. Client-side processing is organized behind Effect services. Image codecs use WebAssembly where appropriate, PDF rendering uses pdf.js, spreadsheet export uses a Rust/WASM core, image-to-PDF assembly and background removal use Blood/WASM cores, and media conversion uses Mediabunny with browser-native decoding and a LAME WASM MP3 encoder in a worker. Public YouTube, Instagram, and Facebook link resolution uses a Rust/WASM adapter; the Worker only validates and streams allowlisted upstream requests. UI components use Base UI with Material Design 3 styling.
 
 ## Deployment
 

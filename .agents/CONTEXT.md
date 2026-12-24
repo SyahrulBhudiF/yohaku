@@ -41,7 +41,7 @@ Markdown, and downloads public YouTube, Instagram, or Facebook videos.
    compression re-encodes embedded RGB and grayscale image XObjects as JPEG at
    the chosen quality in a module worker, then runs qpdf; encrypted PDFs stay on
    the lossless path. pdf.js renders pages
-   for PDF to image, and the `image-pdf-core` Rust/WASM package writes image-only
+   for PDF to image, and the `image-pdf-core` Blood/WASM package writes image-only
    PDFs. PDF to image uses the native canvas encoder for PNG/JPEG and a bounded worker
    pool for the other formats. Page numbers and text/logo watermarks use pdf-lib
    in a module worker and reject encrypted PDFs. PDF→Markdown extracts selectable
@@ -105,8 +105,8 @@ Markdown, and downloads public YouTube, Instagram, or Facebook videos.
 16. **WASM cores are narrow and committed.** Excel to PDF keeps parsing and
     PDF writing in `packages/xlsx-pdf-core`; PowerPoint to PDF keeps package
     parsing, layout, and PDF writing in `packages/pptx-pdf-core`; background removal keeps its Blood matte
-    in `packages/background-removal-core`; image-to-PDF assembly lives in
-    `packages/image-pdf-core`; public media metadata resolution lives in
+    in `packages/background-removal-core`; image-to-PDF keeps its Blood writer
+    in `packages/image-pdf-core`; public media metadata resolution lives in
     `packages/social-media-core`; Video to GIF encoding lives in
     `packages/gif-core`. Generated packages under `src/libs/wasm/` are
     committed so the app build does not need Rust or Blood. CI runs the Blood

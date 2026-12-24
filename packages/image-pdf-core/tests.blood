@@ -1,0 +1,96 @@
+namespace image_pdf_core;
+
+priv fn make_png(width: u32, height: u32, alpha: bool) -> Vec<u8> {
+    let pixels: Vec<u8> = Vec.with_capacity(width.to_u64() * height.to_u64() * 4)
+    let n: u64 = width.to_u64() * height.to_u64()
+    let i: u64 = 0
+
+    while i < n {
+        pixels.push(20u8)
+        pixels.push(40)
+        pixels.push(60)
+        pixels.push(if alpha { 128u8 } else { 255 })
+        i += 1
+    }
+
+    image.png_encode(image.Image { w: width, h: height, pixels }) ?? []
+}
+
+priv fn make_jpeg(width: u32, height: u32) -> Vec<u8> {
+    let pixels: Vec<u8> = Vec.with_capacity(width.to_u64() * height.to_u64() * 4)
+    let n: u64 = width.to_u64() * height.to_u64()
+    let i: u64 = 0
+
+    while i < n {
+        pixels.push(180u8)
+        pixels.push(120)
+        pixels.push(40)
+        pixels.push(255)
+        i += 1
+    }
+
+    image.jpeg_encode(image.Image { w: width, h: height, pixels }, 90u32) ?? []
+}
+
+priv fn contains(pdf: [u8], needle: [u8]) -> bool {
+    std.bytes.find(pdf, 0u64, pdf.len, needle) < pdf.len
+}
+
+test "builds a pdf with one page per image" {
+    let first = make_png(8, 6, false)
+    let second = make_png(6, 8, true)
+    let data: Vec<u8> = Vec.with_capacity(first.len() + second.len())
+
+    data.push_bytes(first.view_of())
+    data.push_bytes(second.view_of())
+
+    let lengths: [u32; 2] = [first.len().to_u32(), second.len().to_u32()]
+    let formats: [u8; 2] = [0u8, 0]
+    let pdf = build_pdf(data.view_of(), lengths, formats, b"fit")?
+
+    assert std.bytes.eq(pdf[0..4], b"%PDF")
+    assert pdf.len() > 100
+    assert contains(pdf.view_of(), b"/Count 2")
+    assert contains(pdf.view_of(), b"/SMask")
+}
+
+test "embeds an upright jpeg" {
+    let jpeg = make_jpeg(8, 6)
+    let lengths: [u32; 1] = [jpeg.len().to_u32()]
+    let formats: [u8; 1] = [1u8]
+    let pdf = build_pdf(jpeg.view_of(), lengths, formats, b"a4")?
+
+    assert std.bytes.eq(pdf[0..4], b"%PDF")
+    assert contains(pdf.view_of(), b"/DCTDecode")
+}
+
+test "rejects incomplete metadata" {
+    let result = try build_pdf([], [], [], b"fit")
+
+    assert result.is_err()
+    assert result.err() is .Some(Error.IncompleteMetadata)
+}
+
+test "rejects truncated, trailing, and unsupported inputs" {
+    let png = make_png(4, 4, false)
+    let short_lengths: [u32; 1] = [(png.len() + 1).to_u32()]
+    let formats: [u8; 1] = [0u8]
+
+    assert (try build_pdf(png.view_of(), short_lengths, formats, b"fit")).err()
+        is .Some(Error.Truncated)
+
+    let trailing: Vec<u8> = Vec.with_capacity(png.len() + 1)
+    trailing.push_bytes(png.view_of())
+    trailing.push(0u8)
+    let exact_lengths: [u32; 1] = [png.len().to_u32()]
+
+    assert (try build_pdf(trailing.view_of(), exact_lengths, formats, b"fit")).err()
+        is .Some(Error.TrailingBytes)
+
+    let junk: [u8; 4] = [1u8, 2, 3, 4]
+    let junk_lengths: [u32; 1] = [4u32]
+    let bad_formats: [u8; 1] = [2u8]
+
+    assert (try build_pdf(junk, junk_lengths, bad_formats, b"fit")).err()
+        is .Some(Error.UnsupportedFormat)
+}

@@ -1,0 +1,12 @@
+/// `image-pdf-core`: builds image-only PDFs from concatenated PNG and JPEG bytes.
+Package {
+    name: "image-pdf-core"
+    version: "0.1.0"
+    toolchain: "0.0.21"
+    src: "."
+    entry: "image_pdf_core.root"
+    caps: []
+    test_caps: []
+    deps: [Dep { name: "image", source: .Blood }]
+    ffi: Ffi { symbols: ["build_pdf", "image_pdf_root"] }
+}

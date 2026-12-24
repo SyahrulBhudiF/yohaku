@@ -1,0 +1,55 @@
+namespace image_pdf_core;
+
+pub const MAX_PIXELS: u64 = 24_000_000
+
+priv const A4_SHORT_SIDE: f32 = 595.28
+priv const A4_LONG_SIDE: f32 = 841.89
+priv const FIT_LONG_SIDE: f32 = 842.0
+priv const A4_MARGIN: f32 = 24.0
+
+@derive(Copy)
+pub struct Layout {
+    page_width: f32
+    page_height: f32
+    draw_width: f32
+    draw_height: f32
+    x: f32
+    y: f32
+}
+
+pub fn layout_page(width: u32, height: u32, a4: bool) -> Layout {
+    let w: f32 = width.to_f32()
+    let h: f32 = height.to_f32()
+
+    if !a4 {
+        let long: f32 = if w > h { w } else { h }
+        let scale: f32 = FIT_LONG_SIDE / long
+
+        return Layout {
+            page_width: w * scale,
+            page_height: h * scale,
+            draw_width: w * scale,
+            draw_height: h * scale,
+            x: 0.0,
+            y: 0.0,
+        }
+    }
+
+    let landscape: bool = w > h
+    let page_width: f32 = if landscape { A4_LONG_SIDE } else { A4_SHORT_SIDE }
+    let page_height: f32 = if landscape { A4_SHORT_SIDE } else { A4_LONG_SIDE }
+    let scale_x: f32 = (page_width - A4_MARGIN * 2.0) / w
+    let scale_y: f32 = (page_height - A4_MARGIN * 2.0) / h
+    let scale: f32 = if scale_x < scale_y { scale_x } else { scale_y }
+    let draw_width: f32 = w * scale
+    let draw_height: f32 = h * scale
+
+    Layout {
+        page_width,
+        page_height,
+        draw_width,
+        draw_height,
+        x: (page_width - draw_width) / 2.0,
+        y: (page_height - draw_height) / 2.0,
+    }
+}

@@ -9,13 +9,13 @@ export type ImagePdfWasmResult =
 
 let ready: Promise<unknown> | null = null
 
-/** Initializes the Rust PDF core synchronously for Node tests. */
+/** Initializes the Blood PDF core synchronously for Node tests. */
 export const initImagePdfForTests = (module: WebAssembly.Module) => {
   initSync({ module })
   ready = Promise.resolve()
 }
 
-/** Builds an image-only PDF with the Rust core. */
+/** Builds an image-only PDF with the Blood core. */
 export const imagesToPdfWasm = async (
   images: ReadonlyArray<PdfImageInput>,
   pageSize: ImagePdfPageSize,
