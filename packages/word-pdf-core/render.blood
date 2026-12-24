@@ -907,7 +907,6 @@ priv fn render_paragraph(
         .None => 0.0,
     }
     let hanging = paragraph.indent_first < 0.0
-    let bullet_x = if hanging { left + paragraph.indent_first } else { left }
     let text_left: f32 = if hanging {
         left + std.f32.max(paragraph.indent_first, 0.0)
     } else {
@@ -957,11 +956,11 @@ priv fn render_paragraph(
         if layout.pages.len() != pages_before {
             candidate_notes = line_notes.clone()
         }
-        let note_height = footnote_area_height(doc, candidate_notes.clone(), notes_width)
+        let note_height = footnote_area_height(doc, candidate_notes, notes_width)
         if layout.has_content && layout.y - line_box < layout.margin_bottom + note_height {
             layout.new_page()
             candidate_notes = line_notes.clone()
-            note_height = footnote_area_height(doc, candidate_notes.clone(), notes_width)
+            note_height = footnote_area_height(doc, candidate_notes, notes_width)
         }
         let _ = note_height
         for number in candidate_notes {
@@ -1496,9 +1495,9 @@ priv fn render_cell_blocks(
                 if shape.anchored {
                     let _ = render_shape(mut content, doc, shape, images, cursor)
                 } else {
-                    let top = cursor
+                    let shape_top = cursor
                     cursor -= shape.height
-                    let _ = render_shape(mut content, doc, shape, images, top)
+                    let _ = render_shape(mut content, doc, shape, images, shape_top)
                 }
                 prev_after = 0.0
                 first_block = false
@@ -2370,7 +2369,7 @@ pub fn render(mut doc: Doc) -> Vec<u8> fails { Error } {
 
         if page.notes.len() > 0u64 {
             let area_width = doc.content_width()
-            let area_height = footnote_area_height(doc, page.notes.clone(), area_width)
+            let area_height = footnote_area_height(doc, page.notes, area_width)
             let area_top = doc.margin_bottom + area_height
             set_stroke(mut content, Color { r: 0u8, g: 0u8, b: 0u8 })
             push_num(mut content, 0.5)

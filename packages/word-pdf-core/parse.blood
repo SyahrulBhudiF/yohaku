@@ -2299,7 +2299,7 @@ fn parse_table(mut p: Parser, dom: Dom, node: u32) -> TableBlock fails { Error }
                 kinds.push("lastCol")
             }
             for kind in kinds {
-                match style_cond_for(table_style.clone(), kind) {
+                match style_cond_for(table_style, kind) {
                     .Some(cond) => {
                         match cond.fill {
                             .Some(value) => cond_fill = .Some(value),
