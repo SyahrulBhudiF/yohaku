@@ -251,12 +251,13 @@ export class MyService extends Context.Service<
   package tests.
 - Excel→PDF is a table export: no formulas, charts, merged cells, or full
   Unicode. Standard Helvetica uses WinAnsi encoding.
-- PowerPoint→PDF lives in `packages/pptx-pdf-core` and renders PPTX slides in
-  a worker through `src/libs/wasm/pptx-pdf-core/`. It covers slide size and
-  order, backgrounds, preset shapes, solid/gradient fills, images with crop and
-  alpha, tables, and styled text. Charts, SmartArt, animations, and legacy
-  `.ppt` files are rejected or skipped. Keep the parsed deck flat: shape,
-  paragraph, and run records with one text arena.
+- PowerPoint→PDF lives in `packages/pptx-pdf-core` (Blood `zip` + `xml` +
+  `image`) and renders PPTX slides in a worker through
+  `src/libs/wasm/pptx-pdf-core/`. It covers slide size and order, backgrounds,
+  preset shapes, solid/gradient fills, images with crop and alpha, tables, and
+  styled text. Charts, SmartArt, animations, and legacy `.ppt` files are
+  rejected or skipped. Keep the parsed deck flat: shape, paragraph, and run
+  records with one text arena.
 - Markdown→DOCX parses common Markdown blocks into Word paragraphs and tables;
   Markdown→PDF reuses that DOCX representation and the existing Word-to-PDF
   worker. DOCX→Markdown extracts text, heading styles, lists, and simple tables

@@ -1,0 +1,28 @@
+namespace pptx_pdf_core;
+
+pub const MAX_SLIDES: u64 = 300
+pub const MAX_SHAPES: u64 = 20_000
+pub const MAX_PARAGRAPHS: u64 = 60_000
+pub const MAX_RUNS: u64 = 200_000
+pub const MAX_TEXT_BYTES: u64 = 8 * 1024 * 1024
+pub const MAX_PART_BYTES: u64 = 32 * 1024 * 1024
+pub const MAX_UNCOMPRESSED_BYTES: u64 = 256 * 1024 * 1024
+pub const MAX_IMAGE_PIXELS: u64 = 24_000_000
+pub const MAX_IMAGES: u64 = 200
+pub const MAX_TABLE_CELLS: u64 = 20_000
+
+@derive(Copy, Eq, Show)
+pub enum Error {
+    InvalidPresentation
+    EncryptedPresentation
+    NoSlides
+    TooManySlides
+    TooManyShapes
+    TooManyTableCells
+    TooManyImages
+    ImageTooLarge
+    PartTooLarge
+    PresentationTooLarge
+    TextTooLarge
+    PdfWriteFailed
+}

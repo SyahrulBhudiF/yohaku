@@ -1,0 +1,1804 @@
+namespace pptx_pdf_core;
+
+pub struct Relationship {
+    pub id: str
+    pub target: str
+    pub kind: str
+    pub external: bool
+}
+
+@derive(Copy)
+pub struct Rect {
+    pub x: f32
+    pub y: f32
+    pub width: f32
+    pub height: f32
+}
+
+@derive(Copy)
+pub struct Transform {
+    pub sx: f32
+    pub sy: f32
+    pub tx: f32
+    pub ty: f32
+}
+
+pub fn Transform.identity() -> Transform {
+    Transform { sx: 1.0, sy: 1.0, tx: 0.0, ty: 0.0 }
+}
+
+pub fn Transform.map(transform: Transform, rect: Rect) -> Rect {
+    Rect {
+        x: transform.tx + rect.x * transform.sx,
+        y: transform.ty + rect.y * transform.sy,
+        width: rect.width * transform.sx,
+        height: rect.height * transform.sy,
+    }
+}
+
+pub fn Transform.compose(parent: Transform, child: Transform) -> Transform {
+    Transform {
+        sx: child.sx * parent.sx,
+        sy: child.sy * parent.sy,
+        tx: parent.tx + child.tx * parent.sx,
+        ty: parent.ty + child.ty * parent.sy,
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub enum PlaceholderKind {
+    Title
+    CtrTitle
+    Body
+    SubTitle
+    Obj
+    Other
+}
+
+fn placeholder_kind(name: str) -> PlaceholderKind {
+    if name == "title" {
+        .Title
+    } else if name == "ctrTitle" {
+        .CtrTitle
+    } else if name == "body" {
+        .Body
+    } else if name == "subTitle" {
+        .SubTitle
+    } else if name == "obj" {
+        .Obj
+    } else {
+        .Other
+    }
+}
+
+@derive(Copy)
+pub struct PlaceholderInfo {
+    pub idx: Option<u32>
+    pub kind: PlaceholderKind
+    pub rect: Option<Rect>
+    pub styles: [LevelStyle; 9]
+    pub insets: Option<Insets>
+    pub anchor: Option<Anchor>
+}
+
+pub struct LayoutInfo {
+    pub placeholders: Vec<PlaceholderInfo>
+    pub background: Option<Color>
+    pub master_path: Option<str>
+}
+
+pub struct MasterInfo {
+    pub placeholders: Vec<PlaceholderInfo>
+    pub styles: MasterStyles
+    pub color_map: ColorMap
+    pub background: Option<Color>
+}
+
+@derive(Copy)
+pub struct MasterStyles {
+    pub title: [LevelStyle; 9]
+    pub body: [LevelStyle; 9]
+    pub other: [LevelStyle; 9]
+}
+
+fn title_level() -> LevelStyle {
+    let style = LevelStyle.default()
+    style.size = .Some(44.0)
+    style.bold = .Some(true)
+    style
+}
+
+fn body_level() -> LevelStyle {
+    let style = LevelStyle.default()
+    style.size = .Some(28.0)
+    style.bullet = .Char { cp: 0x2022u32 }
+    style
+}
+
+fn other_level() -> LevelStyle {
+    let style = LevelStyle.default()
+    style.size = .Some(18.0)
+    style
+}
+
+pub fn MasterStyles.default() -> MasterStyles {
+    let title: [LevelStyle; 9] = [title_level(); 9]
+    let body: [LevelStyle; 9] = [body_level(); 9]
+    let other: [LevelStyle; 9] = [other_level(); 9]
+    MasterStyles { title, body, other }
+}
+
+pub fn MasterStyles.for_kind(styles: MasterStyles, kind: PlaceholderKind) -> [LevelStyle; 9] {
+    if kind is .Title || kind is .CtrTitle {
+        styles.title
+    } else if kind is .Body || kind is .SubTitle || kind is .Obj {
+        styles.body
+    } else {
+        styles.other
+    }
+}
+
+pub struct PresentationInfo {
+    pub width: f32
+    pub height: f32
+    pub slide_paths: Vec<str>
+    pub master_path: Option<str>
+    pub theme_path: Option<str>
+    pub default_styles: [LevelStyle; 9]
+}
+
+pub struct MediaRef {
+    pub path: str
+    pub index: u32
+}
+
+pub struct Parser {
+    pub archive: zip.Archive
+    pub deck: Deck
+    pub theme: Theme
+    pub color_map: ColorMap
+    pub master_styles: MasterStyles
+    pub master_path: Option<str>
+    pub master_placeholders: Vec<PlaceholderInfo>
+    pub master_background: Option<Color>
+    pub media_cache: Vec<MediaRef>
+    pub read_bytes: u64
+    pub opts: zip.Options
+}
+
+fn zip_opts() -> zip.Options {
+    zip.Options {
+        max_entries: zip.DEFAULT_MAX_ENTRIES,
+        max_archive_bytes: 268_435_456u64,
+        max_entry_bytes: MAX_PART_BYTES,
+        max_inflated_bytes: MAX_UNCOMPRESSED_BYTES,
+        max_inflate_bytes: MAX_PART_BYTES,
+    }
+}
+
+fn map_zip_error(error: zip.Error) -> Error {
+    match error {
+        .Unsupported { feature: .Encrypted } => Error.EncryptedPresentation,
+        _ => Error.InvalidPresentation,
+    }
+}
+
+pub fn Parser.new(bytes: [u8]) -> Parser fails { Error } {
+    if bytes.len() < 4 || bytes[0] != 'P' || bytes[1] != 'K' {
+        fail .InvalidPresentation
+    }
+
+    let archive = try {
+        zip.Archive.from_bytes(bytes)?
+    } catch {
+        e => fail map_zip_error(e),
+    }
+
+    if zip.Archive.find(archive, "ppt/presentation.xml") is .None {
+        fail .InvalidPresentation
+    }
+
+    Parser {
+        archive,
+        deck: Deck.new(),
+        theme: Theme.default(),
+        color_map: ColorMap.default(),
+        master_styles: MasterStyles.default(),
+        master_path: .None,
+        master_placeholders: [],
+        master_background: .None,
+        media_cache: [],
+        read_bytes: 0u64,
+        opts: zip_opts(),
+    }
+}
+
+fn package_read(mut p: Parser, path: str) -> Vec<u8> fails { Error } {
+    if zip.Archive.find(p.archive, path) is .None {
+        fail .InvalidPresentation
+    }
+    let bytes = try {
+        zip.Archive.bytes(p.archive, path, p.opts)?
+    } catch {
+        e => fail map_zip_error(e),
+    }
+
+    if bytes.len() > MAX_PART_BYTES {
+        fail .PartTooLarge
+    }
+
+    p.read_bytes += bytes.len()
+    if p.read_bytes > MAX_UNCOMPRESSED_BYTES {
+        fail .PresentationTooLarge
+    }
+
+    bytes
+}
+
+fn package_exists(p: Parser, path: str) -> bool {
+    zip.Archive.find(p.archive, path) is .Some(_)
+}
+
+fn last_slash_index(value: str) -> Option<u64> {
+    let i: u64 = value.len()
+    while i > 0 {
+        i -= 1
+        if value.byte(i) == '/' {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+pub fn relationship_path(part: str) -> str {
+    if part.len() == 0 {
+        return "_rels/.rels"
+    }
+
+    match last_slash_index(part) {
+        .Some(index) => {
+            let directory = part[0u64..index]
+            let name = part[index + 1u64..part.len()]
+            if directory.len() == 0 {
+                "_rels/${name}.rels"
+            } else {
+                "${directory}/_rels/${name}.rels"
+            }
+        },
+        .None => "_rels/${part}.rels",
+    }
+}
+
+fn hex_digit(value: u8) -> Option<u8> {
+    if value >= '0' && value <= '9' {
+        .Some(value - '0')
+    } else if value >= 'a' && value <= 'f' {
+        .Some(value - 'a' + 10u8)
+    } else if value >= 'A' && value <= 'F' {
+        .Some(value - 'A' + 10u8)
+    } else {
+        .None
+    }
+}
+
+fn percent_decode(value: str) -> str {
+    if !value.contains("%") {
+        return value.clone()
+    }
+
+    let out: Vec<u8> = []
+    let i: u64 = 0
+    while i < value.len() {
+        if value.byte(i) == '%' && i + 2u64 < value.len() {
+            match hex_digit(value.byte(i + 1u64)) {
+                .Some(high) => {
+                    match hex_digit(value.byte(i + 2u64)) {
+                        .Some(low) => {
+                            out.push(high * 16u8 + low)
+                            i += 3u64
+                            continue
+                        },
+                        .None => {},
+                    }
+                },
+                .None => {},
+            }
+        }
+        out.push(value.byte(i))
+        i += 1u64
+    }
+
+    std.bytes.to_str(out.view_of()) ?? ""
+}
+
+pub fn resolve_target(base_part: str, target: str) -> str {
+    let normalized = target.replace("\\", "/")
+    let decoded = percent_decode(normalized)
+
+    if decoded.starts_with("/") {
+        return decoded[1u64..decoded.len()].clone()
+    }
+
+    let parts: Vec<str> = []
+    match last_slash_index(base_part) {
+        .Some(index) => {
+            let directory = base_part[0u64..index].clone()
+            for piece in directory.split("/") {
+                if piece.len() > 0 {
+                    parts.push(piece.clone())
+                }
+            }
+        },
+        .None => {},
+    }
+
+    for piece in decoded.split("/") {
+        if piece.len() == 0 || piece == "." {
+            continue
+        }
+        if piece == ".." {
+            let _ = parts.pop() ?? ""
+        } else {
+            parts.push(piece.clone())
+        }
+    }
+
+    std.text.join(parts, "/")
+}
+
+fn package_relationships(mut p: Parser, part: str) -> Vec<Relationship> fails { Error } {
+    let path = relationship_path(part)
+    let out: Vec<Relationship> = []
+    if !package_exists(p, path) {
+        return out
+    }
+
+    let bytes = package_read(mut p, path)?
+    let dom = Dom.parse(bytes)?
+    let root = dom.root()
+    let nodes = dom.children(root, "Relationship")
+
+    for node in nodes {
+        let id = dom.attr(node, "Id") ?? continue
+        let target = dom.attr(node, "Target") ?? continue
+        let kind = dom.attr(node, "Type") ?? ""
+        let external = match dom.attr(node, "TargetMode") {
+            .Some(mode) => mode == "External",
+            .None => false,
+        }
+        out.push(Relationship {
+            id: id.clone(),
+            target: resolve_target(part, target),
+            kind,
+            external,
+        })
+    }
+
+    out
+}
+
+fn find_relationship(relationships: Vec<Relationship>, id: str) -> Option<Relationship> {
+    for rel in relationships {
+        if rel.id == id {
+            return .Some(rel.clone())
+        }
+    }
+    .None
+}
+
+fn first_relationship_kind(
+    mut p: Parser,
+    part: str,
+    suffix: str,
+) -> Option<str> fails { Error } {
+    let relationships = package_relationships(mut p, part)?
+    for rel in relationships {
+        if !rel.external && rel.kind.ends_with(suffix) {
+            return .Some(rel.target.clone())
+        }
+    }
+    .None
+}
+
+fn office_document(mut p: Parser) -> str fails { Error } {
+    let relationships = package_relationships(mut p, "")?
+    for rel in relationships {
+        if !rel.external && rel.kind.ends_with("/officeDocument") {
+            return rel.target.clone()
+        }
+    }
+    "ppt/presentation.xml"
+}
+
+pub fn parse(bytes: [u8]) -> Deck fails { Error } {
+    let p = Parser.new(bytes)?
+    run(move p)?
+}
+
+fn run(move p: Parser) -> Deck fails { Error } {
+    let presentation_path = office_document(mut p)?
+    let presentation = read_presentation(mut p, presentation_path)?
+    let master_path: Option<str> = match presentation.master_path {
+        .Some(path) => .Some(path),
+        .None => first_relationship_kind(mut p, presentation_path, "/slideMaster")?,
+    }
+
+    match master_path {
+        .Some(path) => {
+            match presentation.theme_path {
+                .None => {
+                    match first_relationship_kind(mut p, path, "/theme")? {
+                        .Some(theme_path) => {
+                            let bytes = package_read(mut p, theme_path)?
+                            let dom = Dom.parse(bytes)?
+                            p.theme = parse_theme(dom, dom.root())
+                        },
+                        .None => {},
+                    }
+                },
+                .Some(_) => {},
+            }
+        },
+        .None => {},
+    }
+
+    match presentation.theme_path {
+        .Some(theme_path) => {
+            let bytes = package_read(mut p, theme_path)?
+            let dom = Dom.parse(bytes)?
+            p.theme = parse_theme(dom, dom.root())
+        },
+        .None => {},
+    }
+
+    p.master_path = master_path.clone()
+    match master_path {
+        .Some(path) => {
+            let master = parse_master(mut p, path)?
+            p.color_map = master.color_map
+            p.master_styles = master.styles
+            p.master_placeholders = master.placeholders
+            p.master_background = master.background
+        },
+        .None => {},
+    }
+
+    let i: u64 = 0
+    while i < 9 {
+        let default_style = presentation.default_styles[i]
+        p.master_styles.other[i] = default_style.merge(p.master_styles.other[i])
+        i += 1
+    }
+
+    p.deck.width = presentation.width
+    p.deck.height = presentation.height
+
+    if presentation.slide_paths.len() == 0 {
+        fail .NoSlides
+    }
+    if presentation.slide_paths.len() > MAX_SLIDES {
+        fail .TooManySlides
+    }
+
+    for path in presentation.slide_paths {
+        parse_slide(mut p, path)?
+    }
+
+    p.deck
+}
+
+fn read_presentation(mut p: Parser, path: str) -> PresentationInfo fails { Error } {
+    let bytes = package_read(mut p, path)?
+    let dom = Dom.parse(bytes)?
+    let root = dom.root()
+    let width_raw: f32 = 960.0
+    let height_raw: f32 = 540.0
+
+    match dom.child(root, "sldSz") {
+        .Some(size) => {
+            match emu(dom.attr(size, "cx")) {
+                .Some(v) => width_raw = v,
+                .None => {},
+            }
+            match emu(dom.attr(size, "cy")) {
+                .Some(v) => height_raw = v,
+                .None => {},
+            }
+        },
+        .None => {},
+    }
+
+    let width = clamp_f32(width_raw, 72.0, 2_000.0)
+    let height = clamp_f32(height_raw, 72.0, 2_000.0)
+    let relationships = package_relationships(mut p, path)?
+    let slide_paths: Vec<str> = []
+
+    match dom.child(root, "sldIdLst") {
+        .Some(list) => {
+            let slides = dom.children(list, "sldId")
+            for slide in slides {
+                match dom.attr_qualified(slide, "r:id") {
+                    .Some(id) => {
+                        match find_relationship(relationships, id) {
+                            .Some(rel) => {
+                                if !rel.external {
+                                    slide_paths.push(rel.target.clone())
+                                }
+                            },
+                            .None => {},
+                        }
+                    },
+                    .None => {},
+                }
+            }
+        },
+        .None => {},
+    }
+
+    let master_path: Option<str> = .None
+    match dom.child(root, "sldMasterIdLst") {
+        .Some(list) => {
+            match dom.child(list, "sldMasterId") {
+                .Some(master_id) => {
+                    match dom.attr_qualified(master_id, "r:id") {
+                        .Some(id) => {
+                            match find_relationship(relationships, id) {
+                                .Some(rel) => {
+                                    if !rel.external {
+                                        master_path = .Some(rel.target.clone())
+                                    }
+                                },
+                                .None => {},
+                            }
+                        },
+                        .None => {},
+                    }
+                },
+                .None => {},
+            }
+        },
+        .None => {},
+    }
+
+    let theme_path: Option<str> = .None
+    for rel in relationships {
+        if theme_path is .None && !rel.external && rel.kind.ends_with("/theme") {
+            theme_path = .Some(rel.target.clone())
+        }
+    }
+
+    let default_styles: [LevelStyle; 9] = [LevelStyle.default(); 9]
+    match dom.child(root, "defaultTextStyle") {
+        .Some(style_node) => {
+            let parsed = parse_level_styles(dom, style_node, p.theme, p.color_map)
+            let i: u64 = 0
+            while i < 9 {
+                default_styles[i] = parsed[i]
+                i += 1
+            }
+        },
+        .None => {},
+    }
+
+    PresentationInfo {
+        width,
+        height,
+        slide_paths,
+        master_path,
+        theme_path,
+        default_styles,
+    }
+}
+
+fn parse_master(mut p: Parser, path: str) -> MasterInfo fails { Error } {
+    let bytes = package_read(mut p, path)?
+    let dom = Dom.parse(bytes)?
+    let root = dom.root()
+    let color_map = ColorMap.default()
+
+    match dom.child(root, "clrMap") {
+        .Some(node) => color_map = color_map.apply(dom, node),
+        .None => {},
+    }
+
+    let styles = MasterStyles.default()
+
+    match dom.child(root, "txStyles") {
+        .Some(node) => {
+            let names: [str; 3] = ["titleStyle", "bodyStyle", "otherStyle"]
+            let i: u64 = 0
+            while i < 3 {
+                match dom.child(node, names[i]) {
+                    .Some(style_node) => {
+                        let parsed = parse_level_styles(dom, style_node, p.theme, color_map)
+                        let j: u64 = 0
+                        while j < 9 {
+                            if i == 0 {
+                                styles.title[j] = styles.title[j].merge(parsed[j])
+                            } else if i == 1 {
+                                styles.body[j] = styles.body[j].merge(parsed[j])
+                            } else {
+                                styles.other[j] = styles.other[j].merge(parsed[j])
+                            }
+                            j += 1
+                        }
+                    },
+                    .None => {},
+                }
+                i += 1
+            }
+        },
+        .None => {},
+    }
+
+    let background: Option<Color> = .None
+    let placeholders: Vec<PlaceholderInfo> = []
+    match dom.child(root, "cSld") {
+        .Some(c_sld) => {
+            background = parse_background(dom, c_sld, p.theme, color_map)
+            match dom.child(c_sld, "spTree") {
+                .Some(tree) => placeholders = parse_placeholder_list(dom, tree, p.theme, color_map),
+                .None => {},
+            }
+        },
+        .None => {},
+    }
+
+    MasterInfo { placeholders, styles, color_map, background }
+}
+
+fn parse_layout(mut p: Parser, path: str) -> LayoutInfo fails { Error } {
+    let bytes = package_read(mut p, path)?
+    let dom = Dom.parse(bytes)?
+    let root = dom.root()
+    let relationships = package_relationships(mut p, path)?
+    let master_path: Option<str> = .None
+    for rel in relationships {
+        if master_path is .None && !rel.external && rel.kind.ends_with("/slideMaster") {
+            master_path = .Some(rel.target.clone())
+        }
+    }
+    let color_map = p.color_map
+    match master_path {
+        .Some(master_path_value) => {
+            let same: bool = match p.master_path {
+                .Some(existing) => existing == master_path_value,
+                .None => false,
+            }
+            if !same {
+                let master = parse_master(mut p, master_path_value)?
+                color_map = master.color_map
+            }
+        },
+        .None => {},
+    }
+
+    let background: Option<Color> = .None
+    let placeholders: Vec<PlaceholderInfo> = []
+    match dom.child(root, "cSld") {
+        .Some(c_sld) => {
+            background = parse_background(dom, c_sld, p.theme, color_map)
+            match dom.child(c_sld, "spTree") {
+                .Some(tree) => placeholders = parse_placeholder_list(dom, tree, p.theme, color_map),
+                .None => {},
+            }
+        },
+        .None => {},
+    }
+
+    LayoutInfo { placeholders, background, master_path }
+}
+
+fn parse_placeholder_list(
+    dom: Dom,
+    tree: u32,
+    theme: Theme,
+    color_map: ColorMap,
+) -> Vec<PlaceholderInfo> {
+    let out: Vec<PlaceholderInfo> = []
+    let shapes = dom.descendants_named(tree, "sp")
+    for shape in shapes {
+        match parse_placeholder(dom, shape, theme, color_map) {
+            .Some(info) => out.push(info),
+            .None => {},
+        }
+    }
+    out
+}
+
+fn parse_placeholder(
+    dom: Dom,
+    shape: u32,
+    theme: Theme,
+    color_map: ColorMap,
+) -> Option<PlaceholderInfo> {
+    let ph = dom.descendant(shape, "ph")?
+    let kind = placeholder_kind(dom.attr(ph, "type") ?? "body")
+    let idx: Option<u32> = match dom.attr(ph, "idx") {
+        .Some(value) => parse_u32(value),
+        .None => .None,
+    }
+    let sp_pr = dom.child(shape, "spPr")
+    let rect: Option<Rect> = match sp_pr {
+        .Some(node) => parse_rect(dom, node, Transform.identity()),
+        .None => .None,
+    }
+    let styles: [LevelStyle; 9] = [LevelStyle.default(); 9]
+    let insets: Option<Insets> = .None
+    let anchor: Option<Anchor> = .None
+
+    match dom.child(shape, "txBody") {
+        .Some(body) => {
+            match dom.child(body, "lstStyle") {
+                .Some(list) => {
+                    let parsed = parse_level_styles(dom, list, theme, color_map)
+                    let i: u64 = 0
+                    while i < 9 {
+                        styles[i] = parsed[i]
+                        i += 1
+                    }
+                },
+                .None => {},
+            }
+            match dom.child(body, "bodyPr") {
+                .Some(pr) => {
+                    let box_insets = Insets {
+                        left: emu(dom.attr(pr, "lIns")) ?? 7.2,
+                        top: emu(dom.attr(pr, "tIns")) ?? 3.6,
+                        right: emu(dom.attr(pr, "rIns")) ?? 7.2,
+                        bottom: emu(dom.attr(pr, "bIns")) ?? 3.6,
+                    }
+                    insets = .Some(box_insets)
+                    match dom.attr(pr, "anchor") {
+                        .Some(value) => {
+                            if value == "ctr" {
+                                anchor = .Some(Anchor.Middle)
+                            } else if value == "b" {
+                                anchor = .Some(Anchor.Bottom)
+                            } else if value == "t" {
+                                anchor = .Some(Anchor.Top)
+                            }
+                        },
+                        .None => {},
+                    }
+                },
+                .None => {},
+            }
+        },
+        .None => {},
+    }
+
+    .Some(PlaceholderInfo { idx, kind, rect, styles, insets, anchor })
+}
+
+fn parse_slide(mut p: Parser, path: str) -> () fails { Error } {
+    let bytes = package_read(mut p, path)?
+    let dom = Dom.parse(bytes)?
+    let root = dom.root()
+    let relationships = package_relationships(mut p, path)?
+    let layout_path: Option<str> = .None
+    for rel in relationships {
+        if layout_path is .None && !rel.external && rel.kind.ends_with("/slideLayout") {
+            layout_path = .Some(rel.target.clone())
+        }
+    }
+    let layout_placeholders: Vec<PlaceholderInfo> = []
+    let layout_background: Option<Color> = .None
+    let layout_master_path: Option<str> = .None
+    match layout_path {
+        .Some(layout_path_value) => {
+            let layout = parse_layout(mut p, layout_path_value)?
+            layout_placeholders = layout.placeholders
+            layout_background = layout.background
+            layout_master_path = layout.master_path
+        },
+        .None => {},
+    }
+    let master_path: Option<str> = match layout_master_path {
+        .Some(value) => .Some(value),
+        .None => first_relationship_kind(mut p, path, "/slideMaster")?,
+    }
+    let master_placeholders: Vec<PlaceholderInfo> = []
+    let use_cached: bool = match master_path {
+        .Some(master_path_value) => match p.master_path {
+            .Some(existing) => existing == master_path_value,
+            .None => false,
+        },
+        .None => true,
+    }
+    if use_cached {
+        let i: u64 = 0
+        while i < p.master_placeholders.len() {
+            master_placeholders.push(p.master_placeholders[i])
+            i += 1
+        }
+    } else {
+        match master_path {
+            .Some(master_path_value) => {
+                let master = parse_master(mut p, master_path_value)?
+                let i: u64 = 0
+                while i < master.placeholders.len() {
+                    master_placeholders.push(master.placeholders[i])
+                    i += 1
+                }
+            },
+            .None => {},
+        }
+    }
+
+    let slide_background: Option<Color> = .None
+    let c_sld = dom.child(root, "cSld")
+    match c_sld {
+        .Some(node) => slide_background = parse_background(dom, node, p.theme, p.color_map),
+        .None => {},
+    }
+    let background = match slide_background {
+        .Some(value) => value,
+        .None => match layout_background {
+            .Some(value) => value,
+            .None => match p.master_background {
+                .Some(value) => value,
+                .None => Color.white(),
+            },
+        },
+    }
+
+    let placeholders: Vec<PlaceholderInfo> = []
+    let i: u64 = 0
+    while i < layout_placeholders.len() {
+        placeholders.push(layout_placeholders[i])
+        i += 1
+    }
+    let i2: u64 = 0
+    while i2 < master_placeholders.len() {
+        placeholders.push(master_placeholders[i2])
+        i2 += 1
+    }
+
+    let shape_start: u32 = p.deck.shapes.len().to_u32()
+    let master_styles = p.master_styles
+
+    match c_sld {
+        .Some(node) => {
+            match dom.child(node, "spTree") {
+                .Some(tree) => {
+                    parse_shapes(
+                        mut p,
+                        dom,
+                        tree,
+                        Transform.identity(),
+                        relationships,
+                        placeholders,
+                        master_styles,
+                    )?
+                },
+                .None => {},
+            }
+        },
+        .None => {},
+    }
+
+    p.deck.slides.push(Slide {
+        background,
+        shape_start,
+        shape_count: p.deck.shapes.len().to_u32() - shape_start,
+    })
+}
+
+fn parse_background(
+    dom: Dom,
+    c_sld: u32,
+    theme: Theme,
+    color_map: ColorMap,
+) -> Option<Color> {
+    let bg = dom.child(c_sld, "bg")?
+    match dom.child(bg, "bgPr") {
+        .Some(bg_pr) => return parse_fill_children(dom, bg_pr, theme, color_map),
+        .None => {},
+    }
+    match dom.child(bg, "bgRef") {
+        .Some(bg_ref) => {
+            let children = dom.all_children(bg_ref)
+            if children.len() > 0 {
+                return parse_color_node(dom, children[0], theme, color_map)
+            }
+        },
+        .None => {},
+    }
+    .None
+}
+
+fn parse_shapes(
+    mut p: Parser,
+    dom: Dom,
+    container: u32,
+    transform: Transform,
+    relationships: Vec<Relationship>,
+    placeholders: Vec<PlaceholderInfo>,
+    master_styles: MasterStyles,
+) -> () fails { Error } {
+    let nodes = dom.all_children(container)
+
+    for node in nodes {
+        if p.deck.shapes.len() >= MAX_SHAPES {
+            fail .TooManyShapes
+        }
+        let name = dom.name(node)
+        if name == "sp" {
+            parse_sp(mut p, dom, node, transform, placeholders, master_styles)?
+        } else if name == "pic" {
+            parse_pic(mut p, dom, node, transform, relationships)?
+        } else if name == "graphicFrame" {
+            parse_graphic_frame(mut p, dom, node, transform, master_styles)?
+        } else if name == "grpSp" {
+            parse_group(
+                mut p,
+                dom,
+                node,
+                transform,
+                relationships,
+                placeholders,
+                master_styles,
+            )?
+        } else if name == "cxnSp" {
+            parse_connector(mut p, dom, node, transform)?
+        } else if name == "AlternateContent" {
+            let before = p.deck.shapes.len()
+            match dom.child(node, "Choice") {
+                .Some(choice) => {
+                    parse_shapes(
+                        mut p,
+                        dom,
+                        choice,
+                        transform,
+                        relationships,
+                        placeholders,
+                        master_styles,
+                    )?
+                },
+                .None => {},
+            }
+            if p.deck.shapes.len() == before {
+                match dom.child(node, "Fallback") {
+                    .Some(fallback) => {
+                        parse_shapes(
+                            mut p,
+                            dom,
+                            fallback,
+                            transform,
+                            relationships,
+                            placeholders,
+                            master_styles,
+                        )?
+                    },
+                    .None => {},
+                }
+            }
+        }
+    }
+}
+
+fn parse_sp(
+    mut p: Parser,
+    dom: Dom,
+    node: u32,
+    transform: Transform,
+    placeholders: Vec<PlaceholderInfo>,
+    master_styles: MasterStyles,
+) -> () fails { Error } {
+    let sp_pr = dom.child(node, "spPr")
+    let ph = dom.descendant(node, "ph")
+    let kind: PlaceholderKind = match ph {
+        .Some(ph_node) => placeholder_kind(dom.attr(ph_node, "type") ?? "body"),
+        .None => .Other,
+    }
+    let idx: Option<u32> = match ph {
+        .Some(ph_node) => match dom.attr(ph_node, "idx") {
+            .Some(value) => parse_u32(value),
+            .None => .None,
+        },
+        .None => .None,
+    }
+
+    let matches: Vec<u64> = []
+    let pi: u64 = 0
+    while pi < placeholders.len() {
+        let placeholder = placeholders[pi]
+        let matched: bool = match idx {
+            .Some(value) => match placeholder.idx {
+                .Some(other) => other == value,
+                .None => false,
+            },
+            .None => placeholder.kind == kind,
+        }
+        if matched {
+            matches.push(pi)
+        }
+        pi += 1
+    }
+
+    let x: f32 = 0.0
+    let y: f32 = 0.0
+    let width: f32 = 0.0
+    let height: f32 = 0.0
+    let rotation: f32 = 0.0
+    let mut_found: bool = false
+
+    match sp_pr {
+        .Some(node_pr) => {
+            match parse_rect_rotation(dom, node_pr, transform) {
+                .Some(values) => {
+                    x = values.0
+                    y = values.1
+                    width = values.2
+                    height = values.3
+                    rotation = values.4
+                    mut_found = true
+                },
+                .None => {},
+            }
+        },
+        .None => {},
+    }
+
+    if !mut_found {
+        for match_index in matches {
+            let placeholder = placeholders[match_index]
+            match placeholder.rect {
+                .Some(rect) => {
+                    let mapped = transform.map(rect)
+                    x = mapped.x / 12_700.0
+                    y = mapped.y / 12_700.0
+                    width = mapped.width / 12_700.0
+                    height = mapped.height / 12_700.0
+                    rotation = 0.0
+                    break
+                },
+                .None => {},
+            }
+        }
+    }
+
+    if width <= 0.0 || height <= 0.0 {
+        return
+    }
+
+    let styles = master_styles.for_kind(kind)
+    let mi: u64 = matches.len()
+    while mi > 0 {
+        mi -= 1
+        let placeholder = placeholders[matches[mi]]
+        let j: u64 = 0
+        while j < 9 {
+            styles[j] = styles[j].merge(placeholder.styles[j])
+            j += 1
+        }
+    }
+
+    let insets: Insets = Insets.default()
+    let anchor: Anchor = Anchor.Top
+    let mut_insets: bool = false
+    let mut_anchor: bool = false
+    for match_index in matches {
+        let placeholder = placeholders[match_index]
+        if !mut_insets {
+            match placeholder.insets {
+                .Some(value) => {
+                    insets = value
+                    mut_insets = true
+                },
+                .None => {},
+            }
+        }
+        if !mut_anchor {
+            match placeholder.anchor {
+                .Some(value) => {
+                    anchor = value
+                    mut_anchor = true
+                },
+                .None => {},
+            }
+        }
+    }
+
+    let geometry: Geometry = Geometry.Rect
+    match sp_pr {
+        .Some(node_pr) => {
+            match dom.child(node_pr, "prstGeom") {
+                .Some(geom) => {
+                    match dom.attr(geom, "prst") {
+                        .Some(preset) => geometry = geometry_from_preset(preset),
+                        .None => {},
+                    }
+                },
+                .None => {},
+            }
+        },
+        .None => {},
+    }
+
+    let fill: Option<Color> = .None
+    let mut_fill: bool = false
+    match sp_pr {
+        .Some(node_pr) => {
+            let children = dom.all_children(node_pr)
+            for child in children {
+                let child_name = dom.name(child)
+                if child_name == "solidFill" || child_name == "gradFill" || child_name == "noFill" {
+                    fill = parse_fill_element(dom, child, p.theme, p.color_map)
+                    mut_fill = true
+                    break
+                }
+            }
+        },
+        .None => {},
+    }
+    if !mut_fill {
+        fill = style_fill(dom, node, p.theme, p.color_map)
+    }
+
+    let line: Option<LineStyle> = .None
+    let mut_line: bool = false
+    match sp_pr {
+        .Some(node_pr) => {
+            match dom.child(node_pr, "ln") {
+                .Some(line_node) => {
+                    line = parse_line(dom, line_node, p.theme, p.color_map)
+                    mut_line = true
+                },
+                .None => {},
+            }
+        },
+        .None => {},
+    }
+    if !mut_line {
+        line = style_line(dom, node, p.theme, p.color_map)
+    }
+
+    let text: Option<TextBox> = .None
+    match dom.child(node, "txBody") {
+        .Some(body) => {
+            let parsed = parse_text_body(
+                mut p.deck,
+                dom,
+                body,
+                styles,
+                insets,
+                anchor,
+                p.theme,
+                p.color_map,
+            )?
+            match parsed {
+                .Some(value) => text = .Some(value),
+                .None => {},
+            }
+        },
+        .None => {},
+    }
+
+    p.deck.shapes.push(Shape {
+        x,
+        y,
+        width,
+        height,
+        rotation,
+        geometry,
+        fill,
+        line,
+        text,
+        image: .None,
+        image_crop: .None,
+        table: .None,
+    })
+}
+
+fn parse_pic(
+    mut p: Parser,
+    dom: Dom,
+    node: u32,
+    transform: Transform,
+    relationships: Vec<Relationship>,
+) -> () fails { Error } {
+    let values = match dom.child(node, "spPr") {
+        .Some(sp_pr) => match parse_rect_rotation(dom, sp_pr, transform) {
+            .Some(values) => values,
+            .None => return,
+        },
+        .None => return,
+    }
+
+    let blip = match dom.descendant(node, "blip") {
+        .Some(value) => value,
+        .None => return,
+    }
+    let embed = match dom.attr_qualified(blip, "r:embed") {
+        .Some(value) => value,
+        .None => return,
+    }
+    let rel = match find_relationship(relationships, embed) {
+        .Some(value) => value,
+        .None => return,
+    }
+    if rel.external {
+        return
+    }
+
+    let image_index = match add_media(mut p, rel.target)? {
+        .Some(value) => value,
+        .None => return,
+    }
+
+    let crop: Option<Crop> = .None
+    match dom.descendant(node, "srcRect") {
+        .Some(rect) => {
+            crop = .Some(Crop {
+                left: crop_value(dom.attr(rect, "l")),
+                top: crop_value(dom.attr(rect, "t")),
+                right: crop_value(dom.attr(rect, "r")),
+                bottom: crop_value(dom.attr(rect, "b")),
+            })
+        },
+        .None => {},
+    }
+
+    let line: Option<LineStyle> = .None
+    match dom.child(node, "spPr") {
+        .Some(sp_pr) => {
+            match dom.child(sp_pr, "ln") {
+                .Some(ln) => line = parse_line(dom, ln, p.theme, p.color_map),
+                .None => {},
+            }
+        },
+        .None => {},
+    }
+
+    p.deck.shapes.push(Shape {
+        x: values.0,
+        y: values.1,
+        width: values.2,
+        height: values.3,
+        rotation: values.4,
+        geometry: Geometry.Rect,
+        fill: .None,
+        line,
+        text: .None,
+        image: .Some(image_index),
+        image_crop: crop,
+        table: .None,
+    })
+}
+
+fn parse_graphic_frame(
+    mut p: Parser,
+    dom: Dom,
+    node: u32,
+    transform: Transform,
+    master_styles: MasterStyles,
+) -> () fails { Error } {
+    let values = match dom.child(node, "xfrm") {
+        .Some(xfrm) => match parse_rect_rotation(dom, xfrm, transform) {
+            .Some(values) => values,
+            .None => return,
+        },
+        .None => return,
+    }
+    let table_node = match dom.descendant(node, "tbl") {
+        .Some(value) => value,
+        .None => return,
+    }
+    let table_index = match parse_table(mut p, dom, table_node, values.2, values.3, master_styles)? {
+        .Some(value) => value,
+        .None => return,
+    }
+
+    p.deck.shapes.push(Shape {
+        x: values.0,
+        y: values.1,
+        width: values.2,
+        height: values.3,
+        rotation: values.4,
+        geometry: Geometry.Rect,
+        fill: .None,
+        line: .None,
+        text: .None,
+        image: .None,
+        image_crop: .None,
+        table: .Some(table_index),
+    })
+}
+
+fn parse_table(
+    mut p: Parser,
+    dom: Dom,
+    node: u32,
+    width: f32,
+    height: f32,
+    master_styles: MasterStyles,
+) -> Option<u32> fails { Error } {
+    let columns: Vec<f32> = []
+    match dom.child(node, "tblGrid") {
+        .Some(grid) => {
+            let grid_columns = dom.children(grid, "gridCol")
+            for column in grid_columns {
+                match emu(dom.attr(column, "w")) {
+                    .Some(value) => columns.push(value),
+                    .None => {},
+                }
+            }
+        },
+        .None => {},
+    }
+
+    let rows: Vec<f32> = []
+    let row_nodes = dom.children(node, "tr")
+    for row in row_nodes {
+        match emu(dom.attr(row, "h")) {
+            .Some(value) => rows.push(value),
+            .None => {},
+        }
+    }
+
+    if columns.len() == 0 || rows.len() == 0 {
+        return .None
+    }
+
+    let column_widths: Vec<f32> = []
+    if columns.len() == 1 && width > 0.0 {
+        column_widths.push(width)
+    } else {
+        for value in columns {
+            column_widths.push(value)
+        }
+    }
+    let row_heights: Vec<f32> = []
+    if rows.len() == 1 && height > 0.0 {
+        row_heights.push(height)
+    } else {
+        for value in rows {
+            row_heights.push(value)
+        }
+    }
+
+    let table_index: u32 = p.deck.tables.len().to_u32()
+    let cell_start: u32 = p.deck.cells.len().to_u32()
+    let styles = master_styles.other
+    let row_index: u32 = 0
+
+    for row in row_nodes {
+        let column_index: u32 = 0
+        let cells = dom.children(row, "tc")
+        for cell in cells {
+            let column_span: u32 = std.num.max(
+                match dom.attr(cell, "gridSpan") {
+                    .Some(value) => parse_u32(value) ?? 1u32,
+                    .None => 1u32,
+                },
+                1u32,
+            )
+            let row_span: u32 = std.num.max(
+                match dom.attr(cell, "rowSpan") {
+                    .Some(value) => parse_u32(value) ?? 1u32,
+                    .None => 1u32,
+                },
+                1u32,
+            )
+            let merged = match dom.attr(cell, "hMerge") {
+                .Some(value) => value == "1",
+                .None => false,
+            } || match dom.attr(cell, "vMerge") {
+                .Some(value) => value == "1",
+                .None => false,
+            }
+
+            if p.deck.cells.len() >= MAX_TABLE_CELLS {
+                fail .TooManyTableCells
+            }
+
+            if !merged {
+                let properties = dom.child(cell, "tcPr")
+                let fill: Option<Color> = match properties {
+                    .Some(props) => parse_fill_children(dom, props, p.theme, p.color_map),
+                    .None => .None,
+                }
+                let border_l: Option<LineStyle> = .None
+                let border_r: Option<LineStyle> = .None
+                let border_t: Option<LineStyle> = .None
+                let border_b: Option<LineStyle> = .None
+                match properties {
+                    .Some(props) => {
+                        match dom.child(props, "lnL") {
+                            .Some(ln) => border_l = parse_line(dom, ln, p.theme, p.color_map),
+                            .None => {},
+                        }
+                        match dom.child(props, "lnR") {
+                            .Some(ln) => border_r = parse_line(dom, ln, p.theme, p.color_map),
+                            .None => {},
+                        }
+                        match dom.child(props, "lnT") {
+                            .Some(ln) => border_t = parse_line(dom, ln, p.theme, p.color_map),
+                            .None => {},
+                        }
+                        match dom.child(props, "lnB") {
+                            .Some(ln) => border_b = parse_line(dom, ln, p.theme, p.color_map),
+                            .None => {},
+                        }
+                    },
+                    .None => {},
+                }
+
+                let text: Option<TextBox> = .None
+                match dom.child(cell, "txBody") {
+                    .Some(body) => {
+                        let parsed = parse_text_body(
+                            mut p.deck,
+                            dom,
+                            body,
+                            styles,
+                            Insets.default(),
+                            Anchor.Top,
+                            p.theme,
+                            p.color_map,
+                        )?
+                        match parsed {
+                            .Some(value) => text = .Some(value),
+                            .None => {},
+                        }
+                    },
+                    .None => {},
+                }
+
+                p.deck.cells.push(Cell {
+                    row: row_index,
+                    column: column_index,
+                    row_span,
+                    column_span,
+                    fill,
+                    border_l,
+                    border_r,
+                    border_t,
+                    border_b,
+                    text,
+                })
+            }
+
+            column_index += column_span
+        }
+        row_index += 1
+    }
+
+    p.deck.tables.push(Table {
+        cell_start,
+        cell_count: p.deck.cells.len().to_u32() - cell_start,
+        column_widths,
+        row_heights,
+    })
+
+    .Some(table_index)
+}
+
+fn parse_connector(
+    mut p: Parser,
+    dom: Dom,
+    node: u32,
+    transform: Transform,
+) -> () fails { Error } {
+    let values = match dom.child(node, "spPr") {
+        .Some(sp_pr) => match parse_rect_rotation(dom, sp_pr, transform) {
+            .Some(values) => values,
+            .None => return,
+        },
+        .None => return,
+    }
+
+    let line: Option<LineStyle> = .None
+    match dom.child(node, "spPr") {
+        .Some(sp_pr) => {
+            match dom.child(sp_pr, "ln") {
+                .Some(ln) => line = parse_line(dom, ln, p.theme, p.color_map),
+                .None => {},
+            }
+        },
+        .None => {},
+    }
+    if line is .None {
+        line = .Some(LineStyle {
+            color: Color.black(),
+            width: 1.0,
+            dash: .None,
+            arrow_head: false,
+            arrow_tail: false,
+        })
+    }
+
+    p.deck.shapes.push(Shape {
+        x: values.0,
+        y: values.1,
+        width: values.2,
+        height: values.3,
+        rotation: values.4,
+        geometry: Geometry.Line,
+        fill: .None,
+        line,
+        text: .None,
+        image: .None,
+        image_crop: .None,
+        table: .None,
+    })
+}
+
+fn parse_group(
+    mut p: Parser,
+    dom: Dom,
+    node: u32,
+    transform: Transform,
+    relationships: Vec<Relationship>,
+    placeholders: Vec<PlaceholderInfo>,
+    master_styles: MasterStyles,
+) -> () fails { Error } {
+    let group_transform: Transform = Transform.identity()
+    let mut_found: bool = false
+    match dom.child(node, "grpSpPr") {
+        .Some(grp_pr) => {
+            match dom.child(grp_pr, "xfrm") {
+                .Some(xfrm) => {
+                    let off = dom.child(xfrm, "off")
+                    let ext = dom.child(xfrm, "ext")
+                    let ch_off = dom.child(xfrm, "chOff")
+                    let ch_ext = dom.child(xfrm, "chExt")
+                    if off is .Some(_) && ext is .Some(_) && ch_off is .Some(_) && ch_ext is .Some(_) {
+                        let off_node = off ?? 0u32
+                        let ext_node = ext ?? 0u32
+                        let ch_off_node = ch_off ?? 0u32
+                        let ch_ext_node = ch_ext ?? 0u32
+                        let x = parse_f32(dom.attr(off_node, "x") ?? "") ?? 0.0
+                        let y = parse_f32(dom.attr(off_node, "y") ?? "") ?? 0.0
+                        let width = parse_f32(dom.attr(ext_node, "cx") ?? "") ?? 0.0
+                        let height = parse_f32(dom.attr(ext_node, "cy") ?? "") ?? 0.0
+                        let child_x = parse_f32(dom.attr(ch_off_node, "x") ?? "") ?? 0.0
+                        let child_y = parse_f32(dom.attr(ch_off_node, "y") ?? "") ?? 0.0
+                        let child_width = parse_f32(dom.attr(ch_ext_node, "cx") ?? "") ?? 0.0
+                        let child_height = parse_f32(dom.attr(ch_ext_node, "cy") ?? "") ?? 0.0
+                        if child_width != 0.0 && child_height != 0.0 {
+                            group_transform = Transform {
+                                sx: width / child_width,
+                                sy: height / child_height,
+                                tx: x - child_x * width / child_width,
+                                ty: y - child_y * height / child_height,
+                            }
+                            mut_found = true
+                        }
+                    }
+                },
+                .None => {},
+            }
+        },
+        .None => {},
+    }
+    let _ = mut_found
+
+    parse_shapes(
+        mut p,
+        dom,
+        node,
+        transform.compose(group_transform),
+        relationships,
+        placeholders,
+        master_styles,
+    )?
+}
+
+fn add_media(mut p: Parser, path: str) -> Option<u32> fails { Error } {
+    for cached in p.media_cache {
+        if cached.path == path {
+            return .Some(cached.index)
+        }
+    }
+
+    let bytes = package_read(mut p, path)?
+    let format: ImageFormat = if bytes.len() >= 8
+        && bytes[0] == 0x89u8
+        && bytes[1] == 'P'
+        && bytes[2] == 'N'
+        && bytes[3] == 'G'
+    {
+        .Png
+    } else if bytes.len() >= 2 && bytes[0] == 0xFFu8 && bytes[1] == 0xD8u8 {
+        .Jpeg
+    } else {
+        return .None
+    }
+
+    let caps = image.Caps { max_pixels: MAX_IMAGE_PIXELS, max_chunks: image.DEFAULT_MAX_CHUNKS }
+    let header = try {
+        image.inspect(bytes.view_of(), caps)?
+    } catch {
+        image.Error.PixelLimit { .. } => fail .ImageTooLarge,
+        image.Error.Unsupported => fail .InvalidPresentation,
+        image.Error.Malformed => fail .InvalidPresentation,
+    }
+    let _ = header
+
+    if p.deck.media_spans.len() >= MAX_IMAGES {
+        fail .TooManyImages
+    }
+
+    let start: u32 = p.deck.media.len().to_u32()
+    let len: u32 = bytes.len().to_u32()
+    p.deck.media.push_bytes(bytes.view_of())
+    p.deck.media_spans.push(MediaSpan { start, len, format })
+    let index: u32 = p.deck.media_spans.len().to_u32() - 1u32
+    p.media_cache.push(MediaRef { path: path.clone(), index })
+    .Some(index)
+}
+
+fn parse_rect_rotation(
+    dom: Dom,
+    node: u32,
+    transform: Transform,
+) -> Option<(f32, f32, f32, f32, f32)> {
+    let xfrm = if dom.name(node) == "xfrm" {
+        node
+    } else {
+        dom.child(node, "xfrm")?
+    }
+    let rect = parse_rect(dom, xfrm, transform)?
+    let rotation = match dom.attr(xfrm, "rot") {
+        .Some(value) => match parse_f32(value) {
+            .Some(v) => v / 60_000.0,
+            .None => 0.0,
+        },
+        .None => 0.0,
+    }
+
+    .Some((
+        rect.x / 12_700.0,
+        rect.y / 12_700.0,
+        rect.width / 12_700.0,
+        rect.height / 12_700.0,
+        rotation,
+    ))
+}
+
+fn parse_rect(dom: Dom, node: u32, transform: Transform) -> Option<Rect> {
+    let xfrm = if dom.name(node) == "xfrm" {
+        node
+    } else {
+        dom.child(node, "xfrm")?
+    }
+    let off = dom.child(xfrm, "off")?
+    let ext = dom.child(xfrm, "ext")?
+    let rect = Rect {
+        x: parse_f32(dom.attr(off, "x") ?? "")?,
+        y: parse_f32(dom.attr(off, "y") ?? "")?,
+        width: parse_f32(dom.attr(ext, "cx") ?? "")?,
+        height: parse_f32(dom.attr(ext, "cy") ?? "")?,
+    }
+
+    .Some(transform.map(rect))
+}
+
+fn geometry_from_preset(preset: str) -> Geometry {
+    if preset == "roundRect" {
+        .RoundRect
+    } else if preset == "ellipse" {
+        .Ellipse
+    } else if preset == "line" || preset == "straightConnector1" {
+        .Line
+    } else if preset == "triangle" || preset == "rtTriangle" {
+        .Triangle
+    } else if preset == "diamond" {
+        .Diamond
+    } else if preset == "parallelogram" {
+        .Parallelogram
+    } else if preset == "trapezoid" {
+        .Trapezoid
+    } else if preset == "hexagon" {
+        .Hexagon
+    } else if preset == "chevron" {
+        .Chevron
+    } else if preset == "rightArrow" {
+        .RightArrow
+    } else if preset == "leftArrow" {
+        .LeftArrow
+    } else if preset == "upArrow" {
+        .UpArrow
+    } else if preset == "downArrow" {
+        .DownArrow
+    } else if preset == "star5" {
+        .Star
+    } else {
+        .Rect
+    }
+}
+
+fn parse_line(dom: Dom, node: u32, theme: Theme, color_map: ColorMap) -> Option<LineStyle> {
+    if dom.child(node, "noFill") is .Some(_) {
+        return .None
+    }
+    let width = std.f32.max(emu(dom.attr(node, "w")) ?? 1.0, 0.25)
+    let color = parse_fill_children(dom, node, theme, color_map)?
+    let dash: Dash = .None
+    match dom.child(node, "prstDash") {
+        .Some(dash_node) => {
+            match dom.attr(dash_node, "val") {
+                .Some(value) => {
+                    if value == "dash" {
+                        dash = .Dash
+                    } else if value == "sysDash" {
+                        dash = .SysDash
+                    } else if value == "dot" || value == "sysDot" {
+                        dash = .Dot
+                    } else if value == "dashDot" {
+                        dash = .DashDot
+                    }
+                },
+                .None => {},
+            }
+        },
+        .None => {},
+    }
+    let arrow_head: bool = match dom.child(node, "headEnd") {
+        .Some(end) => match dom.attr(end, "type") {
+            .Some(value) => value != "none",
+            .None => false,
+        },
+        .None => false,
+    }
+    let arrow_tail: bool = match dom.child(node, "tailEnd") {
+        .Some(end) => match dom.attr(end, "type") {
+            .Some(value) => value != "none",
+            .None => false,
+        },
+        .None => false,
+    }
+
+    .Some(LineStyle { color, width, dash, arrow_head, arrow_tail })
+}
+
+fn style_fill(dom: Dom, node: u32, theme: Theme, color_map: ColorMap) -> Option<Color> {
+    let style = dom.child(node, "style")?
+    let reference = dom.child(style, "fillRef")?
+    match dom.attr(reference, "idx") {
+        .Some(value) => if value == "0" { return .None },
+        .None => {},
+    }
+    let children = dom.all_children(reference)
+    if children.len() == 0 {
+        return .None
+    }
+    parse_color_node(dom, children[0], theme, color_map)
+}
+
+fn style_line(dom: Dom, node: u32, theme: Theme, color_map: ColorMap) -> Option<LineStyle> {
+    let style = dom.child(node, "style")?
+    let reference = dom.child(style, "lnRef")?
+    match dom.attr(reference, "idx") {
+        .Some(value) => if value == "0" { return .None },
+        .None => {},
+    }
+    let color: Color = Color.black()
+    let children = dom.all_children(reference)
+    if children.len() > 0 {
+        match parse_color_node(dom, children[0], theme, color_map) {
+            .Some(value) => color = value,
+            .None => {},
+        }
+    }
+    .Some(LineStyle {
+        color,
+        width: 1.0,
+        dash: .None,
+        arrow_head: false,
+        arrow_tail: false,
+    })
+}
+
+fn crop_value(value: Option<str>) -> f32 {
+    match value {
+        .Some(text) => match parse_f32(text) {
+            .Some(v) => clamp_f32(v / 100_000.0, 0.0, 0.95),
+            .None => 0.0,
+        },
+        .None => 0.0,
+    }
+}

@@ -1,0 +1,51 @@
+namespace pptx_pdf_core;
+
+pub fn parse_f32(value: str) -> Option<f32> {
+    let parsed = std.num.parse_f64(value) catch {
+        std.Malformed => return .None,
+    }
+    .Some(parsed.to_f32())
+}
+
+pub fn parse_u64(value: str) -> Option<u64> {
+    let parsed = std.num.parse_u64(value) catch {
+        std.Malformed => return .None,
+        std.Overflow => return .None,
+    }
+    .Some(parsed)
+}
+
+pub fn parse_u32(value: str) -> Option<u32> {
+    match parse_u64(value) {
+        .Some(v) => .Some(v.to_u32()),
+        .None => .None,
+    }
+}
+
+pub fn ascii_lower(s: str) -> str {
+    let out: str = ""
+    for cp in s.chars() {
+        if cp >= 65u32 && cp <= 90u32 {
+            out.push_char(std.text.Char(cp + 32u32))
+        } else {
+            out.push_char(std.text.Char(cp))
+        }
+    }
+    out
+}
+
+pub fn clamp_f32(value: f32, low: f32, high: f32) -> f32 {
+    std.f32.min(std.f32.max(value, low), high)
+}
+
+pub fn ascii_upper(s: str) -> str {
+    let out: str = ""
+    for cp in s.chars() {
+        if cp >= 97u32 && cp <= 122u32 {
+            out.push_char(std.text.Char(cp - 32u32))
+        } else {
+            out.push_char(std.text.Char(cp))
+        }
+    }
+    out
+}

@@ -1,191 +1,138 @@
 /* @ts-self-types="./pptx_pdf_core.d.ts" */
 
-/**
- * @param {Uint8Array | number[]} bytes
- * @returns {Uint8Array}
- */
+const ERROR_MESSAGES = {
+  2: "This file is not a readable .pptx presentation.",
+  3: "This presentation is password-protected. Remove the password and save it as .pptx.",
+  4: "This presentation has no slides.",
+  5: "Presentations can have at most 300 slides.",
+  6: "This presentation has too many shapes to render (limit 20000).",
+  7: "This presentation has too many table cells to render (limit 20000).",
+  8: "This presentation has more than 200 images.",
+  9: "An image in this presentation is larger than 24 megapixels.",
+  10: "A part of this presentation is larger than 32 MB.",
+  11: "This presentation expands to more than 256 MB.",
+  12: "This presentation has more than 8 MB of text.",
+  13: "The PDF could not be written.",
+}
+
+let wasm = null
+let initPromise
+
+function finalize(instance) {
+  wasm = instance.exports
+  if (typeof wasm.__wasm_call_ctors === "function") wasm.__wasm_call_ctors()
+  return wasm
+}
+
+export function initSync(module) {
+  if (wasm !== null) return wasm
+  if (module !== undefined && Object.getPrototypeOf(module) === Object.prototype) {
+    ({ module } = module)
+  }
+  const bytes = module instanceof WebAssembly.Module ? module : new WebAssembly.Module(module)
+  return finalize(new WebAssembly.Instance(bytes, {}))
+}
+
+export default async function init(module_or_path) {
+  if (wasm !== null) return wasm
+  if (initPromise === undefined) {
+    initPromise = initOnce(module_or_path).catch((cause) => {
+      initPromise = undefined
+      throw cause
+    })
+  }
+  return initPromise
+}
+
+async function initOnce(module_or_path) {
+  if (
+    module_or_path !== undefined &&
+    Object.getPrototypeOf(module_or_path) === Object.prototype
+  ) {
+    ({ module_or_path } = module_or_path)
+  }
+  if (module_or_path === undefined) {
+    module_or_path = new URL("pptx_pdf_core_bg.wasm", import.meta.url)
+  }
+  if (
+    typeof module_or_path === "string" ||
+    (typeof Request === "function" && module_or_path instanceof Request) ||
+    (typeof URL === "function" && module_or_path instanceof URL)
+  ) {
+    const response = await fetch(module_or_path)
+    if (!response.ok) {
+      throw new Error(
+        `failed to fetch Wasm: ${response.status} ${response.statusText} fetching '${response.url}'`,
+      )
+    }
+    module_or_path = await response.arrayBuffer()
+  }
+  if (module_or_path instanceof WebAssembly.Module) {
+    return finalize(new WebAssembly.Instance(module_or_path, {}))
+  }
+  const { instance } = await WebAssembly.instantiate(module_or_path, {})
+  return finalize(instance)
+}
+
+function allocate(bytes) {
+  const size = bytes === 0 ? 1 : bytes
+  const ptr = wasm.blood_alloc(size, 1) >>> 0
+  if (ptr === 0) throw new Error("PPTX PDF wasm allocation failed")
+  return { ptr, size }
+}
+
 export function convert_pptx_to_pdf(bytes) {
-    const ptr0 = passArray8ToWasm0(bytes, wasm.__wbindgen_malloc);
-    const len0 = WASM_VECTOR_LEN;
-    const ret = wasm.convert_pptx_to_pdf(ptr0, len0);
-    if (ret[3]) {
-        throw takeFromExternrefTable0(ret[2]);
-    }
-    var v2 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
-    wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
-    return v2;
-}
-function __wbg_get_imports() {
-    const import0 = {
-        __proto__: null,
-        __wbindgen_generic_0000000000000001: function(arg0, arg1) {
-            // Cast intrinsic for `Ref(String) -> Externref`.
-            const ret = getStringFromWasm0(arg0, arg1);
-            return ret;
-        },
-        __wbindgen_init_externref_table: function() {
-            const table = wasm.__wbindgen_externrefs;
-            table.set(0, undefined);
-            table.set(1024, undefined);
-            table.set(1025, null);
-            table.set(1026, true);
-            table.set(1027, false);
-        },
-    };
-    return {
-        __proto__: null,
-        "./pptx_pdf_core_bg.js": import0,
-    };
-}
+  if (wasm === null) throw new Error("PPTX PDF wasm is not initialized")
 
-function getArrayU8FromWasm0(ptr, len) {
-    ptr = ptr >>> 0;
-    return getUint8ArrayMemory0().subarray(ptr / 1, ptr / 1 + len);
-}
+  const input = bytes instanceof Uint8Array ? bytes : Uint8Array.from(bytes)
+  const inputBuf = allocate(input.length)
+  const free = (buf) => wasm.blood_free(buf.ptr, buf.size)
 
-function getStringFromWasm0(ptr, len) {
-    ptr = ptr >>> 0;
-    return decodeText(getUint8ArrayMemory0().subarray(ptr, ptr + len));
-}
+  try {
+    new Uint8Array(wasm.memory.buffer, inputBuf.ptr, input.length).set(input)
 
-let cachedUint8ArrayMemory0 = null;
-function getUint8ArrayMemory0() {
-    if (cachedUint8ArrayMemory0 === null || cachedUint8ArrayMemory0.byteLength === 0) {
-        cachedUint8ArrayMemory0 = new Uint8Array(wasm.memory.buffer);
-    }
-    return cachedUint8ArrayMemory0;
-}
+    const run = (capacity) => {
+      const outputBuf = allocate(capacity)
+      let packed
 
-function passArray8ToWasm0(arg, malloc) {
-    const ptr = malloc(arg.length * 1, 1) >>> 0;
-    getUint8ArrayMemory0().set(arg, ptr / 1);
-    WASM_VECTOR_LEN = arg.length;
-    return ptr;
-}
+      try {
+        packed = wasm.convert_pptx_to_pdf(inputBuf.ptr, input.length, outputBuf.ptr, capacity)
+      } catch (cause) {
+        free(outputBuf)
+        throw cause
+      }
 
-function takeFromExternrefTable0(idx) {
-    const value = wasm.__wbindgen_externrefs.get(idx);
-    wasm.__externref_table_dealloc(idx);
-    return value;
-}
+      const value = typeof packed === "bigint" ? packed : BigInt(packed)
+      const status = Number(value >> 32n)
+      const amount = Number(value & 0xffffffffn)
 
-let cachedTextDecoder = new TextDecoder('utf-8', { ignoreBOM: true });
-cachedTextDecoder.decode();
-const MAX_SAFARI_DECODE_BYTES = 2146435072;
-let numBytesDecoded = 0;
-function decodeText(bytes) {
-    numBytesDecoded += bytes.length;
-    if (numBytesDecoded >= MAX_SAFARI_DECODE_BYTES) {
-        cachedTextDecoder = new TextDecoder('utf-8', { ignoreBOM: true });
-        cachedTextDecoder.decode();
-        numBytesDecoded = bytes.length;
-    }
-    return cachedTextDecoder.decode(bytes);
-}
+      if (status === 0) {
+        const result = new Uint8Array(wasm.memory.buffer, outputBuf.ptr, amount).slice()
+        free(outputBuf)
+        return { result }
+      }
 
-let WASM_VECTOR_LEN = 0;
+      free(outputBuf)
 
-let wasmModule, wasmInstance, wasm;
-function __wbg_finalize_init(instance, module) {
-    wasmInstance = instance;
-    wasm = instance.exports;
-    wasmModule = module;
-    cachedUint8ArrayMemory0 = null;
-    wasm.__wbindgen_start();
-    return wasm;
-}
+      if (status === 1) return { needed: amount }
 
-async function __wbg_load(module, imports) {
-    if (typeof Response === 'function' && module instanceof Response) {
-        if (!module.ok) {
-            throw new Error(`failed to fetch Wasm: ${module.status} ${module.statusText} fetching '${module.url}'`);
-        }
-
-        if (typeof WebAssembly.instantiateStreaming === 'function') {
-            try {
-                return await WebAssembly.instantiateStreaming(module, imports);
-            } catch (e) {
-                const validResponse = expectedResponseType(module.type);
-
-                if (validResponse && module.headers.get('Content-Type') !== 'application/wasm') {
-                    console.warn("`WebAssembly.instantiateStreaming` failed because your server does not serve Wasm with `application/wasm` MIME type. Falling back to `WebAssembly.instantiate` which is slower. Original error:\n", e);
-
-                } else { throw e; }
-            }
-        }
-
-        const bytes = await module.arrayBuffer();
-        return await WebAssembly.instantiate(bytes, imports);
-    } else {
-        const instance = await WebAssembly.instantiate(module, imports);
-
-        if (instance instanceof WebAssembly.Instance) {
-            return { instance, module };
-        } else {
-            return instance;
-        }
+      throw new Error(ERROR_MESSAGES[status] ?? "Could not convert this presentation.")
     }
 
-    function expectedResponseType(type) {
-        switch (type) {
-            case 'basic': case 'cors': case 'default': return true;
-        }
-        return false;
+    let capacity = Math.max(65536, input.length * 20 + 65536)
+    let outcome = run(capacity)
+
+    if (outcome.needed !== undefined) {
+      capacity = outcome.needed
+      outcome = run(capacity)
     }
+
+    if (outcome.result === undefined) {
+      throw new Error("Could not convert this presentation.")
+    }
+
+    return outcome.result
+  } finally {
+    free(inputBuf)
+  }
 }
-
-function initSync(module) {
-    if (wasm !== undefined) return wasm;
-
-
-    if (module !== undefined) {
-        if (Object.getPrototypeOf(module) === Object.prototype) {
-            ({module} = module)
-        } else {
-            console.warn('using deprecated parameters for `initSync()`; pass a single object instead')
-        }
-    }
-
-    const imports = __wbg_get_imports();
-    if (!(module instanceof WebAssembly.Module)) {
-        module = new WebAssembly.Module(module);
-    }
-    const instance = new WebAssembly.Instance(module, imports);
-    return __wbg_finalize_init(instance, module);
-}
-
-let __wbg_init_promise;
-async function __wbg_init(module_or_path) {
-    if (wasm !== undefined) return wasm;
-    if (__wbg_init_promise === undefined) {
-        __wbg_init_promise = __wbg_init_once(module_or_path);
-        __wbg_init_promise.catch(() => { __wbg_init_promise = undefined; });
-    }
-    return __wbg_init_promise;
-}
-
-async function __wbg_init_once(module_or_path) {
-
-    if (module_or_path !== undefined) {
-        if (Object.getPrototypeOf(module_or_path) === Object.prototype) {
-            ({module_or_path} = module_or_path)
-        } else {
-            console.warn('using deprecated parameters for the initialization function; pass a single object instead')
-        }
-    }
-
-    if (module_or_path === undefined) {
-        module_or_path = new URL('pptx_pdf_core_bg.wasm', import.meta.url);
-    }
-    const imports = __wbg_get_imports();
-
-    if (typeof module_or_path === 'string' || (typeof Request === 'function' && module_or_path instanceof Request) || (typeof URL === 'function' && module_or_path instanceof URL)) {
-        module_or_path = fetch(module_or_path);
-    }
-
-    const { instance, module } = await __wbg_load(await module_or_path, imports);
-
-    return __wbg_finalize_init(instance, module);
-}
-
-export { initSync, __wbg_init as default };

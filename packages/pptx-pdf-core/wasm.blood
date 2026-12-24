@@ -1,0 +1,46 @@
+namespace pptx_pdf_core;
+
+/// Returns `(status << 32) | value`: status 0 is success with the byte count in `value`,
+/// status 1 means the output buffer was too small and `value` is the required byte count,
+/// and status 2.. are typed conversion errors.
+@overflow(wrap)
+@export("convert_pptx_to_pdf")
+pub fn convert_export(bytes: [u8], mut output: [u8]) -> u64 {
+    let pdf = try {
+        convert(bytes)?
+    } catch {
+        Error.InvalidPresentation => return 2u64 << 32u64,
+        Error.EncryptedPresentation => return 3u64 << 32u64,
+        Error.NoSlides => return 4u64 << 32u64,
+        Error.TooManySlides => return 5u64 << 32u64,
+        Error.TooManyShapes => return 6u64 << 32u64,
+        Error.TooManyTableCells => return 7u64 << 32u64,
+        Error.TooManyImages => return 8u64 << 32u64,
+        Error.ImageTooLarge => return 9u64 << 32u64,
+        Error.PartTooLarge => return 10u64 << 32u64,
+        Error.PresentationTooLarge => return 11u64 << 32u64,
+        Error.TextTooLarge => return 12u64 << 32u64,
+        Error.PdfWriteFailed => return 13u64 << 32u64,
+    }
+
+    if pdf.len() > output.len() {
+        return (1u64 << 32u64) | pdf.len()
+    }
+
+    let _ = std.slice.copy_bytes(mut output, pdf.view_of())
+    pdf.len()
+}
+
+/// Keep-alive anchor for the `@export` set.
+@export("pptx_pdf_root")
+pub fn root(flag: u32) -> u32 {
+    if flag == 0x5050_5458 {
+        let _ = convert(b"") ?? []
+    }
+    0x5050_5458
+}
+
+pub fn convert(bytes: [u8]) -> Vec<u8> fails { Error } {
+    let deck = parse(bytes)?
+    render(deck)?
+}

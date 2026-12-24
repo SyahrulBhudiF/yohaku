@@ -1,0 +1,16 @@
+/// `pptx-pdf-core`: renders PowerPoint presentations into PDF pages.
+Package {
+    name: "pptx-pdf-core"
+    version: "0.1.0"
+    toolchain: "0.0.21"
+    src: "."
+    entry: "pptx_pdf_core.root"
+    caps: []
+    test_caps: []
+    deps: [
+        Dep { name: "image", source: .Blood },
+        Dep { name: "xml", source: .Blood },
+        Dep { name: "zip", source: .Blood },
+    ]
+    ffi: Ffi { symbols: ["convert_pptx_to_pdf", "pptx_pdf_root"] }
+}
