@@ -1,0 +1,247 @@
+/// Samples the dominant border colour and builds the matte matching rules.
+namespace background_removal_core;
+
+pub const MAX_SAMPLES: u64 = 2048
+pub const MIN_LOW: u32 = 8
+pub const MAX_LOW: u32 = 40
+pub const TIGHT_RANGE: u32 = 24
+pub const CHROMA_TOLERANCE: i32 = 16
+pub const SHADOW_RANGE: u32 = 96
+
+priv const BIN_SHIFT: u8 = 4
+priv const BIN_MASK: u8 = 15
+priv const BIN_COUNT: u64 = 4096
+priv const NOISE_RADIUS_SQ: u32 = 256
+
+@derive(Copy)
+pub struct Rgb {
+    r: u8
+    g: u8
+    b: u8
+}
+
+@derive(Copy)
+pub struct Background {
+    color: Rgb
+    tight_sq: i32
+    max_sq: i32
+    norm: u64
+    shadow_norm: u64
+    chroma_norm: u64
+}
+
+pub fn Background.new(color: Rgb, low: u32) -> Background {
+    let red: i32 = color.r.to_i32()
+    let green: i32 = color.g.to_i32()
+    let blue: i32 = color.b.to_i32()
+    let tight: i32 = (low + TIGHT_RANGE).to_i32()
+    let shadow: i32 = (low + SHADOW_RANGE).to_i32()
+    let shadow_sq: i32 = shadow * shadow
+    let chroma_sq: i32 = CHROMA_TOLERANCE * CHROMA_TOLERANCE
+    let norm: u64 = (red * red + green * green + blue * blue).to_u64()
+
+    Background {
+        color,
+        tight_sq: tight * tight,
+        max_sq: shadow_sq + chroma_sq,
+        norm,
+        shadow_norm: shadow_sq.to_u64() * norm,
+        chroma_norm: chroma_sq.to_u64() * norm,
+    }
+}
+
+/// A pixel matches the background when it is close to the sampled colour, or when it is a
+/// neutral shadow along the background colour ray. The chroma guard keeps light foreground
+/// colours near the background from being keyed out.
+pub fn Background.matches(bg: Background, data: [u8], index: u64) -> bool {
+    let color = bg.color
+    let dr: i32 = data[index].to_i32() - color.r.to_i32()
+    let dg: i32 = data[index + 1].to_i32() - color.g.to_i32()
+    let db: i32 = data[index + 2].to_i32() - color.b.to_i32()
+    let dist_sq: i32 = dr * dr + dg * dg + db * db
+
+    if dist_sq <= bg.tight_sq {
+        return true
+    }
+
+    if bg.norm == 0 || dist_sq > bg.max_sq {
+        return false
+    }
+
+    // Decompose d = p - b into components parallel and perpendicular to b.
+    // |d_parallel|^2 = (d . b)^2 / |b|^2 and |d_perp|^2 = |d|^2 - |d_parallel|^2.
+    let proj: i64 =
+        (dr * color.r.to_i32() + dg * color.g.to_i32() + db * color.b.to_i32()).to_i64()
+    let proj_sq: u64 = (proj * proj).to_u64()
+
+    proj_sq <= bg.shadow_norm
+        && (dist_sq.to_u64() * bg.norm) - proj_sq <= bg.chroma_norm
+}
+
+@inline
+priv fn bin(r: u8, g: u8, b: u8) -> u64 {
+    ((r >> BIN_SHIFT).to_u64() << 8)
+        | ((g >> BIN_SHIFT).to_u64() << 4)
+        | (b >> BIN_SHIFT).to_u64()
+}
+
+priv fn median_bucket(histogram: [u32], count: u32) -> u8 {
+    let target: u32 = count / 2
+    let seen: u32 = 0
+
+    for value in 0..histogram.len() {
+        seen += histogram[value]
+
+        if seen > target {
+            return value.to_u8()
+        }
+    }
+
+    BIN_MASK
+}
+
+priv fn percentile_90(histogram: [u32], count: u32) -> u32 {
+    let target: u32 = (count - 1) * 9 / 10
+    let seen: u32 = 0
+
+    for distance in 0..histogram.len() {
+        seen += histogram[distance]
+
+        if seen > target {
+            return distance.to_u32()
+        }
+    }
+
+    (histogram.len() - 1).to_u32()
+}
+
+@inline
+priv fn squared_distance(r: u8, g: u8, b: u8, color: Rgb) -> u32 {
+    let red: i32 = r.to_i32() - color.r.to_i32()
+    let green: i32 = g.to_i32() - color.g.to_i32()
+    let blue: i32 = b.to_i32() - color.b.to_i32()
+
+    (red * red + green * green + blue * blue).to_u32()
+}
+
+priv fn add_sample(
+    data: [u8],
+    width: u64,
+    x: u64,
+    y: u64,
+    mut rs: Vec<u8>,
+    mut gs: Vec<u8>,
+    mut bs: Vec<u8>,
+) {
+    let index: u64 = (y * width + x) * 4
+
+    rs.push(data[index])
+    gs.push(data[index + 1])
+    bs.push(data[index + 2])
+}
+
+pub fn sample_background(data: [u8], width: u64, height: u64) -> Background {
+    let perimeter: u64 = 2 * width + 2 * height.saturating_sub(2)
+    let raw_step: u64 = perimeter / MAX_SAMPLES
+    let step: u64 = if raw_step < 1 { 1 } else { raw_step }
+    let capacity: u64 = perimeter / step + 4
+    let rs: Vec<u8> = Vec.with_capacity(capacity)
+    let gs: Vec<u8> = Vec.with_capacity(capacity)
+    let bs: Vec<u8> = Vec.with_capacity(capacity)
+
+    let x: u64 = 0
+    while x < width {
+        add_sample(data, width, x, 0, mut rs, mut gs, mut bs)
+
+        if height > 1 {
+            add_sample(data, width, x, height - 1, mut rs, mut gs, mut bs)
+        }
+
+        x += step
+    }
+
+    let y: u64 = step
+    let y_end: u64 = height.saturating_sub(step)
+
+    while y < y_end {
+        add_sample(data, width, 0, y, mut rs, mut gs, mut bs)
+
+        if width > 1 {
+            add_sample(data, width, width - 1, y, mut rs, mut gs, mut bs)
+        }
+
+        y += step
+    }
+
+    if rs.len() == 0 {
+        return Background.new(Rgb { r: 255, g: 255, b: 255 }, MIN_LOW)
+    }
+
+    let bins: Vec<u32> = Vec.filled(BIN_COUNT, 0u32)
+    let mode: u64 = 0
+    let mode_count: u32 = 0
+
+    for index in 0..rs.len() {
+        let bucket: u64 = bin(rs[index], gs[index], bs[index])
+        let count: u32 = bins[bucket] + 1
+
+        bins[bucket] = count
+
+        if count > mode_count {
+            mode = bucket
+            mode_count = count
+        }
+    }
+
+    let reds: [u32; 16] = [0u32; 16]
+    let greens: [u32; 16] = [0u32; 16]
+    let blues: [u32; 16] = [0u32; 16]
+    let inliers: u32 = 0
+
+    for index in 0..rs.len() {
+        let r = rs[index]
+        let g = gs[index]
+        let b = bs[index]
+
+        if bin(r, g, b) == mode {
+            reds[(r & BIN_MASK).to_u64()] += 1
+            greens[(g & BIN_MASK).to_u64()] += 1
+            blues[(b & BIN_MASK).to_u64()] += 1
+            inliers += 1
+        }
+    }
+
+    let color = Rgb {
+        r: (((mode >> 8).to_u8()) << BIN_SHIFT) | median_bucket(reds[..], inliers),
+        g: ((((mode >> 4) & 0xF).to_u8()) << BIN_SHIFT) | median_bucket(greens[..], inliers),
+        b: (((mode & 0xF).to_u8()) << BIN_SHIFT) | median_bucket(blues[..], inliers),
+    }
+
+    let distances: [u32; 257] = [0u32; 257]
+    let noise_count: u32 = 0
+
+    for index in 0..rs.len() {
+        let distance = squared_distance(rs[index], gs[index], bs[index], color)
+
+        if distance <= NOISE_RADIUS_SQ {
+            distances[distance.to_u64()] += 1
+            noise_count += 1
+        }
+    }
+
+    if noise_count == 0 {
+        return Background.new(color, MIN_LOW)
+    }
+
+    let p90: u32 = percentile_90(distances[..], noise_count)
+    let raw_low: u32 = (p90.to_f64().sqrt() * 1.5 + 4.0).to_u32()
+    let low: u32 = if raw_low < MIN_LOW {
+        MIN_LOW
+    } else if raw_low > MAX_LOW {
+        MAX_LOW
+    } else {
+        raw_low
+    }
+
+    Background.new(color, low)
+}

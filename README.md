@@ -37,7 +37,7 @@ The benchmark fixtures live in `tests/**/*.bench.ts`. Run them with `pnpm bench`
 
 ## Development
 
-Requirements: Node.js 24 or newer, pnpm 12, and Rust with the `wasm32-unknown-unknown` target for rebuilding WebAssembly packages.
+Requirements: Node.js 24 or newer, pnpm 12, Rust with the `wasm32-unknown-unknown` target, and Blood 0.0.21 with Clang 16+ for rebuilding WebAssembly packages.
 
 ```sh
 pnpm install
@@ -48,17 +48,17 @@ pnpm test:run         # Unit tests
 pnpm verify:models    # Spock models and expected counterexamples
 pnpm build            # Production build
 pnpm bench            # Image codec benchmarks
-pnpm wasm:test        # Rust core tests
-pnpm wasm:build       # Rebuild generated Rust/WASM packages
+pnpm wasm:test        # Blood and Rust core tests
+pnpm wasm:build       # Rebuild generated Rust and Blood WASM packages
 ```
 
-Run one test file with `pnpm test:run tests/path/to/test.test.ts`. Read [AGENTS.md](AGENTS.md) and [.agents/CONTEXT.md](.agents/CONTEXT.md) before making architectural changes. Rust crates live under `packages/`; their generated browser packages are committed under `src/libs/wasm/` so the app build does not require Rust.
+Run one test file with `pnpm test:run tests/path/to/test.test.ts`. Read [AGENTS.md](AGENTS.md) and [.agents/CONTEXT.md](.agents/CONTEXT.md) before making architectural changes. Rust crates and Blood packages live under `packages/`; their generated browser packages are committed under `src/libs/wasm/` so the app build does not require either toolchain.
 
 [Formal model coverage](verification/coverage.md) lists the properties Spock checks for each tool. [Implementation contracts](verification/contracts.md) link to the Vitest tests that exercise real code.
 
 ## Architecture
 
-Yohaku is a TanStack Start application deployed to Cloudflare Workers with Alchemy. Feature pages and UI live in `src/features/`; routes stay thin. Client-side processing is organized behind Effect services. Image codecs use WebAssembly where appropriate, PDF rendering uses pdf.js, PDF assembly and spreadsheet export use focused Rust/WASM cores, and media conversion uses Mediabunny with browser-native decoding and a LAME WASM MP3 encoder in a worker. Public YouTube, Instagram, and Facebook link resolution uses a Rust/WASM adapter; the Worker only validates and streams allowlisted upstream requests. UI components use Base UI with Material Design 3 styling.
+Yohaku is a TanStack Start application deployed to Cloudflare Workers with Alchemy. Feature pages and UI live in `src/features/`; routes stay thin. Client-side processing is organized behind Effect services. Image codecs use WebAssembly where appropriate, PDF rendering uses pdf.js, PDF assembly and spreadsheet export use focused Rust/WASM cores, background removal uses a Blood/WASM matte, and media conversion uses Mediabunny with browser-native decoding and a LAME WASM MP3 encoder in a worker. Public YouTube, Instagram, and Facebook link resolution uses a Rust/WASM adapter; the Worker only validates and streams allowlisted upstream requests. UI components use Base UI with Material Design 3 styling.
 
 ## Deployment
 

@@ -1,0 +1,32 @@
+/// WebAssembly C-ABI exports. `[u8]` crosses the boundary as `(ptr, len)`.
+namespace background_removal_core;
+
+/// Writes the matte RGBA result into `output` and returns its length, or 0 when the input is
+/// invalid or has no border-connected background.
+@export("remove_background")
+pub fn remove_background_export(data: [u8], width: u32, height: u32, mut output: [u8]) -> u32 {
+    let result = remove_background(data, width, height)
+
+    if result.len() == 0 || result.len() > output.len() {
+        return 0
+    }
+
+    for index in 0..result.len() {
+        output[index] = result[index]
+    }
+
+    result.len().to_u32()
+}
+
+/// Keep-alive anchor for the `@export` set (a cdylib rooted at a function closes only over what
+/// that function calls).
+@export("background_removal_root")
+pub fn root(flag: u32) -> u32 {
+    if flag == 0x4247_524d {
+        let one: [u8; 4] = [0u8, 0, 0, 255]
+        let out: [u8; 4] = [0u8, 0, 0, 0]
+        let _ = remove_background_export(one, 1u32, 1u32, mut out)
+    }
+
+    0x4247_524d
+}

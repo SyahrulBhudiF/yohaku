@@ -26,5 +26,8 @@ repos
 # Rust build output
 packages/**/target
 
+# Blood compiler store
+.blood/
+
 # Quint model checker output
 _apalache-out/

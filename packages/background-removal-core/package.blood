@@ -1,0 +1,12 @@
+/// `background-removal-core`: non-AI studio-background matte compiled to WebAssembly.
+/// Freestanding: no host imports, no capabilities, no FFI symbols beyond its own exports.
+Package {
+    name: "background-removal-core"
+    version: "0.1.0"
+    toolchain: "0.0.21"
+    src: "."
+    entry: "background_removal_core.root"
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["remove_background", "background_removal_root"] }
+}

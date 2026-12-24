@@ -1,0 +1,254 @@
+/// Scanline background fill, matte feathering and edge despill.
+namespace background_removal_core;
+
+priv const UNVISITED: u8 = 0
+priv const BACKGROUND: u8 = 1
+priv const FOREGROUND: u8 = 2
+
+// Exact 3x3 box-blur values for k foreground pixels in {0..=9}: (k * 255) / 9.
+priv const MATTE_LUT: [u8; 10] = [0u8, 28, 56, 85, 113, 141, 170, 198, 226, 255]
+
+@derive(Copy)
+priv struct Span {
+    y: u64
+    left: u64
+    right: u64
+}
+
+@inline
+priv fn scan_row(
+    data: [u8],
+    mut mask: Vec<u8>,
+    mut stack: Vec<Span>,
+    width: u64,
+    y: u64,
+    start: u64,
+    end: u64,
+    background: Background,
+) {
+    let row: u64 = y * width
+    let x: u64 = start
+
+    while x < end {
+        let index: u64 = row + x
+
+        if mask[index] != UNVISITED {
+            x += 1
+            continue
+        }
+
+        if !background.matches(data, index * 4) {
+            mask[index] = FOREGROUND
+            x += 1
+            continue
+        }
+
+        let left: u64 = x
+
+        while left > 0 {
+            let prev: u64 = row + left - 1
+
+            if mask[prev] != UNVISITED {
+                break
+            }
+
+            if !background.matches(data, prev * 4) {
+                mask[prev] = FOREGROUND
+                break
+            }
+
+            left -= 1
+        }
+
+        let right: u64 = x + 1
+
+        while right < width {
+            let next: u64 = row + right
+
+            if mask[next] != UNVISITED {
+                break
+            }
+
+            if !background.matches(data, next * 4) {
+                mask[next] = FOREGROUND
+                break
+            }
+
+            right += 1
+        }
+
+        let fill_at: u64 = row + left
+        let fill_end: u64 = row + right
+
+        while fill_at < fill_end {
+            mask[fill_at] = BACKGROUND
+            fill_at += 1
+        }
+
+        stack.push(Span { y, left, right })
+        x = right
+    }
+}
+
+@inline
+priv fn despill(value: u8, background: u8, alpha: f32) -> u8 {
+    let inverse: f32 = 1.0 - alpha
+    let corrected: f32 = (value.to_f32() - inverse * background.to_f32()) / alpha
+
+    corrected.clamp(0.0, 255.0).to_u8()
+}
+
+@inline
+priv fn column_count(mask: [u8], top_row: u64, mid_row: u64, bot_row: u64, x: u64) -> u8 {
+    let count: u8 = 0
+
+    if mask[top_row + x] != BACKGROUND {
+        count += 1
+    }
+
+    if mask[mid_row + x] != BACKGROUND {
+        count += 1
+    }
+
+    if mask[bot_row + x] != BACKGROUND {
+        count += 1
+    }
+
+    count
+}
+
+/// Removes a uniform border-coloured background and returns a new RGBA buffer.
+/// Pixels connected to the dominant border colour, or to neutral shadows along
+/// that colour, become transparent; a one-pixel box blur feathers the matte and
+/// edge pixels are de-spilled against the sampled colour.
+pub fn remove_background(data: [u8], width: u32, height: u32) -> Vec<u8> {
+    let w: u64 = width.to_u64()
+    let h: u64 = height.to_u64()
+
+    if w == 0 || h == 0 {
+        return []
+    }
+
+    if w > std.u64.MAX / h {
+        return []
+    }
+
+    let pixels: u64 = w * h
+
+    if pixels > std.u64.MAX / 4 {
+        return []
+    }
+
+    let expected: u64 = pixels * 4
+
+    if data.len() < expected {
+        return []
+    }
+
+    let background = sample_background(data, w, h)
+    let mask: Vec<u8> = Vec.filled(pixels, UNVISITED)
+    let stack: Vec<Span> = Vec.with_capacity(if h > 64 { h } else { 64 })
+
+    scan_row(data, mut mask, mut stack, w, 0, 0, w, background)
+
+    if h > 1 {
+        scan_row(data, mut mask, mut stack, w, h - 1, 0, w, background)
+    }
+
+    let y: u64 = 1
+    let y_end: u64 = h.saturating_sub(1)
+
+    while y < y_end {
+        scan_row(data, mut mask, mut stack, w, y, 0, 1, background)
+
+        if w > 1 {
+            scan_row(data, mut mask, mut stack, w, y, w - 1, w, background)
+        }
+
+        y += 1
+    }
+
+    if stack.len() == 0 {
+        return []
+    }
+
+    while (try stack.pop()).ok() is .Some(span) {
+        if span.y > 0 {
+            scan_row(
+                data,
+                mut mask,
+                mut stack,
+                w,
+                span.y - 1,
+                span.left,
+                span.right,
+                background,
+            )
+        }
+
+        if span.y + 1 < h {
+            scan_row(
+                data,
+                mut mask,
+                mut stack,
+                w,
+                span.y + 1,
+                span.left,
+                span.right,
+                background,
+            )
+        }
+    }
+
+    let output: Vec<u8> = Vec.with_capacity(expected)
+
+    for index in 0..expected {
+        output.push(data[index])
+    }
+
+    let right_init: u64 = if w - 1 < 1 { w - 1 } else { 1 }
+
+    for row_y in 0..h {
+        let top_row: u64 = row_y.saturating_sub(1) * w
+        let mid_row: u64 = row_y * w
+        let bot_row: u64 = (if row_y + 1 < h { row_y + 1 } else { h - 1 }) * w
+
+        let left_col = column_count(mask, top_row, mid_row, bot_row, 0)
+        let mid_col = left_col
+        let right_col = column_count(mask, top_row, mid_row, bot_row, right_init)
+        let x: u64 = 0
+
+        while x < w {
+            let count: u64 = (left_col + mid_col + right_col).to_u64()
+
+            if count == 0 {
+                output[mid_row * 4 + x * 4 + 3] = 0
+            } else if count < 9 {
+                let base: u64 = mid_row * 4 + x * 4
+                let matte: u32 = MATTE_LUT[count].to_u32()
+                let original_alpha: u32 = data[base + 3].to_u32()
+
+                output[base + 3] = ((matte * original_alpha + 127) / 255).to_u8()
+
+                let normalized: f32 = matte.to_f32() / 255.0
+
+                output[base] = despill(data[base], background.color.r, normalized)
+                output[base + 1] = despill(data[base + 1], background.color.g, normalized)
+                output[base + 2] = despill(data[base + 2], background.color.b, normalized)
+            }
+
+            left_col = mid_col
+            mid_col = right_col
+
+            right_col = if x + 2 < w {
+                column_count(mask, top_row, mid_row, bot_row, x + 2)
+            } else {
+                mid_col
+            }
+
+            x += 1
+        }
+    }
+
+    output
+}

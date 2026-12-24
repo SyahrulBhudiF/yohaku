@@ -1,0 +1,200 @@
+namespace background_removal_core;
+
+priv fn rgba(width: u64, height: u64, colour: [u8; 3], centre: [u8; 3]) -> Vec<u8> {
+    let data: Vec<u8> = Vec.with_capacity(width * height * 4)
+
+    for y in 0..height {
+        for x in 0..width {
+            let inside =
+                x >= width / 3 && x < width * 2 / 3 && y >= height / 3 && y < height * 2 / 3
+            let pixel = if inside { centre } else { colour }
+
+            data.push(pixel[0])
+            data.push(pixel[1])
+            data.push(pixel[2])
+            data.push(255)
+        }
+    }
+
+    data
+}
+
+priv fn alpha_at(output: [u8], width: u64, x: u64, y: u64) -> u8 {
+    output[(y * width + x) * 4 + 3]
+}
+
+priv fn fill(mut data: Vec<u8>, width: u64, x: u64, y: u64, colour: [u8; 3]) {
+    let index: u64 = (y * width + x) * 4
+
+    data[index] = colour[0]
+    data[index + 1] = colour[1]
+    data[index + 2] = colour[2]
+}
+
+test "removes a uniform border and keeps the centre" {
+    let width: u64 = 9
+    let height: u64 = 9
+    let data = rgba(width, height, [250, 250, 250], [20, 20, 20])
+    let output = remove_background(data, width.to_u32(), height.to_u32())
+
+    assert output.len() == data.len()
+    assert output[3] == 0
+    assert output[(4 * width + 4) * 4 + 3] == 255
+}
+
+test "preserves the original alpha channel" {
+    let width: u64 = 7
+    let height: u64 = 7
+    let data = rgba(width, height, [245, 245, 245], [10, 10, 10])
+    let centre: u64 = (3 * width + 3) * 4
+
+    data[centre + 3] = 128
+
+    let output = remove_background(data, width.to_u32(), height.to_u32())
+
+    assert output[centre + 3] > 0
+    assert output[centre + 3] < 255
+}
+
+test "rejects a short buffer" {
+    let data: [u8; 8] = [0u8, 0, 0, 0, 0, 0, 0, 0]
+
+    assert remove_background(data, 2u32, 2u32).len() == 0
+}
+
+test "handles one pixel wide and tall images" {
+    let row: Vec<u8> = [255u8, 255, 255, 255, 20, 40, 60, 255, 255, 255, 255, 255]
+    let out_row = remove_background(row, 3u32, 1u32)
+
+    assert out_row.len() == row.len()
+    assert out_row[3] == 85
+    assert out_row[7] == 85
+    assert out_row[11] == 85
+
+    let col: Vec<u8> = [255u8, 255, 255, 255, 20, 40, 60, 255, 255, 255, 255, 255]
+    let out_col = remove_background(col, 1u32, 3u32)
+
+    assert out_col.len() == col.len()
+    assert out_col[3] == 85
+    assert out_col[7] == 85
+    assert out_col[11] == 85
+}
+
+test "chooses the dominant border colour when the subject touches the border" {
+    let width: u64 = 20
+    let height: u64 = 10
+    let shades: [u8; 9] = [120, 20, 30, 90, 10, 20, 60, 5, 10]
+    let data: Vec<u8> = Vec.filled(width * height * 4, 255u8)
+
+    for y in 0..height {
+        for x in 0..11 {
+            let shade = (x + y) % 3
+            let base: u64 = shade * 3
+            fill(mut data, width, x, y, [shades[base], shades[base + 1], shades[base + 2]])
+        }
+    }
+
+    let output = remove_background(data, width.to_u32(), height.to_u32())
+    assert alpha_at(output, width, 5, 5) == 255
+    assert alpha_at(output, width, 15, 5) == 0
+}
+
+test "keeps a light chromatic subject next to a white border" {
+    let width: u64 = 20
+    let height: u64 = 20
+    let data: Vec<u8> = Vec.filled(width * height * 4, 255u8)
+
+    for y in 4..16 {
+        for x in 0..8 {
+            fill(mut data, width, x, y, [245, 225, 195])
+        }
+    }
+
+    let output = remove_background(data, width.to_u32(), height.to_u32())
+    assert alpha_at(output, width, 4, 10) == 255
+    assert alpha_at(output, width, 15, 10) == 0
+}
+
+test "removes neutral shadows connected to the background" {
+    let width: u64 = 20
+    let height: u64 = 20
+    let data: Vec<u8> = Vec.filled(width * height * 4, 255u8)
+
+    for y in 4..16 {
+        for x in 14..20 {
+            fill(mut data, width, x, y, [200, 200, 200])
+        }
+    }
+
+    for y in 4..16 {
+        for x in 0..8 {
+            fill(mut data, width, x, y, [20, 40, 60])
+        }
+    }
+
+    let output = remove_background(data, width.to_u32(), height.to_u32())
+    assert alpha_at(output, width, 17, 10) == 0
+    assert alpha_at(output, width, 3, 10) == 255
+}
+
+test "fills winding concavities reaching from the border" {
+    // Thick C-shaped dark foreground with a narrow 1px corridor opening on the right
+    // leading into an interior cavity that must be reached by the scanline fill.
+    let width: u64 = 19
+    let height: u64 = 19
+    let data: Vec<u8> = Vec.filled(width * height * 4, 255u8)
+
+    for y in 2..17 {
+        for x in 2..17 {
+            let outer = y < 5 || y >= 14 || x < 5 || (x >= 14 && y != 9)
+
+            if outer {
+                fill(mut data, width, x, y, [20, 20, 20])
+            }
+        }
+    }
+
+    let output = remove_background(data, width.to_u32(), height.to_u32())
+    assert alpha_at(output, width, 9, 9) == 0
+    assert alpha_at(output, width, 3, 9) == 255
+}
+
+test "handles pure black background without dividing by zero" {
+    let width: u64 = 9
+    let height: u64 = 9
+    let data = rgba(width, height, [0, 0, 0], [220, 40, 40])
+    let output = remove_background(data, width.to_u32(), height.to_u32())
+    assert alpha_at(output, width, 0, 0) == 0
+    assert alpha_at(output, width, 4, 4) == 255
+}
+
+test "handles colored studio background and its darker shadow" {
+    let width: u64 = 20
+    let height: u64 = 20
+    let data: Vec<u8> = Vec.filled(width * height * 4, 255u8)
+
+    for y in 0..height {
+        for x in 0..width {
+            fill(mut data, width, x, y, [40, 120, 220])
+        }
+    }
+
+    // Darker shadow along the same blue ray (scale ~0.75)
+    for y in 4..16 {
+        for x in 13..20 {
+            fill(mut data, width, x, y, [30, 90, 165])
+        }
+    }
+
+    // Contrasting yellow subject
+    for y in 4..16 {
+        for x in 4..11 {
+            fill(mut data, width, x, y, [240, 210, 40])
+        }
+    }
+
+    let output = remove_background(data, width.to_u32(), height.to_u32())
+    assert alpha_at(output, width, 0, 0) == 0
+    assert alpha_at(output, width, 16, 10) == 0
+    assert alpha_at(output, width, 7, 10) == 255
+}

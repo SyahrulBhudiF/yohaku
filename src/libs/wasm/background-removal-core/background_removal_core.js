@@ -1,171 +1,97 @@
 /* @ts-self-types="./background_removal_core.d.ts" */
 
-/**
- * @param {Uint8Array | number[]} data
- * @param {number} width
- * @param {number} height
- * @returns {Uint8ClampedArray}
- */
+let wasm = null
+let initPromise
+
+function finalize(instance) {
+  wasm = instance.exports
+  if (typeof wasm.__wasm_call_ctors === "function") wasm.__wasm_call_ctors()
+  return wasm
+}
+
+export function initSync(module) {
+  if (wasm !== null) return wasm
+  if (module !== undefined && Object.getPrototypeOf(module) === Object.prototype) {
+    ({ module } = module)
+  }
+  const bytes = module instanceof WebAssembly.Module ? module : new WebAssembly.Module(module)
+  return finalize(new WebAssembly.Instance(bytes, {}))
+}
+
+export default async function init(module_or_path) {
+  if (wasm !== null) return wasm
+  if (initPromise === undefined) {
+    initPromise = initOnce(module_or_path).catch((cause) => {
+      initPromise = undefined
+      throw cause
+    })
+  }
+  return initPromise
+}
+
+async function initOnce(module_or_path) {
+  if (
+    module_or_path !== undefined &&
+    Object.getPrototypeOf(module_or_path) === Object.prototype
+  ) {
+    ({ module_or_path } = module_or_path)
+  }
+  if (module_or_path === undefined) {
+    module_or_path = new URL("background_removal_core_bg.wasm", import.meta.url)
+  }
+  if (
+    typeof module_or_path === "string" ||
+    (typeof Request === "function" && module_or_path instanceof Request) ||
+    (typeof URL === "function" && module_or_path instanceof URL)
+  ) {
+    const response = await fetch(module_or_path)
+    if (!response.ok) {
+      throw new Error(
+        `failed to fetch Wasm: ${response.status} ${response.statusText} fetching '${response.url}'`,
+      )
+    }
+    module_or_path = await response.arrayBuffer()
+  }
+  if (module_or_path instanceof WebAssembly.Module) {
+    return finalize(new WebAssembly.Instance(module_or_path, {}))
+  }
+  const { instance } = await WebAssembly.instantiate(module_or_path, {})
+  return finalize(instance)
+}
+
 export function remove_background(data, width, height) {
-    const val2 = +width;
-    const val3 = +height;
-    const ptr0 = passArray8ToWasm0(data, wasm.__wbindgen_malloc);
-    const len0 = WASM_VECTOR_LEN;
-    const ret = wasm.remove_background(ptr0, len0, val2, val3);
-    var v4 = getClampedArrayU8FromWasm0(ret[0], ret[1]).slice();
-    wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
-    return v4;
+  if (wasm === null) throw new Error("background removal wasm is not initialized")
+  const input =
+    data instanceof Uint8Array
+      ? data
+      : ArrayBuffer.isView(data)
+        ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+        : Uint8Array.from(data)
+  if (input.length === 0) return new Uint8ClampedArray(0)
+
+  const inputPtr = wasm.blood_alloc(input.length, 1) >>> 0
+  if (inputPtr === 0) throw new Error("background removal wasm allocation failed")
+  const outputPtr = wasm.blood_alloc(input.length, 1) >>> 0
+  if (outputPtr === 0) {
+    wasm.blood_free(inputPtr, input.length)
+    throw new Error("background removal wasm allocation failed")
+  }
+
+  try {
+    new Uint8Array(wasm.memory.buffer, inputPtr, input.length).set(input)
+    const length =
+      wasm.remove_background(
+        inputPtr,
+        input.length,
+        width,
+        height,
+        outputPtr,
+        input.length,
+      ) >>> 0
+    if (length === 0) return new Uint8ClampedArray(0)
+    return new Uint8ClampedArray(wasm.memory.buffer, outputPtr, length).slice()
+  } finally {
+    wasm.blood_free(inputPtr, input.length)
+    wasm.blood_free(outputPtr, input.length)
+  }
 }
-function __wbg_get_imports() {
-    const import0 = {
-        __proto__: null,
-        __wbindgen_init_externref_table: function() {
-            const table = wasm.__wbindgen_externrefs;
-            table.set(0, undefined);
-            table.set(1024, undefined);
-            table.set(1025, null);
-            table.set(1026, true);
-            table.set(1027, false);
-        },
-    };
-    return {
-        __proto__: null,
-        "./background_removal_core_bg.js": import0,
-    };
-}
-
-function getClampedArrayU8FromWasm0(ptr, len) {
-    ptr = ptr >>> 0;
-    return getUint8ClampedArrayMemory0().subarray(ptr / 1, ptr / 1 + len);
-}
-
-let cachedUint8ArrayMemory0 = null;
-function getUint8ArrayMemory0() {
-    if (cachedUint8ArrayMemory0 === null || cachedUint8ArrayMemory0.byteLength === 0) {
-        cachedUint8ArrayMemory0 = new Uint8Array(wasm.memory.buffer);
-    }
-    return cachedUint8ArrayMemory0;
-}
-
-let cachedUint8ClampedArrayMemory0 = null;
-function getUint8ClampedArrayMemory0() {
-    if (cachedUint8ClampedArrayMemory0 === null || cachedUint8ClampedArrayMemory0.byteLength === 0) {
-        cachedUint8ClampedArrayMemory0 = new Uint8ClampedArray(wasm.memory.buffer);
-    }
-    return cachedUint8ClampedArrayMemory0;
-}
-
-function passArray8ToWasm0(arg, malloc) {
-    const ptr = malloc(arg.length * 1, 1) >>> 0;
-    getUint8ArrayMemory0().set(arg, ptr / 1);
-    WASM_VECTOR_LEN = arg.length;
-    return ptr;
-}
-
-let WASM_VECTOR_LEN = 0;
-
-let wasmModule, wasmInstance, wasm;
-function __wbg_finalize_init(instance, module) {
-    wasmInstance = instance;
-    wasm = instance.exports;
-    wasmModule = module;
-    cachedUint8ArrayMemory0 = null;
-    cachedUint8ClampedArrayMemory0 = null;
-    wasm.__wbindgen_start();
-    return wasm;
-}
-
-async function __wbg_load(module, imports) {
-    if (typeof Response === 'function' && module instanceof Response) {
-        if (!module.ok) {
-            throw new Error(`failed to fetch Wasm: ${module.status} ${module.statusText} fetching '${module.url}'`);
-        }
-
-        if (typeof WebAssembly.instantiateStreaming === 'function') {
-            try {
-                return await WebAssembly.instantiateStreaming(module, imports);
-            } catch (e) {
-                const validResponse = expectedResponseType(module.type);
-
-                if (validResponse && module.headers.get('Content-Type') !== 'application/wasm') {
-                    console.warn("`WebAssembly.instantiateStreaming` failed because your server does not serve Wasm with `application/wasm` MIME type. Falling back to `WebAssembly.instantiate` which is slower. Original error:\n", e);
-
-                } else { throw e; }
-            }
-        }
-
-        const bytes = await module.arrayBuffer();
-        return await WebAssembly.instantiate(bytes, imports);
-    } else {
-        const instance = await WebAssembly.instantiate(module, imports);
-
-        if (instance instanceof WebAssembly.Instance) {
-            return { instance, module };
-        } else {
-            return instance;
-        }
-    }
-
-    function expectedResponseType(type) {
-        switch (type) {
-            case 'basic': case 'cors': case 'default': return true;
-        }
-        return false;
-    }
-}
-
-function initSync(module) {
-    if (wasm !== undefined) return wasm;
-
-
-    if (module !== undefined) {
-        if (Object.getPrototypeOf(module) === Object.prototype) {
-            ({module} = module)
-        } else {
-            console.warn('using deprecated parameters for `initSync()`; pass a single object instead')
-        }
-    }
-
-    const imports = __wbg_get_imports();
-    if (!(module instanceof WebAssembly.Module)) {
-        module = new WebAssembly.Module(module);
-    }
-    const instance = new WebAssembly.Instance(module, imports);
-    return __wbg_finalize_init(instance, module);
-}
-
-let __wbg_init_promise;
-async function __wbg_init(module_or_path) {
-    if (wasm !== undefined) return wasm;
-    if (__wbg_init_promise === undefined) {
-        __wbg_init_promise = __wbg_init_once(module_or_path);
-        __wbg_init_promise.catch(() => { __wbg_init_promise = undefined; });
-    }
-    return __wbg_init_promise;
-}
-
-async function __wbg_init_once(module_or_path) {
-
-    if (module_or_path !== undefined) {
-        if (Object.getPrototypeOf(module_or_path) === Object.prototype) {
-            ({module_or_path} = module_or_path)
-        } else {
-            console.warn('using deprecated parameters for the initialization function; pass a single object instead')
-        }
-    }
-
-    if (module_or_path === undefined) {
-        module_or_path = new URL('background_removal_core_bg.wasm', import.meta.url);
-    }
-    const imports = __wbg_get_imports();
-
-    if (typeof module_or_path === 'string' || (typeof Request === 'function' && module_or_path instanceof Request) || (typeof URL === 'function' && module_or_path instanceof URL)) {
-        module_or_path = fetch(module_or_path);
-    }
-
-    const { instance, module } = await __wbg_load(await module_or_path, imports);
-
-    return __wbg_finalize_init(instance, module);
-}
-
-export { initSync, __wbg_init as default };

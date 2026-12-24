@@ -67,8 +67,8 @@ with `pnpm repos:sync` (`.agents/setup` runs it). Never edit files under `repos/
 - `pnpm arch:check` — architecture invariants and review warnings
 - `pnpm test:run` — run tests once (vitest)
 - `pnpm bench` — run the image codec benchmarks
-- `pnpm wasm:build` — rebuild the Rust/WASM packages
-- `pnpm wasm:test` — run the Rust crate tests
+- `pnpm wasm:build` — rebuild the Rust and Blood WASM packages
+- `pnpm wasm:test` — run the Blood and Rust crate tests
 - `pnpm lint:fix` / `pnpm format` — auto-fix lint / format
 - Single test: `pnpm test:run tests/infrastructure/services/image-processor.test.ts`
 - Pre-commit (husky): `pnpm check && pnpm test:run` (`check` includes `arch:check`)
@@ -103,7 +103,7 @@ src/libs/utils/           Client and shared helpers
 src/libs/stores/          Cross-feature Zustand stores
 src/styles.css            M3 tokens (--md-*) mapped onto shadcn tokens
 tests/                    Mirrors src/ paths; tests/support/ holds shared fixtures
-packages/                 Rust/WASM cores (generated packages go under src/libs/wasm/)
+packages/                 Rust and Blood WASM cores (generated packages go under src/libs/wasm/)
 repos/                    Vendored upstream source (read-only)
 ```
 
@@ -183,12 +183,12 @@ export class MyService extends Context.Service<
 - Codec helpers live in `src/libs/utils/image-codec/` (detect, decode, encode,
   preload); `ImageProcessor` only orchestrates detect → decode → encode.
 - Background removal is non-AI. The only matte is
-  `packages/background-removal-core` (Rust/WASM): it samples the dominant border
+  `packages/background-removal-core` (Blood/WASM): it samples the dominant border
   colour, grows a border-connected mask within a tight colour tolerance, extends
   it along the background colour ray for neutral shadows, feathers it with a
   one-pixel box blur, and de-spills edge pixels. `background-removal-wasm.ts`
-  loads the 22 KB module; `background-removal-solid.ts` only decodes the image
-  and encodes the result. `background-removal-worker.ts` keeps the Rust path off
+  loads the 16 KB module; `background-removal-solid.ts` only decodes the image
+  and encodes the result. `background-removal-worker.ts` keeps the Blood path off
   the main thread. It targets uniform studio backgrounds; no model or JS matte
   fallback exists.
 - Image to SVG is an output option in the existing image converter, not a
@@ -201,7 +201,7 @@ export class MyService extends Context.Service<
   `soa-rs` `Soa<PageLayout>`. The browser path does not call pdf-lib; pdf-lib is
   only a test dependency for loading generated PDFs.
 - All three paths cap input at `MAX_IMAGE_PIXELS` (24 MP) where applicable and
-  process in memory; never upload the source image. Keep the Rust packages
+  process in memory; never upload the source image. Keep the WASM packages
   lazy-loaded.
 - Files are processed in memory and never uploaded or stored.
 - Node cannot fetch the codecs' `file://` wasm. Tests call

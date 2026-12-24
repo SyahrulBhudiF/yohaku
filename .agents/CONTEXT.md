@@ -52,7 +52,7 @@ Markdown, and downloads public YouTube, Instagram, or Facebook videos.
    tables. PowerPoint to PDF uses `pptx-pdf-core` to read the OOXML package and
    write one PDF page per slide, with flat shape/paragraph/run records and one
    text arena. Background removal uses a border-colour matte in a module worker,
-   backed by the `background-removal-core` Rust/WASM package, with no model or JS
+   backed by the `background-removal-core` Blood/WASM package, with no model or JS
    fallback. Image to SVG is an output option in the image converter and uses
    `imagetracerjs`; the Rust VTracer experiment was reverted for photographic
    quality. Local and public-media audio conversion use Mediabunny for demuxing
@@ -102,13 +102,13 @@ Markdown, and downloads public YouTube, Instagram, or Facebook videos.
     and forms are not preserved. Image to PDF embeds PNG and upright JPEG bytes
     as-is, and normalizes rotated JPEGs and other formats through
     `ImageProcessor` before `image-pdf-core` writes the pages.
-16. **Rust/WASM cores are narrow and committed.** Excel to PDF keeps parsing and
+16. **WASM cores are narrow and committed.** Excel to PDF keeps parsing and
     PDF writing in `packages/xlsx-pdf-core`; PowerPoint to PDF keeps package
-    parsing, layout, and PDF writing in `packages/pptx-pdf-core`; background removal keeps its matte
+    parsing, layout, and PDF writing in `packages/pptx-pdf-core`; background removal keeps its Blood matte
     in `packages/background-removal-core`; image-to-PDF assembly lives in
     `packages/image-pdf-core`; public media metadata resolution lives in
     `packages/social-media-core`; Video to GIF encoding lives in
     `packages/gif-core`. Generated packages under `src/libs/wasm/` are
-    committed so the app build does not need Rust. CI runs the crate tests. Run
-    `pnpm wasm:build` after changing any Rust source and `pnpm wasm:test` for
-    the native crate tests.
+    committed so the app build does not need Rust or Blood. CI runs the Blood
+    and crate tests. Run `pnpm wasm:build` after changing any core source and
+    `pnpm wasm:test` for the native tests.

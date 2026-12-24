@@ -23,7 +23,7 @@ const canvasToPng = (canvas: OffscreenCanvas | HTMLCanvasElement): Promise<Blob>
   })
 }
 
-/** Removes a uniform studio background with the Rust/WASM matte. */
+/** Removes a uniform studio background with the Blood/WASM matte. */
 export const removeSolidBackground = async (file: File): Promise<Blob> => {
   const image = await decodeImageCanvas(file, MAX_SIDE)
 
