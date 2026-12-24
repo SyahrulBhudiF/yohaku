@@ -1,34 +1,41 @@
 namespace social_media_core;
 
-priv fn field_opt(c: std.json.Cursor, key: str) -> Option<std.json.Cursor> {
+fn field_opt(c: std.json.Cursor, key: str) -> Option<std.json.Cursor> {
     let value = c.opt_field(key) catch {
         std.json.Bad { .. } => return .None,
     }
     value
 }
 
-priv fn cursor_str(c: std.json.Cursor) -> Option<str> {
+fn cursor_str(c: std.json.Cursor) -> Option<str> {
     let value = c.as_str() catch {
         std.json.Bad { .. } => return .None,
     }
     .Some(value)
 }
 
-priv fn cursor_u64(c: std.json.Cursor) -> Option<u64> {
+fn cursor_u64(c: std.json.Cursor) -> Option<u64> {
     let value = c.as_u64() catch {
         std.json.Bad { .. } => return .None,
     }
     .Some(value)
 }
 
-priv fn cursor_bool(c: std.json.Cursor) -> Option<bool> {
+fn cursor_bool(c: std.json.Cursor) -> Option<bool> {
     let value = c.as_bool() catch {
         std.json.Bad { .. } => return .None,
     }
     .Some(value)
 }
 
-priv fn cursor_u64_flex(c: std.json.Cursor) -> Option<u64> {
+fn cursor_f64(c: std.json.Cursor) -> Option<f64> {
+    let value = c.as_f64() catch {
+        std.json.Bad { .. } => return .None,
+    }
+    .Some(value)
+}
+
+fn cursor_u64_flex(c: std.json.Cursor) -> Option<u64> {
     let kind = c.kind() catch {
         std.json.Bad { .. } => return .None,
     }
@@ -42,21 +49,28 @@ priv fn cursor_u64_flex(c: std.json.Cursor) -> Option<u64> {
     }
 }
 
-priv fn str_field(c: std.json.Cursor, key: str) -> Option<str> {
+fn str_field(c: std.json.Cursor, key: str) -> Option<str> {
     match field_opt(c, key) {
         .Some(child) => cursor_str(child),
         .None => .None,
     }
 }
 
-priv fn u64_field(c: std.json.Cursor, key: str) -> Option<u64> {
+fn u64_field(c: std.json.Cursor, key: str) -> Option<u64> {
     match field_opt(c, key) {
         .Some(child) => cursor_u64_flex(child),
         .None => .None,
     }
 }
 
-priv fn bool_field(c: std.json.Cursor, key: str) -> Option<bool> {
+fn f64_field(c: std.json.Cursor, key: str) -> Option<f64> {
+    match field_opt(c, key) {
+        .Some(child) => cursor_f64(child),
+        .None => .None,
+    }
+}
+
+fn bool_field(c: std.json.Cursor, key: str) -> Option<bool> {
     match field_opt(c, key) {
         .Some(child) => cursor_bool(child),
         .None => .None,
@@ -112,10 +126,12 @@ priv fn format_container(base_mime: str) -> str {
 }
 
 priv fn append_format(mut out: std.bytes.Bytes, item: std.json.Cursor, mut count: u64) {
-    let url = match str_field(item, "url") {
-        .Some(value) => value,
-        .None => return,
+    let url_opt = str_field(item, "url")
+    let cipher_opt = str_field(item, "signatureCipher")
+    if url_opt is .None && cipher_opt is .None {
+        return
     }
+    let url = url_opt ?? ""
     let mime = str_field(item, "mimeType") ?? ""
     let base = mime.clone()
     match find_opt(mime, ";") {
@@ -170,6 +186,9 @@ priv fn append_format(mut out: std.bytes.Bytes, item: std.json.Cursor, mut count
     out.push_byte(',')
     push_json_key(mut out, "url")
     push_json_string(mut out, url)
+    out.push_byte(',')
+    push_json_key(mut out, "signature_cipher")
+    push_json_opt_string(mut out, cipher_opt)
     out.push_byte(',')
     push_json_key(mut out, "mime_type")
     push_json_string(mut out, mime)
@@ -266,14 +285,26 @@ pub fn resolve_youtube_json(player_json: [u8], video_id: str, webpage_url: str) 
     if status != "OK" {
         let reason = str_field(playability, "reason") ?? status
         let lowered = ascii_lower(reason)
-        if lowered.contains("bot") || lowered.contains("sign in to confirm") {
+        if lowered.contains("not a bot") || lowered.contains("bot") || lowered.contains("sign in to confirm") {
             return youtube_error("YouTube is asking for a bot check, so this link cannot be resolved right now.")
+        }
+        if status == "LOGIN_REQUIRED" {
+            return youtube_error("This video is age-restricted.")
+        }
+        if status == "ERROR" {
+            return youtube_error("This video is unavailable.")
+        }
+        if status == "LIVE_STREAM_OFFLINE" {
+            return youtube_error("This video is a live stream that is not currently live.")
         }
         if lowered.contains("age") {
             return youtube_error("This video is age-restricted.")
         }
         if lowered.contains("private") {
             return youtube_error("This video is private.")
+        }
+        if lowered.contains("country") || lowered.contains("geo") || lowered.contains("region") {
+            return youtube_error("This video is geo-blocked in this region.")
         }
         if lowered.contains("unavailable") || lowered.contains("removed") || lowered.contains("not found") || lowered.contains("gone") {
             return youtube_error("This video is unavailable.")

@@ -10,7 +10,7 @@ priv fn json_string_after(html: str, key: str, start: u64) -> Option<(u64, str)>
     let key_position = find_from_opt(html, key, start)?
     let after_key = html[key_position + key.len()..html.len()]
     let colon = find_opt(after_key, ":")?
-    let after_colon = after_key[colon + 1u64..after_key.len()]
+    let after_colon = after_key[colon + 1u64..after_key.len()].clone()
     let quote = find_opt(after_colon, "\"")?
     let content = after_colon[quote + 1u64..after_colon.len()]
     let end = find_opt(content, "\"")?
@@ -26,7 +26,7 @@ priv fn plain_json_string_after(html: str, key: str, start: u64) -> Option<str> 
     let key_position = find_from_opt(html, key, start)?
     let after_key = html[key_position + key.len()..html.len()]
     let colon = find_opt(after_key, ":")?
-    let after_colon = after_key[colon + 1u64..after_key.len()]
+    let after_colon = after_key[colon + 1u64..after_key.len()].clone()
     let quote = find_opt(after_colon, "\"")?
     let content = after_colon[quote + 1u64..after_colon.len()]
     let end = find_opt(content, "\"")?
@@ -37,7 +37,7 @@ priv fn json_number_after(html: str, key: str, start: u64) -> Option<u64> {
     let key_position = find_from_opt(html, key, start)?
     let after_key = html[key_position + key.len()..html.len()]
     let colon = find_opt(after_key, ":")?
-    let after_colon = after_key[colon + 1u64..after_key.len()]
+    let after_colon = after_key[colon + 1u64..after_key.len()].clone()
     let i: u64 = 0
     while i < after_colon.len() && (after_colon.byte(i) == ' ' || after_colon.byte(i) == '\t' || after_colon.byte(i) == '\n' || after_colon.byte(i) == '\r') {
         i += 1u64
@@ -255,5 +255,445 @@ pub fn resolve_instagram_json(html: str, final_url: str) -> str {
     out.push_str(",\"fps\":null,\"codec\":\"h264\"},")
     push_json_key(mut out, "audio")
     out.push_str("{\"codec\":\"aac\",\"bitrate\":null,\"sample_rate\":null,\"channels\":null}}]}")
+    std.bytes.to_str(out.view_of()) ?? ""
+}
+
+fn mpd_attr_value(attrs: str, name: str) -> Option<str> {
+    let i: u64 = 0
+    while i < attrs.len() {
+        while i < attrs.len() {
+            let b = attrs.byte(i)
+            if b == ' ' || b == '\t' || b == '\n' || b == '\r' {
+                i += 1
+            } else {
+                break
+            }
+        }
+        if i >= attrs.len() {
+            return .None
+        }
+        let key_start = i
+        while i < attrs.len() {
+            let b = attrs.byte(i)
+            if b == '=' || b == ' ' || b == '\t' || b == '\n' || b == '\r' {
+                break
+            }
+            i += 1
+        }
+        let key = attrs[key_start..i]
+        while i < attrs.len() && (attrs.byte(i) == ' ' || attrs.byte(i) == '\t') {
+            i += 1
+        }
+        if i >= attrs.len() || attrs.byte(i) != '=' {
+            continue
+        }
+        i += 1
+        while i < attrs.len() && (attrs.byte(i) == ' ' || attrs.byte(i) == '\t') {
+            i += 1
+        }
+        if i >= attrs.len() {
+            return .None
+        }
+        let quote = attrs.byte(i)
+        if quote != '"' && quote != '\'' {
+            continue
+        }
+        i += 1
+        let value_start = i
+        while i < attrs.len() && attrs.byte(i) != quote {
+            i += 1
+        }
+        let value = attrs[value_start..i]
+        if i < attrs.len() {
+            i += 1
+        }
+        if key == name {
+            return .Some(value.clone())
+        }
+    }
+    .None
+}
+
+fn xml_unescape_url(value: str) -> str {
+    let out = value.replace("&amp;", "&")
+    out = out.replace("&lt;", "<")
+    out = out.replace("&gt;", ">")
+    out = out.replace("&quot;", "\"")
+    out = out.replace("&#39;", "'")
+    out
+}
+
+fn parse_frame_rate(value: str) -> Option<f64> {
+    match find_opt(value, "/") {
+        .Some(at) => {
+            let num = parse_f64_opt(value[0u64..at])?
+            let den = parse_f64_opt(value[at + 1u64..value.len()])?
+            if den == 0.0 { .None } else { .Some(num / den) }
+        },
+        .None => parse_f64_opt(value),
+    }
+}
+
+fn parse_f64_opt(value: str) -> Option<f64> {
+    let parsed = std.num.parse_f64(value.trim()) catch {
+        std.Malformed => return .None,
+    }
+    .Some(parsed)
+}
+
+fn append_mpd_formats(mut out: std.bytes.Bytes, manifest: str, mut count: u64) {
+    let position: u64 = 0
+    loop {
+        let open = match find_from_opt(manifest, "<Representation", position) {
+            .Some(at) => at,
+            .None => break,
+        }
+        let after_open = manifest[open + "<Representation".len()..manifest.len()].clone()
+        let attr_end_rel = match find_opt(after_open, ">") {
+            .Some(at) => at,
+            .None => break,
+        }
+        let attr_end = open + "<Representation".len() + attr_end_rel
+        let attrs = manifest[open + "<Representation".len()..attr_end].clone()
+        let body_start = attr_end + 1u64
+        let close_rel = match find_from_opt(manifest, "</Representation>", body_start) {
+            .Some(at) => at,
+            .None => break,
+        }
+        let body = manifest[body_start..close_rel].clone()
+        position = close_rel + "</Representation>".len()
+
+        let base_url = match find_opt(body, "<BaseURL>") {
+            .Some(at) => {
+                let start = at + "<BaseURL>".len()
+                let rest = body[start..body.len()].clone()
+                match find_opt(rest, "</BaseURL>") {
+                    .Some(end) => xml_unescape_url(rest[0u64..end].trim().clone()),
+                    .None => continue,
+                }
+            },
+            .None => continue,
+        }
+        let mime_attr = mpd_attr_value(attrs, "mimeType")
+        let mime = match mime_attr {
+            .Some(value) => value,
+            .None => {
+                let file = match last_slash_index(base_url) {
+                    .Some(at) => base_url[at + 1u64..base_url.len()].clone(),
+                    .None => base_url.clone(),
+                }
+                if ascii_lower(file).contains("audio") {
+                    "audio/mp4"
+                } else {
+                    "video/mp4"
+                }
+            },
+        }
+        let codec = mpd_attr_value(attrs, "codecs") ?? ""
+        let bandwidth: Option<u64> = match mpd_attr_value(attrs, "bandwidth") {
+            .Some(value) => parse_u64_opt(value),
+            .None => .None,
+        }
+        let is_audio = mime.starts_with("audio/")
+        let width: Option<u64> = match mpd_attr_value(attrs, "width") {
+            .Some(value) => parse_u64_opt(value),
+            .None => .None,
+        }
+        let height: Option<u64> = match mpd_attr_value(attrs, "height") {
+            .Some(value) => parse_u64_opt(value),
+            .None => .None,
+        }
+        let fps: Option<f64> = match mpd_attr_value(attrs, "frameRate") {
+            .Some(value) => parse_frame_rate(value),
+            .None => .None,
+        }
+        let sample_rate: Option<u64> = match mpd_attr_value(attrs, "audioSamplingRate") {
+            .Some(value) => parse_u64_opt(value),
+            .None => .None,
+        }
+
+        if count > 0 {
+            out.push_byte(',')
+        }
+        out.push_byte('{')
+        push_json_key(mut out, "url")
+        push_json_string(mut out, base_url)
+        out.push_byte(',')
+        push_json_key(mut out, "mime_type")
+        push_json_string(mut out, mime)
+        out.push_byte(',')
+        push_json_key(mut out, "container")
+        if is_audio {
+            push_json_string(mut out, "M4a")
+        } else {
+            push_json_string(mut out, "Mp4")
+        }
+        out.push_str(",\"filesize\":null,")
+        push_json_key(mut out, "bitrate")
+        push_json_opt_u64(mut out, bandwidth)
+        out.push_str(",\"http_headers\":[],")
+        push_json_key(mut out, "video")
+        if is_audio {
+            out.push_str("null")
+        } else {
+            out.push_byte('{')
+            push_json_key(mut out, "width")
+            push_json_opt_u64(mut out, width)
+            out.push_byte(',')
+            push_json_key(mut out, "height")
+            push_json_opt_u64(mut out, height)
+            out.push_byte(',')
+            push_json_key(mut out, "fps")
+            push_json_opt_f64(mut out, fps)
+            out.push_byte(',')
+            push_json_key(mut out, "codec")
+            push_json_string(mut out, codec)
+            out.push_byte('}')
+        }
+        out.push_byte(',')
+        push_json_key(mut out, "audio")
+        if is_audio {
+            out.push_byte('{')
+            push_json_key(mut out, "codec")
+            push_json_string(mut out, codec)
+            out.push_byte(',')
+            push_json_key(mut out, "bitrate")
+            push_json_opt_u64(mut out, bandwidth)
+            out.push_byte(',')
+            push_json_key(mut out, "sample_rate")
+            push_json_opt_u64(mut out, sample_rate)
+            out.push_str(",\"channels\":null}")
+        } else {
+            out.push_str("null")
+        }
+        out.push_byte('}')
+        count += 1u64
+    }
+}
+
+fn last_slash_index(value: str) -> Option<u64> {
+    let i: u64 = value.len()
+    while i > 0 {
+        i -= 1
+        if value.byte(i) == '/' {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+fn append_instagram_progressive(
+    mut out: std.bytes.Bytes,
+    mut count: u64,
+    url: str,
+    width: Option<u64>,
+    height: Option<u64>,
+) {
+    if count > 0 {
+        out.push_byte(',')
+    }
+    out.push_byte('{')
+    push_json_key(mut out, "url")
+    push_json_string(mut out, url)
+    out.push_str(",\"mime_type\":\"video/mp4\",\"container\":\"Mp4\",\"filesize\":null,\"bitrate\":null,\"http_headers\":[],")
+    push_json_key(mut out, "video")
+    out.push_str("{\"width\":")
+    push_json_opt_u64(mut out, width)
+    out.push_str(",\"height\":")
+    push_json_opt_u64(mut out, height)
+    out.push_str(",\"fps\":null,\"codec\":\"\"},")
+    push_json_key(mut out, "audio")
+    out.push_str("{\"codec\":\"\",\"bitrate\":null,\"sample_rate\":null,\"channels\":null}}")
+    count += 1u64
+}
+
+priv struct InstaNode {
+    video_url: Option<str>
+    width: Option<u64>
+    height: Option<u64>
+    dash_manifest: Option<str>
+    duration: Option<f64>
+}
+
+fn read_insta_node(node: std.json.Cursor) -> InstaNode {
+    let width: Option<u64> = .None
+    let height: Option<u64> = .None
+    match field_opt(node, "dimensions") {
+        .Some(dims) => {
+            width = u64_field(dims, "width")
+            height = u64_field(dims, "height")
+        },
+        .None => {},
+    }
+    let dash_manifest: Option<str> = .None
+    match field_opt(node, "dash_info") {
+        .Some(dash) => dash_manifest = str_field(dash, "video_dash_manifest"),
+        .None => {},
+    }
+    InstaNode {
+        video_url: str_field(node, "video_url"),
+        width,
+        height,
+        dash_manifest,
+        duration: f64_field(node, "video_duration"),
+    }
+}
+
+pub fn resolve_instagram_graphql_json(json: [u8], code: str) -> str {
+    let root = std.json.Cursor.new(json)
+    let data = match field_opt(root, "data") {
+        .Some(value) => value,
+        .None => return instagram_error("Instagram returned no media data (login wall); retry with cookies"),
+    }
+    let media = match field_opt(data, "xdt_shortcode_media") {
+        .Some(value) => value,
+        .None => return instagram_error("Instagram returned no media data (login wall); retry with cookies"),
+    }
+
+    let node_data: Option<InstaNode> = .None
+    if bool_field(media, "is_video") ?? false {
+        node_data = .Some(read_insta_node(media))
+    } else {
+        match field_opt(media, "edge_sidecar_to_children") {
+            .Some(sidecar) => {
+                match field_opt(sidecar, "edges") {
+                    .Some(edges) => {
+                        let it = edges
+                        loop {
+                            let next = it.next_elem() catch {
+                                std.json.Bad { .. } => break,
+                            }
+                            match next {
+                                .Some(edge) => {
+                                    if node_data is .None {
+                                        match field_opt(edge, "node") {
+                                            .Some(node) => {
+                                                if bool_field(node, "is_video") ?? false {
+                                                    node_data = .Some(read_insta_node(node))
+                                                }
+                                            },
+                                            .None => {},
+                                        }
+                                    }
+                                },
+                                .None => break,
+                            }
+                        }
+                    },
+                    .None => {},
+                }
+            },
+            .None => {},
+        }
+    }
+    let video = match node_data {
+        .Some(value) => value,
+        .None => return instagram_error("post has no video (image-only post)"),
+    }
+
+    let formats = std.bytes.Bytes.with_capacity(2048)
+    let count: u64 = 0
+    match video.video_url {
+        .Some(url) => append_instagram_progressive(mut formats, mut count, url, video.width, video.height),
+        .None => {},
+    }
+    match video.dash_manifest {
+        .Some(manifest) => append_mpd_formats(mut formats, manifest, mut count),
+        .None => {},
+    }
+    if count == 0 {
+        return instagram_error("no playable formats in media data")
+    }
+
+    let caption: Option<str> = .None
+    match field_opt(media, "edge_media_to_caption") {
+        .Some(captions) => {
+            match field_opt(captions, "edges") {
+                .Some(edges) => {
+                    let it = edges
+                    let first = it.next_elem() catch {
+                        std.json.Bad { .. } => .None,
+                    }
+                    match first {
+                        .Some(edge) => {
+                            match field_opt(edge, "node") {
+                                .Some(node) => {
+                                    match str_field(node, "text") {
+                                        .Some(text) => {
+                                            if text.len() > 0 {
+                                                caption = .Some(text)
+                                            }
+                                        },
+                                        .None => {},
+                                    }
+                                },
+                                .None => {},
+                            }
+                        },
+                        .None => {},
+                    }
+                },
+                .None => {},
+            }
+        },
+        .None => {},
+    }
+    let title = match caption {
+        .Some(value) => value.clone(),
+        .None => "Instagram post ${code}",
+    }
+    let uploader: Option<str> = match field_opt(media, "owner") {
+        .Some(owner) => str_field(owner, "username"),
+        .None => .None,
+    }
+    let duration = video.duration
+    let duration_secs: u64 = 0
+    let duration_nanos: u64 = 0
+    let has_duration = false
+    match duration {
+        .Some(value) => {
+            if value >= 0.0 {
+                let secs_f = std.f64.floor(value)
+                duration_secs = secs_f.to_u64()
+                let frac = value - secs_f
+                duration_nanos = std.f64.round(frac * 1_000_000_000.0).to_u64()
+                has_duration = true
+            }
+        },
+        .None => {},
+    }
+
+    let out = std.bytes.Bytes.with_capacity(2048)
+    out.push_byte('{')
+    push_json_key(mut out, "id")
+    push_json_string(mut out, code)
+    out.push_byte(',')
+    push_json_key(mut out, "title")
+    push_json_string(mut out, title)
+    out.push_byte(',')
+    push_json_key(mut out, "description")
+    push_json_opt_string(mut out, caption)
+    out.push_byte(',')
+    push_json_key(mut out, "duration")
+    if has_duration {
+        out.push_str("{\"secs\":")
+        out.push_u64(duration_secs)
+        out.push_str(",\"nanos\":")
+        out.push_u64(duration_nanos)
+        out.push_byte('}')
+    } else {
+        out.push_str("null")
+    }
+    out.push_byte(',')
+    push_json_key(mut out, "uploader")
+    push_json_opt_string(mut out, uploader)
+    out.push_byte(',')
+    push_json_key(mut out, "webpage_url")
+    push_json_string(mut out, "https://www.instagram.com/p/${code}/")
+    out.push_str(",\"is_live\":false,")
+    push_json_key(mut out, "formats")
+    out.push_byte('[')
+    out.push_bytes(formats.view_of())
+    out.push_str("]}")
     std.bytes.to_str(out.view_of()) ?? ""
 }

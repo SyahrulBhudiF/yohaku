@@ -49,8 +49,9 @@ Markdown, and downloads public YouTube, Instagram, or Facebook videos.
    files load only when needed and the source PDF stays local. Excel to PDF uses the
    `xlsx-pdf-core` Blood/WASM package (`zip` + `xml`) that reads rows into a flat
    span arena and writes compressed PDF tables. Word to PDF uses the
-   `word-pdf-core` Blood/WASM package to parse `word/document.xml` and write
-   searchable text PDFs. PowerPoint to PDF uses the `pptx-pdf-core` Blood/WASM
+   `word-pdf-core` Blood/WASM package to render DOCX sections, styles, rich
+   runs, lists, tables, inline images, headers/footers, and page numbers into
+   PDF. PowerPoint to PDF uses the `pptx-pdf-core` Blood/WASM
    package to read the OOXML package and write one PDF page per slide, with flat
    shape/paragraph/run records and one text arena. Background removal uses a border-colour matte in a module worker,
    backed by the `background-removal-core` Blood/WASM package, with no model or JS
@@ -59,7 +60,9 @@ Markdown, and downloads public YouTube, Instagram, or Facebook videos.
    quality. Local and public-media audio conversion use Mediabunny for demuxing
    and browser-native decoding, with the LAME WASM encoder in a worker. Public
    YouTube, Instagram, and Facebook metadata is resolved by the `social-media-core`
-   Blood/WASM parser behind a browser fetch bridge. A same-origin Worker proxy
+   Blood/WASM parsers behind a browser fetch bridge (Facebook page/embed,
+   YouTube innertube with player cipher solving, Instagram GraphQL plus HTML
+   fallback). A same-origin Worker proxy
    forwards only allowlisted platform and CDN hosts, strips credentials,
    validates redirects, rate-limits requests, and streams downloads without
    storing media. Private or

@@ -1,6 +1,19 @@
 import { readFileSync } from "node:fs"
 
-import { Document, Packer, Paragraph } from "docx"
+import {
+  Document,
+  Footer,
+  Header,
+  ImageRun,
+  Packer,
+  PageNumber,
+  Paragraph,
+  Table,
+  TableCell,
+  TableRow,
+  TextRun,
+  WidthType,
+} from "docx"
 import { PDFDocument } from "pdf-lib"
 import { describe, expect, it } from "vitest"
 
@@ -43,5 +56,81 @@ describe("word-pdf-core", () => {
 
   it("returns a DOCX-specific error for invalid input", () => {
     expect(() => convert_docx_to_pdf(new Uint8Array([1, 2, 3]))).toThrow(/opening DOCX/)
+  })
+
+  it("renders headers, footers, tables, and page numbers", async () => {
+    const document = new Document({
+      sections: [
+        {
+          headers: { default: new Header({ children: [new Paragraph("Header text")] }) },
+          footers: {
+            default: new Footer({
+              children: [
+                new Paragraph({
+                  children: [
+                    new TextRun("Footer Page "),
+                    new TextRun({ children: [PageNumber.CURRENT] }),
+                    new TextRun(" of "),
+                    new TextRun({ children: [PageNumber.TOTAL_PAGES] }),
+                  ],
+                }),
+              ],
+            }),
+          },
+          children: [
+            new Table({
+              width: { size: 100, type: WidthType.PERCENTAGE },
+              rows: [
+                new TableRow({
+                  children: [
+                    new TableCell({ children: [new Paragraph("A1")] }),
+                    new TableCell({ children: [new Paragraph("B1")] }),
+                  ],
+                }),
+              ],
+            }),
+            new Paragraph("First page"),
+            new Paragraph({ text: "Second page", pageBreakBefore: true }),
+          ],
+        },
+      ],
+    })
+    const pdf = convert_docx_to_pdf(new Uint8Array(await Packer.toBuffer(document)))
+    const loaded = await PDFDocument.load(pdf)
+    const text = (await extractPdfText(pdf)).join(" ")
+
+    expect(loaded.getPageCount()).toBe(2)
+    expect(text).toContain("Header text")
+    expect(text).toContain("Footer")
+    expect(text).toContain("A1")
+    expect(text).toContain("B1")
+    expect(text).toContain("Page 1 of 2")
+    expect(text).toContain("Page 2 of 2")
+  })
+
+  it("embeds inline images", async () => {
+    const image = readFileSync(new URL("../../support/fixtures/palette.png", import.meta.url))
+    const document = new Document({
+      sections: [
+        {
+          children: [
+            new Paragraph({
+              children: [
+                new ImageRun({
+                  type: "png",
+                  data: image,
+                  transformation: { width: 100, height: 100 },
+                }),
+              ],
+            }),
+          ],
+        },
+      ],
+    })
+    const pdf = convert_docx_to_pdf(new Uint8Array(await Packer.toBuffer(document)))
+    const loaded = await PDFDocument.load(pdf)
+
+    expect(loaded.getPageCount()).toBe(1)
+    expect(new TextDecoder("latin1").decode(pdf)).toContain("/Subtype /Image")
   })
 })

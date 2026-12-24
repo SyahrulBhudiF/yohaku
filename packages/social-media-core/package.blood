@@ -13,6 +13,7 @@ Package {
             "resolve_facebook",
             "resolve_youtube",
             "resolve_instagram",
+            "resolve_instagram_graphql",
             "social_media_root",
         ]
     }

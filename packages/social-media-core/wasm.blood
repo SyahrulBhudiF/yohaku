@@ -48,6 +48,17 @@ pub fn resolve_instagram_export(
     copy_out(json, mut output)
 }
 
+@export("resolve_instagram_graphql")
+pub fn resolve_instagram_graphql_export(
+    graphql: [u8],
+    code: [u8],
+    mut output: [u8],
+) -> u64 {
+    let code_str = std.text.from_utf8_slice(code) ?? ""
+    let json = resolve_instagram_graphql_json(graphql, code_str)
+    copy_out(json, mut output)
+}
+
 /// Keep-alive anchor for the `@export` set.
 @export("social_media_root")
 pub fn root(flag: u32) -> u32 {
@@ -55,6 +66,7 @@ pub fn root(flag: u32) -> u32 {
         let _ = parse_page_json("", "")
         let _ = resolve_youtube_json(b"{}", "", "")
         let _ = resolve_instagram_json("", "")
+        let _ = resolve_instagram_graphql_json(b"{}", "")
     }
     0x534D_4544
 }

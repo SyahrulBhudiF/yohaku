@@ -1,0 +1,259 @@
+namespace word_pdf_core;
+
+/// Flat XML DOM arena built from Blood's streaming `xml.Scanner`.
+/// Nodes are stored in document pre-order, so a node's subtree is the run of
+/// later nodes with a greater depth.
+priv const NO_NODE: u32 = 0xFFFF_FFFFu32
+
+pub struct Attr {
+    pub name: str
+    pub value: str
+}
+
+pub struct Node {
+    pub name: str
+    pub parent: u32
+    pub depth: u32
+    pub attrs: Vec<Attr>
+    pub text: str
+}
+
+pub struct Dom {
+    pub nodes: Vec<Node>
+}
+
+pub fn Dom.new() -> Dom {
+    Dom { nodes: [] }
+}
+
+pub fn Dom.add(mut dom: Dom, name: str, parent: u32, depth: u32) -> u32 {
+    let index: u32 = dom.nodes.len().to_u32()
+    dom.nodes.push(Node {
+        name: name.clone(),
+        parent,
+        depth,
+        attrs: [],
+        text: "",
+    })
+    index
+}
+
+pub fn Dom.attr_push(mut dom: Dom, index: u32, name: str, value: str) {
+    let at: u64 = index.to_u64()
+    let slice = dom.nodes.items.slice_mut(at, at + 1u64)
+    slice[0].attrs.push(Attr { name: name.clone(), value: value.clone() })
+}
+
+pub fn Dom.append_text(mut dom: Dom, index: u32, part: str) {
+    let at: u64 = index.to_u64()
+    let slice = dom.nodes.items.slice_mut(at, at + 1u64)
+    slice[0].text.push(part)
+}
+
+pub fn Dom.parse(bytes: [u8]) -> Dom fails { Error } {
+    let scanner = xml.Scanner.new()
+    scanner.push(bytes)
+    scanner.finish()
+    let dom = Dom.new()
+    let stack: Vec<u32> = []
+
+    loop {
+        let step = try {
+            scanner.next()?
+        } catch {
+            _ => fail .InvalidDocx,
+        }
+
+        match step {
+            .Token { token } => {
+                let buf = scanner.buffer()
+                let kind = token.kind
+                if kind is .StartTag || kind is .EmptyTag {
+                    let parent: u32 = if stack.len() > 0 { stack[stack.len() - 1] } else { NO_NODE }
+                    let name = std.text.from_utf8_slice(token.local(buf)) ?? ""
+                    let index = dom.add(name, parent, stack.len().to_u32())
+                    let attrs = token.attrs(buf)
+                    loop {
+                        match attrs.next(buf) {
+                            .Some(attr) => {
+                                let attr_name = std.text.from_utf8_slice(attr.qualified(buf)) ?? ""
+                                let attr_value = attr.value(buf)
+                                dom.attr_push(index, attr_name, attr_value)
+                            },
+                            .None => break,
+                        }
+                    }
+                    if kind is .StartTag {
+                        stack.push(index)
+                    }
+                } else if kind is .EndTag {
+                    let local = std.text.from_utf8_slice(token.local(buf)) ?? ""
+                    if stack.len() == 0 {
+                        fail .InvalidDocx
+                    }
+                    let top: u32 = stack[stack.len() - 1]
+                    if dom.name(top) != local {
+                        fail .InvalidDocx
+                    }
+                    let _ = stack.pop() ?? 0u32
+                } else if kind is .Text {
+                    if stack.len() > 0 {
+                        let index = stack[stack.len() - 1]
+                        let text = xml.decode(token.content(buf))
+                        if text.len() > 0 {
+                            dom.append_text(index, text)
+                        }
+                    }
+                }
+            },
+            .NeedMore => break,
+            .Eof => break,
+        }
+    }
+
+    if stack.len() != 0 {
+        fail .InvalidDocx
+    }
+
+    dom
+}
+
+pub fn Dom.root(dom: Dom) -> u32 {
+    let _ = dom
+    0u32
+}
+
+pub fn Dom.name(dom: Dom, index: u32) -> str {
+    dom.nodes[index.to_u64()].name.clone()
+}
+
+pub fn Dom.depth(dom: Dom, index: u32) -> u32 {
+    dom.nodes[index.to_u64()].depth
+}
+
+pub fn Dom.parent(dom: Dom, index: u32) -> u32 {
+    dom.nodes[index.to_u64()].parent
+}
+
+pub fn Dom.text(dom: Dom, index: u32) -> str {
+    dom.nodes[index.to_u64()].text.clone()
+}
+
+pub fn Dom.attr_count(dom: Dom, index: u32) -> u64 {
+    dom.nodes[index.to_u64()].attrs.len()
+}
+
+fn attr_local_matches(qualified: str, name: str) -> bool {
+    if qualified == name {
+        return true
+    }
+
+    if qualified.len() <= name.len() + 1 {
+        return false
+    }
+
+    if !qualified.ends_with(name) {
+        return false
+    }
+
+    qualified.byte(qualified.len() - name.len() - 1u64) == ':'
+}
+
+pub fn Dom.attr(dom: Dom, index: u32, name: str) -> Option<str> {
+    let attrs = dom.nodes[index.to_u64()].attrs
+    let i: u64 = 0
+    while i < attrs.len() {
+        let attr = attrs[i]
+        if attr_local_matches(attr.name, name) {
+            return .Some(attr.value.clone())
+        }
+        i += 1
+    }
+    .None
+}
+
+pub fn Dom.attr_qualified(dom: Dom, index: u32, qualified: str) -> Option<str> {
+    let attrs = dom.nodes[index.to_u64()].attrs
+    let i: u64 = 0
+    while i < attrs.len() {
+        let attr = attrs[i]
+        if attr.name == qualified {
+            return .Some(attr.value.clone())
+        }
+        i += 1
+    }
+    .None
+}
+
+pub fn Dom.child(dom: Dom, parent: u32, name: str) -> Option<u32> {
+    let i: u64 = 0
+    while i < dom.nodes.len() {
+        let node = dom.nodes[i]
+        if node.parent == parent && node.name == name {
+            return .Some(i.to_u32())
+        }
+        i += 1
+    }
+    .None
+}
+
+pub fn Dom.children(dom: Dom, parent: u32, name: str) -> Vec<u32> {
+    let out: Vec<u32> = []
+    let i: u64 = 0
+    while i < dom.nodes.len() {
+        let node = dom.nodes[i]
+        if node.parent == parent && node.name == name {
+            out.push(i.to_u32())
+        }
+        i += 1
+    }
+    out
+}
+
+pub fn Dom.all_children(dom: Dom, parent: u32) -> Vec<u32> {
+    let out: Vec<u32> = []
+    let i: u64 = 0
+    while i < dom.nodes.len() {
+        if dom.nodes[i].parent == parent {
+            out.push(i.to_u32())
+        }
+        i += 1
+    }
+    out
+}
+
+pub fn Dom.descendant(dom: Dom, index: u32, name: str) -> Option<u32> {
+    if dom.nodes[index.to_u64()].name == name {
+        return .Some(index)
+    }
+    let base_depth: u32 = dom.nodes[index.to_u64()].depth
+    let i: u64 = index.to_u64() + 1u64
+    while i < dom.nodes.len() {
+        let node = dom.nodes[i]
+        if node.depth <= base_depth {
+            break
+        }
+        if node.name == name {
+            return .Some(i.to_u32())
+        }
+        i += 1
+    }
+    .None
+}
+
+pub fn Dom.descendants_named(dom: Dom, index: u32, name: str) -> Vec<u32> {
+    let out: Vec<u32> = []
+    let base_depth: u32 = dom.nodes[index.to_u64()].depth
+    let i: u64 = index.to_u64() + 1u64
+    while i < dom.nodes.len() {
+        let node = dom.nodes[i]
+        if node.depth <= base_depth {
+            break
+        }
+        if node.name == name {
+            out.push(i.to_u32())
+        }
+        i += 1
+    }
+    out
+}

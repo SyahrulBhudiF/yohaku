@@ -3,8 +3,28 @@
 const FACEBOOK_USER_AGENT =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
-const INSTAGRAM_USER_AGENT =
-  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+const YOUTUBE_WEB_CLIENT = {
+  name: "WEB",
+  version: "2.20240620.05.00",
+  nameId: 1,
+  userAgent:
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+  context: {},
+}
+
+const YOUTUBE_ANDROID_VR_CLIENT = {
+  name: "ANDROID_VR",
+  version: "1.60.19",
+  nameId: 28,
+  userAgent: "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12; GB) gzip",
+  context: {
+    androidSdkVersion: 32,
+    deviceMake: "Oculus",
+    deviceModel: "Quest 3",
+    osName: "Android",
+    osVersion: "12",
+  },
+}
 
 const YOUTUBE_IOS_CLIENT = {
   name: "IOS",
@@ -19,6 +39,14 @@ const YOUTUBE_IOS_CLIENT = {
   },
 }
 
+const YOUTUBE_TV_CLIENT = {
+  name: "TVHTML5",
+  version: "7.20250312.16.00",
+  nameId: 7,
+  userAgent: "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version",
+  context: {},
+}
+
 const YOUTUBE_ANDROID_CLIENT = {
   name: "ANDROID",
   version: "20.10.38",
@@ -31,7 +59,223 @@ const YOUTUBE_ANDROID_CLIENT = {
   },
 }
 
-const YOUTUBE_PLAYER_CLIENTS = [YOUTUBE_IOS_CLIENT, YOUTUBE_ANDROID_CLIENT]
+const YOUTUBE_PLAYER_CLIENTS = [
+  YOUTUBE_ANDROID_VR_CLIENT,
+  YOUTUBE_IOS_CLIENT,
+  YOUTUBE_TV_CLIENT,
+  YOUTUBE_ANDROID_CLIENT,
+]
+
+const INSTAGRAM_USER_AGENT =
+  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+const INSTAGRAM_APP_ID = "936619743392459"
+const INSTAGRAM_DOC_ID = "8845758582119845"
+
+const solvedYoutubePlayers = new Map()
+
+function balancedBraces(source) {
+  if (!source.startsWith("{")) return null
+  let depth = 0
+  let quote = null
+  let escaped = false
+  for (let index = 0; index < source.length; index += 1) {
+    const ch = source[index]
+    if (quote !== null) {
+      if (escaped) escaped = false
+      else if (ch === "\\") escaped = true
+      else if (ch === quote) quote = null
+      continue
+    }
+    if (ch === '"' || ch === "'" || ch === "`") {
+      quote = ch
+      continue
+    }
+    if (ch === "{") depth += 1
+    else if (ch === "}") {
+      depth -= 1
+      if (depth === 0) return source.slice(0, index + 1)
+    }
+  }
+  return null
+}
+
+function findFunctionDecl(js, name) {
+  for (const pattern of [
+    `var ${name}=function`,
+    `var ${name} =function`,
+    `var ${name}= function`,
+    `var ${name} = function`,
+    `${name}=function`,
+    `${name} = function`,
+    `function ${name}`,
+  ]) {
+    const pos = js.indexOf(pattern)
+    if (pos >= 0) return pos
+  }
+  return -1
+}
+
+function resolveFunctionBody(js, name) {
+  const decl = findFunctionDecl(js, name)
+  if (decl < 0) return null
+  const argStart = js.indexOf("(", decl)
+  if (argStart < 0) return null
+  const argEnd = js.indexOf(")", argStart)
+  if (argEnd < 0) return null
+  const arg = js.slice(argStart + 1, argEnd).trim()
+  const braceStart = js.indexOf("{", argEnd)
+  if (braceStart < 0) return null
+  const body = balancedBraces(js.slice(braceStart))
+  if (!body) return null
+  return { arg, inner: body.slice(1, -1) }
+}
+
+function bodyHasSplitJoinShape(inner, arg) {
+  const normalized = inner.replace(/\s+/g, "")
+  return (
+    normalized.includes(`${arg}=${arg}.split("")`) &&
+    normalized.includes(`return${arg}.join("")`)
+  )
+}
+
+function findObjectDecl(js, name) {
+  for (const pattern of [`var ${name}=`, `var ${name} =`, `${name}=`]) {
+    let from = 0
+    while (from < js.length) {
+      const pos = js.indexOf(pattern, from)
+      if (pos < 0) break
+      const before = pos === 0 ? "" : js.slice(Math.max(0, pos - 1), pos)
+      const okBefore = before === "" || !/[A-Za-z0-9_$]/.test(before)
+      const after = js.slice(pos + pattern.length)
+      if (okBefore && after.trimStart().startsWith("{")) return pos
+      from = pos + pattern.length
+    }
+  }
+  return -1
+}
+
+function extractVarObject(js, name) {
+  const pos = findObjectDecl(js, name)
+  if (pos < 0) return null
+  const braceStart = js.indexOf("{", pos)
+  if (braceStart < 0) return null
+  const body = balancedBraces(js.slice(braceStart))
+  if (!body) return null
+  return `var ${name}=${body};`
+}
+
+function emitSig(js, arg, inner) {
+  let emitted = ""
+  const seen = []
+  const helperRe = /([\w$]+)\.[\w$]+\(/g
+  let match
+  while ((match = helperRe.exec(inner))) {
+    const obj = match[1]
+    if (obj === arg || !obj || seen.includes(obj)) continue
+    seen.push(obj)
+    const decl = extractVarObject(js, obj)
+    if (decl) emitted += `${decl}\n`
+  }
+  return `${emitted}function sig(${arg}){${inner}}`
+}
+
+function extractSigSource(js) {
+  const callSitePatterns = [
+    /\.set\(\s*"(?:signature|sig)"\s*,\s*(?:encodeURIComponent\s*\(\s*)?([A-Za-z0-9$]+)\(/g,
+    /[A-Za-z0-9$]\s*=\s*([A-Za-z0-9$]+)\(\s*decodeURIComponent\(/g,
+    /&&\s*[A-Za-z0-9$]+\.set\([^,]+,\s*(?:encodeURIComponent\s*\(\s*)?([A-Za-z0-9$]+)\(/g,
+  ]
+  for (const re of callSitePatterns) {
+    let match
+    while ((match = re.exec(js))) {
+      const name = match[1]
+      if (!name || name === "decodeURIComponent" || name === "encodeURIComponent") continue
+      const body = resolveFunctionBody(js, name)
+      if (body && bodyHasSplitJoinShape(body.inner, body.arg)) {
+        return emitSig(js, body.arg, body.inner)
+      }
+    }
+  }
+
+  const headerRe = /function\s*\(\s*([\w$]+)\s*\)\s*\{/g
+  let match
+  while ((match = headerRe.exec(js))) {
+    const arg = match[1]
+    const braceStart = match.index + match[0].length - 1
+    const body = balancedBraces(js.slice(braceStart))
+    if (!body) continue
+    const inner = body.slice(1, -1)
+    if (bodyHasSplitJoinShape(inner, arg)) return emitSig(js, arg, inner)
+  }
+  return null
+}
+
+function findNsigDispatchArray(js) {
+  const patterns = [
+    /\.set\(\s*"n"\s*,\s*([A-Za-z0-9$]+)\[\d+\]\(/g,
+    /=\s*([A-Za-z0-9$]+)\[\d+\]\([A-Za-z0-9$]+\)/g,
+  ]
+  for (const re of patterns) {
+    const match = re.exec(js)
+    if (match) return match[1]
+  }
+  return null
+}
+
+function extractNsigSource(js) {
+  const arrayName = findNsigDispatchArray(js)
+  const tableRe = /var\s+([\w$]+)\s*=\s*\[\s*([\w$]+)\s*\]/g
+  const tables = [...js.matchAll(tableRe)]
+  let fnName = null
+  if (arrayName) {
+    for (const match of tables) {
+      if (match[1] === arrayName && findFunctionDecl(js, match[2]) >= 0) {
+        fnName = match[2]
+        break
+      }
+    }
+  }
+  if (!fnName) {
+    for (const match of tables) {
+      if (findFunctionDecl(js, match[2]) >= 0) {
+        fnName = match[2]
+        break
+      }
+    }
+  }
+  if (!fnName) return null
+  const body = resolveFunctionBody(js, fnName)
+  if (!body) return null
+  return `function nsig(${body.arg}){${body.inner}}`
+}
+
+function extractSignatureTimestamp(js) {
+  const match = /(?:signatureTimestamp|sts)\s*:\s*([0-9]{4,})/.exec(js)
+  return match ? Number(match[1]) : undefined
+}
+
+function compilePlayerJs(js) {
+  const sts = extractSignatureTimestamp(js)
+  let sig = null
+  let nsig = null
+  const sigSource = extractSigSource(js)
+  if (sigSource) {
+    try {
+      sig = new Function(`${sigSource}; return sig;`)()
+    } catch {
+      sig = null
+    }
+  }
+  const nsigSource = extractNsigSource(js)
+  if (nsigSource) {
+    try {
+      nsig = new Function(`${nsigSource}; return nsig;`)()
+    } catch {
+      nsig = null
+    }
+  }
+  return { sig, nsig, sts }
+}
 
 let wasm = null
 let initPromise
@@ -217,6 +461,92 @@ function parseInstagram(html, finalUrl) {
   return callJsonExport("resolve_instagram", [html, finalUrl])
 }
 
+function parseInstagramGraphql(graphqlText, code) {
+  return callJsonExport("resolve_instagram_graphql", [graphqlText, code])
+}
+
+function instagramClassify(url) {
+  try {
+    const parsed = new URL(url)
+    let host = parsed.hostname.toLowerCase()
+    if (host.startsWith("www.")) host = host.slice(4)
+    if (!(host === "instagram.com" || host.endsWith(".instagram.com"))) return null
+    const segments = parsed.pathname.split("/").filter(Boolean)
+    if (segments[0] === "share" && segments.length >= 2) {
+      return { kind: "share", path: `/${segments.join("/")}` }
+    }
+    let previous = null
+    for (const segment of segments) {
+      if (previous && ["p", "reel", "reels", "tv"].includes(previous) && /^[A-Za-z0-9_-]{5,}$/.test(segment)) {
+        return { kind: "post", code: segment }
+      }
+      previous = segment
+    }
+    return null
+  } catch {
+    return null
+  }
+}
+
+function instagramShortcodeFromUrl(url) {
+  try {
+    const segments = new URL(url).pathname.split("/").filter(Boolean)
+    let previous = null
+    for (const segment of segments) {
+      if (previous && ["p", "reel", "reels", "tv"].includes(previous) && /^[A-Za-z0-9_-]{5,}$/.test(segment)) {
+        return segment
+      }
+      previous = segment
+    }
+    return null
+  } catch {
+    return null
+  }
+}
+
+function urlHasNParam(url) {
+  try {
+    return new URL(url).searchParams.has("n")
+  } catch {
+    return false
+  }
+}
+
+function solveYoutubeFormat(format, player) {
+  let url = format.url
+  if (typeof format.signature_cipher === "string" && format.signature_cipher.length > 0) {
+    if (!player || !player.sig) return null
+    const params = new URLSearchParams(format.signature_cipher)
+    const s = params.get("s")
+    const baseUrl = params.get("url")
+    const sp = params.get("sp") || "signature"
+    if (!s || !baseUrl) return null
+    let solved
+    try {
+      solved = player.sig(s)
+    } catch {
+      return null
+    }
+    if (typeof solved !== "string") return null
+    const separator = baseUrl.includes("?") ? "&" : "?"
+    url = `${baseUrl}${separator}${sp}=${solved}`
+  }
+  if (!url) return null
+  if (urlHasNParam(url)) {
+    if (!player || !player.nsig) return null
+    try {
+      const parsed = new URL(url)
+      const solved = player.nsig(parsed.searchParams.get("n"))
+      if (typeof solved !== "string") return null
+      parsed.searchParams.set("n", solved)
+      url = parsed.toString()
+    } catch {
+      return null
+    }
+  }
+  return { ...format, url, signature_cipher: undefined }
+}
+
 export class MediaResolver {
   constructor(fetchBridge) {
     this.__fetch = fetchBridge
@@ -259,6 +589,68 @@ export class MediaResolver {
     return merged
   }
 
+  async __visitorData() {
+    if (this.__visitorDataPromise !== undefined) return this.__visitorDataPromise
+    this.__visitorDataPromise = (async () => {
+      try {
+        const response = await this.__request("https://www.youtube.com/youtubei/v1/visitor_id", {
+          method: "POST",
+          headers: {
+            accept: "application/json",
+            "content-type": "application/json",
+            "user-agent": YOUTUBE_WEB_CLIENT.userAgent,
+            "x-youtube-client-name": String(YOUTUBE_WEB_CLIENT.nameId),
+            "x-youtube-client-version": YOUTUBE_WEB_CLIENT.version,
+          },
+          body: JSON.stringify({
+            context: {
+              client: {
+                clientName: YOUTUBE_WEB_CLIENT.name,
+                clientVersion: YOUTUBE_WEB_CLIENT.version,
+                hl: "en",
+                gl: "US",
+              },
+            },
+          }),
+        })
+        if (!response.ok) return null
+        const data = JSON.parse(response.text)
+        const value = data?.responseContext?.visitorData
+        return typeof value === "string" ? value : null
+      } catch {
+        return null
+      }
+    })()
+    return this.__visitorDataPromise
+  }
+
+  async __solvedYoutubePlayer() {
+    try {
+      const iframe = await this.__request("https://www.youtube.com/iframe_api", {
+        method: "GET",
+        headers: { accept: "*/*", "user-agent": YOUTUBE_WEB_CLIENT.userAgent },
+      })
+      if (!iframe.ok) return null
+      const match = /player\\?\/([0-9a-fA-F]{8})\\?\//.exec(iframe.text)
+      if (!match) return null
+      const version = match[1]
+      if (solvedYoutubePlayers.has(version)) return solvedYoutubePlayers.get(version)
+      const response = await this.__request(
+        `https://www.youtube.com/s/player/${version}/player_ias.vflset/en_US/base.js`,
+        {
+          method: "GET",
+          headers: { accept: "*/*", "user-agent": YOUTUBE_WEB_CLIENT.userAgent },
+        },
+      )
+      if (!response.ok) return null
+      const solved = compilePlayerJs(response.text)
+      solvedYoutubePlayers.set(version, solved)
+      return solved
+    } catch {
+      return null
+    }
+  }
+
   async __resolveYoutube(url) {
     let videoId = null
     try {
@@ -267,39 +659,70 @@ export class MediaResolver {
       videoId = null
     }
     if (!videoId) throw new Error("Unsupported URL: no video id.")
+    const player = await this.__solvedYoutubePlayer()
+    const visitorData = await this.__visitorData()
     let firstError = null
     for (const client of YOUTUBE_PLAYER_CLIENTS) {
-      const response = await this.__request("https://www.youtube.com/youtubei/v1/player", {
-        method: "POST",
-        headers: {
-          accept: "application/json",
-          "content-type": "application/json",
-          "user-agent": client.userAgent,
-          "x-youtube-client-name": String(client.nameId),
-          "x-youtube-client-version": client.version,
-        },
-        body: JSON.stringify({
-          videoId,
-          context: {
-            client: {
-              clientName: client.name,
-              clientVersion: client.version,
-              hl: "en",
-              gl: "US",
-              ...client.context,
-            },
+      const clientContext = {
+        clientName: client.name,
+        clientVersion: client.version,
+        hl: "en",
+        gl: "US",
+        ...client.context,
+      }
+      if (
+        client === YOUTUBE_ANDROID_VR_CLIENT &&
+        typeof visitorData === "string" &&
+        visitorData.length > 0
+      ) {
+        clientContext.visitorData = visitorData
+      }
+      const body = {
+        videoId,
+        context: { client: clientContext },
+        contentCheckOk: true,
+        racyCheckOk: true,
+      }
+      if (player && player.sts !== undefined) {
+        body.playbackContext = { contentPlaybackContext: { signatureTimestamp: player.sts } }
+      }
+      let response
+      try {
+        response = await this.__request("https://www.youtube.com/youtubei/v1/player", {
+          method: "POST",
+          headers: {
+            accept: "application/json",
+            "content-type": "application/json",
+            "user-agent": client.userAgent,
+            "x-youtube-client-name": String(client.nameId),
+            "x-youtube-client-version": client.version,
           },
-          contentCheckOk: true,
-          racyCheckOk: true,
-        }),
-      })
+          body: JSON.stringify(body),
+        })
+      } catch (cause) {
+        if (!firstError) firstError = cause instanceof Error ? cause.message : String(cause)
+        continue
+      }
       if (!response.ok) {
         if (!firstError) firstError = `YouTube rejected this request (HTTP ${response.status}).`
         continue
       }
       const result = parseYoutube(response.text, videoId, url)
-      if (!result.error) return result
-      if (!firstError) firstError = result.error
+      if (result.error) {
+        if (!firstError) firstError = result.error
+        continue
+      }
+      const formats = []
+      for (const format of result.formats) {
+        const solved = solveYoutubeFormat(format, player)
+        if (solved && solved.url) formats.push(solved)
+      }
+      if (formats.length === 0) {
+        if (!firstError) firstError = "No playable formats were found for this video."
+        continue
+      }
+      for (const format of formats) delete format.signature_cipher
+      return { ...result, formats }
     }
     throw new Error(firstError || "YouTube could not resolve this video.")
   }
@@ -309,17 +732,65 @@ export class MediaResolver {
       accept: "text/html,application/xhtml+xml",
       "accept-language": "en-US,en;q=0.9",
       "user-agent": INSTAGRAM_USER_AGENT,
-      "x-ig-app-id": "936619743392459",
+      "x-ig-app-id": INSTAGRAM_APP_ID,
     }
-    let pageError = null
     let finalUrl = url
-    const page = await this.__request(url, { method: "GET", headers })
+    let graphqlError = null
+    let pageError = null
+    const classified = instagramClassify(url)
+    let code = classified?.kind === "post" ? classified.code : null
+    if (classified?.kind === "share") {
+      const share = await this.__request(`https://www.instagram.com${classified.path}`, {
+        method: "GET",
+        headers,
+      })
+      if (share.ok) {
+        finalUrl = share.finalUrl
+        code = instagramShortcodeFromUrl(finalUrl)
+        if (!code) graphqlError = `share link did not resolve to a post: ${finalUrl}`
+      } else {
+        pageError = `Instagram rejected this request (HTTP ${share.status}).`
+      }
+    }
+    if (code) {
+      const variables = JSON.stringify({
+        shortcode: code,
+        fetch_tagged_user_count: null,
+        hoisted_comment_id: null,
+        hoisted_reply_id: null,
+      })
+      const body = `variables=${encodeURIComponent(variables)}&server_timestamps=true&doc_id=${INSTAGRAM_DOC_ID}`
+      const response = await this.__request("https://www.instagram.com/graphql/query", {
+        method: "POST",
+        headers: {
+          "user-agent": INSTAGRAM_USER_AGENT,
+          "content-type": "application/x-www-form-urlencoded",
+          "x-ig-app-id": INSTAGRAM_APP_ID,
+          "x-fb-lsd": "AVqbxe3J_YA",
+          "x-asbd-id": "129477",
+          accept: "*/*",
+        },
+        body,
+      })
+      if (response.status === 404) throw new Error(`post ${code} not found`)
+      if (response.status === 400 || response.status === 401 || response.status === 403) {
+        graphqlError = `Instagram rejected the request (HTTP ${response.status}); retry with cookies`
+      } else if (!response.ok) {
+        graphqlError = `GraphQL request failed with HTTP ${response.status}`
+      } else {
+        const result = parseInstagramGraphql(response.text, code)
+        if (!result.error) return result
+        graphqlError = result.error
+      }
+    }
+
+    const page = await this.__request(finalUrl, { method: "GET", headers })
     if (page.ok) {
-      finalUrl = page.finalUrl
+      finalUrl = page.finalUrl || finalUrl
       const result = parseInstagram(page.text, finalUrl)
       if (!result.error) return result
       pageError = result.error
-    } else {
+    } else if (!pageError) {
       pageError = `Instagram rejected this request (HTTP ${page.status}).`
     }
     for (const embedUrl of instagramEmbedUrls(finalUrl)) {
@@ -328,7 +799,7 @@ export class MediaResolver {
       const result = parseInstagram(embed.text, finalUrl)
       if (!result.error) return result
     }
-    throw new Error(pageError || "This Instagram post does not expose a downloadable video.")
+    throw new Error(graphqlError || pageError || "This Instagram post does not expose a downloadable video.")
   }
 
   async resolve(url) {

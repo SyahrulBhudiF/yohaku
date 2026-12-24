@@ -79,6 +79,7 @@ priv fn parse_rels(bytes: [u8]) -> Vec<(str, str)> fails { Error } {
     scanner.push(bytes)
     scanner.finish()
     let pairs: Vec<(str, str)> = []
+    let tags: Vec<str> = []
 
     loop {
         let step = try {
@@ -89,6 +90,18 @@ priv fn parse_rels(bytes: [u8]) -> Vec<(str, str)> fails { Error } {
 
         match step {
             .Token { token } => {
+                if token.kind is .StartTag {
+                    tags.push(std.text.from_utf8_slice(token.local(scanner.buffer())) ?? "")
+                } else if token.kind is .EndTag {
+                    if tags.len() == 0 {
+                        fail .InvalidWorkbook
+                    }
+                    let top = tags[tags.len() - 1]
+                    if !std.bytes.eq(token.local(scanner.buffer()), top) {
+                        fail .InvalidWorkbook
+                    }
+                    let _ = tags.pop() ?? ""
+                }
                 if (token.kind is .StartTag || token.kind is .EmptyTag)
                     && token.named(scanner.buffer(), "Relationship") {
                     let id = attr_str(token, scanner.buffer(), "Id") ?? ""
@@ -104,6 +117,10 @@ priv fn parse_rels(bytes: [u8]) -> Vec<(str, str)> fails { Error } {
         }
     }
 
+    if tags.len() != 0 {
+        fail .InvalidWorkbook
+    }
+
     pairs
 }
 
@@ -112,6 +129,7 @@ priv fn parse_workbook_sheets(bytes: [u8]) -> Vec<SheetRef> fails { Error } {
     scanner.push(bytes)
     scanner.finish()
     let sheets: Vec<SheetRef> = []
+    let tags: Vec<str> = []
 
     loop {
         let step = try {
@@ -122,6 +140,18 @@ priv fn parse_workbook_sheets(bytes: [u8]) -> Vec<SheetRef> fails { Error } {
 
         match step {
             .Token { token } => {
+                if token.kind is .StartTag {
+                    tags.push(std.text.from_utf8_slice(token.local(scanner.buffer())) ?? "")
+                } else if token.kind is .EndTag {
+                    if tags.len() == 0 {
+                        fail .InvalidWorkbook
+                    }
+                    let top = tags[tags.len() - 1]
+                    if !std.bytes.eq(token.local(scanner.buffer()), top) {
+                        fail .InvalidWorkbook
+                    }
+                    let _ = tags.pop() ?? ""
+                }
                 if (token.kind is .StartTag || token.kind is .EmptyTag)
                     && token.named(scanner.buffer(), "sheet") {
                     let name = attr_str(token, scanner.buffer(), "name") ?? ""
@@ -137,6 +167,10 @@ priv fn parse_workbook_sheets(bytes: [u8]) -> Vec<SheetRef> fails { Error } {
         }
     }
 
+    if tags.len() != 0 {
+        fail .InvalidWorkbook
+    }
+
     sheets
 }
 
@@ -148,6 +182,8 @@ priv fn parse_shared_strings(bytes: [u8]) -> Vec<str> fails { Error } {
     let current: str = ""
     let in_si = false
     let in_t = false
+    let tags: Vec<str> = []
+    let saw_root = false
 
     loop {
         let step = try {
@@ -161,6 +197,22 @@ priv fn parse_shared_strings(bytes: [u8]) -> Vec<str> fails { Error } {
                 let buf = scanner.buffer()
                 let kind = token.kind
                 let local = token.local(buf)
+
+                if kind is .StartTag {
+                    if tags.len() == 0 && local.eq(b"sst") {
+                        saw_root = true
+                    }
+                    tags.push(std.text.from_utf8_slice(local) ?? "")
+                } else if kind is .EndTag {
+                    if tags.len() == 0 {
+                        fail .InvalidWorkbook
+                    }
+                    let top = tags[tags.len() - 1]
+                    if !std.bytes.eq(local, top) {
+                        fail .InvalidWorkbook
+                    }
+                    let _ = tags.pop() ?? ""
+                }
 
                 if kind is .StartTag || kind is .EmptyTag {
                     if local.eq(b"si") {
@@ -184,6 +236,10 @@ priv fn parse_shared_strings(bytes: [u8]) -> Vec<str> fails { Error } {
             .NeedMore => break,
             .Eof => break,
         }
+    }
+
+    if tags.len() != 0 || !saw_root {
+        fail .InvalidWorkbook
     }
 
     strings
@@ -369,7 +425,11 @@ priv fn parse_sheet(
         let step = try {
             scanner.next()?
         } catch {
-            _ => fail .InvalidWorkbook,
+            xml.Error.Malformed { .. } => break,
+            xml.Error.Truncated { .. } => break,
+            xml.Error.TooLarge { .. } => break,
+            xml.Error.TooManyAttributes { .. } => break,
+            xml.Error.WrongState { .. } => break,
         }
 
         match step {

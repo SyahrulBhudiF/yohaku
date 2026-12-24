@@ -7,6 +7,6 @@ Package {
     entry: "word_pdf_core.root"
     caps: []
     test_caps: []
-    deps: [Dep { name: "zip", source: .Blood }, Dep { name: "xml", source: .Blood }]
+    deps: [Dep { name: "image", source: .Blood }, Dep { name: "zip", source: .Blood }, Dep { name: "xml", source: .Blood }]
     ffi: Ffi { symbols: ["convert_docx_to_pdf", "word_pdf_root"] }
 }

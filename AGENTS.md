@@ -242,8 +242,12 @@ export class MyService extends Context.Service<
   Avoid nested per-cell allocations in hot loops.
 - `wasm.blood` is the public WASM boundary only. Parsing, layout, rendering,
   limits, and errors live in their own modules.
-- Word→PDF lives in `packages/word-pdf-core` (Blood `zip` + `xml`) and parses
-  `word/document.xml` into wrapped paragraphs, headings, and page breaks.
+- Word→PDF lives in `packages/word-pdf-core` (Blood `zip` + `xml` + `image`)
+  and renders document sections, styles, rich runs, lists, tables, inline
+  PNG/JPEG images, headers/footers, page breaks, and `PAGE`/`NUMPAGES` fields.
+  It uses standard PDF Type1 fonts; embedded fonts, charts, SmartArt, math,
+  footnotes, comments, tracked changes, text boxes, and columns are not
+  rendered.
 - Video to GIF encoding lives in `packages/gif-core` (Blood): a streaming GIF89a
   encoder with Wu quantization, frame diffing, and reused allocations.
 - Rebuild with `pnpm wasm:build` and test with `pnpm wasm:test`; commit the

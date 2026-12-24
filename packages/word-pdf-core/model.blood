@@ -1,0 +1,339 @@
+namespace word_pdf_core;
+
+@derive(Copy)
+pub struct Color {
+    pub r: u8
+    pub g: u8
+    pub b: u8
+}
+
+pub fn Color.black() -> Color {
+    Color { r: 0, g: 0, b: 0 }
+}
+
+pub fn Color.white() -> Color {
+    Color { r: 255, g: 255, b: 255 }
+}
+
+@derive(Copy, Eq, Show)
+pub enum FontFamily {
+    Sans
+    Serif
+    Mono
+}
+
+@derive(Copy, Eq, Show)
+pub enum Align {
+    Left
+    Center
+    Right
+    Justify
+}
+
+@derive(Copy, Eq, Show)
+pub enum FieldKind {
+    None
+    Page
+    NumPages
+}
+
+@derive(Copy)
+pub struct LineStyle {
+    pub color: Color
+    pub width: f32
+}
+
+@derive(Copy)
+pub struct RunProps {
+    pub size: Option<f32>
+    pub bold: Option<bool>
+    pub italic: Option<bool>
+    pub underline: Option<bool>
+    pub color: Option<Color>
+    pub font: Option<FontFamily>
+}
+
+pub fn RunProps.default() -> RunProps {
+    RunProps {
+        size: .None,
+        bold: .None,
+        italic: .None,
+        underline: .None,
+        color: .None,
+        font: .None,
+    }
+}
+
+priv fn or_opt<T: Copy>(a: Option<T>, b: Option<T>) -> Option<T> {
+    match a {
+        .Some(v) => .Some(v.clone()),
+        .None => b,
+    }
+}
+
+pub fn RunProps.merge(base: RunProps, other: RunProps) -> RunProps {
+    RunProps {
+        size: or_opt(other.size, base.size),
+        bold: or_opt(other.bold, base.bold),
+        italic: or_opt(other.italic, base.italic),
+        underline: or_opt(other.underline, base.underline),
+        color: or_opt(other.color, base.color),
+        font: or_opt(other.font, base.font),
+    }
+}
+
+@derive(Copy)
+pub struct ResolvedRun {
+    pub size: f32
+    pub bold: bool
+    pub italic: bool
+    pub underline: bool
+    pub color: Color
+    pub font: FontFamily
+}
+
+pub fn RunProps.resolve(props: RunProps, fallback: ResolvedRun) -> ResolvedRun {
+    ResolvedRun {
+        size: props.size ?? fallback.size,
+        bold: props.bold ?? fallback.bold,
+        italic: props.italic ?? fallback.italic,
+        underline: props.underline ?? fallback.underline,
+        color: props.color ?? fallback.color,
+        font: props.font ?? fallback.font,
+    }
+}
+
+pub fn ResolvedRun.default() -> ResolvedRun {
+    ResolvedRun {
+        size: 11.0,
+        bold: false,
+        italic: false,
+        underline: false,
+        color: Color.black(),
+        font: .Sans,
+    }
+}
+
+@derive(Copy)
+pub struct ParaProps {
+    pub align: Option<Align>
+    pub space_before: Option<f32>
+    pub space_after: Option<f32>
+    pub line_spacing: Option<f32>
+    pub margin_left: Option<f32>
+    pub indent_first: Option<f32>
+    pub page_break_before: Option<bool>
+    pub num_id: Option<u64>
+    pub num_level: Option<u8>
+}
+
+pub fn ParaProps.default() -> ParaProps {
+    ParaProps {
+        align: .None,
+        space_before: .None,
+        space_after: .None,
+        line_spacing: .None,
+        margin_left: .None,
+        indent_first: .None,
+        page_break_before: .None,
+        num_id: .None,
+        num_level: .None,
+    }
+}
+
+pub fn ParaProps.merge(base: ParaProps, other: ParaProps) -> ParaProps {
+    ParaProps {
+        align: or_opt(other.align, base.align),
+        space_before: or_opt(other.space_before, base.space_before),
+        space_after: or_opt(other.space_after, base.space_after),
+        line_spacing: or_opt(other.line_spacing, base.line_spacing),
+        margin_left: or_opt(other.margin_left, base.margin_left),
+        indent_first: or_opt(other.indent_first, base.indent_first),
+        page_break_before: or_opt(other.page_break_before, base.page_break_before),
+        num_id: or_opt(other.num_id, base.num_id),
+        num_level: or_opt(other.num_level, base.num_level),
+    }
+}
+
+@derive(Copy)
+pub struct ResolvedPara {
+    pub align: Align
+    pub space_before: f32
+    pub space_after: f32
+    pub line_spacing: f32
+    pub margin_left: f32
+    pub indent_first: f32
+    pub page_break_before: bool
+    pub num_id: Option<u64>
+    pub num_level: u8
+}
+
+pub fn ParaProps.resolve(props: ParaProps, fallback: ResolvedPara) -> ResolvedPara {
+    ResolvedPara {
+        align: props.align ?? fallback.align,
+        space_before: props.space_before ?? fallback.space_before,
+        space_after: props.space_after ?? fallback.space_after,
+        line_spacing: props.line_spacing ?? fallback.line_spacing,
+        margin_left: props.margin_left ?? fallback.margin_left,
+        indent_first: props.indent_first ?? fallback.indent_first,
+        page_break_before: props.page_break_before ?? fallback.page_break_before,
+        num_id: or_opt(props.num_id, fallback.num_id),
+        num_level: props.num_level ?? fallback.num_level,
+    }
+}
+
+pub fn ResolvedPara.default() -> ResolvedPara {
+    ResolvedPara {
+        align: .Left,
+        space_before: 0.0,
+        space_after: 0.0,
+        line_spacing: 1.0,
+        margin_left: 0.0,
+        indent_first: 0.0,
+        page_break_before: false,
+        num_id: .None,
+        num_level: 0,
+    }
+}
+
+pub struct StyleDef {
+    pub id: str
+    pub based_on: str
+    pub run: RunProps
+    pub para: ParaProps
+}
+
+pub struct Styles {
+    pub default_run: RunProps
+    pub default_para: ParaProps
+    pub defs: Vec<StyleDef>
+}
+
+pub fn Styles.default() -> Styles {
+    Styles { default_run: RunProps.default(), default_para: ParaProps.default(), defs: [] }
+}
+
+pub struct NumLevel {
+    pub format: str
+    pub text: str
+    pub start: u64
+}
+
+pub struct AbstractNum {
+    pub id: u64
+    pub levels: Vec<NumLevel>
+}
+
+pub struct NumRef {
+    pub num_id: u64
+    pub abstract_id: u64
+}
+
+pub struct Numbering {
+    pub abstracts: Vec<AbstractNum>
+    pub refs: Vec<NumRef>
+}
+
+pub fn Numbering.default() -> Numbering {
+    Numbering { abstracts: [], refs: [] }
+}
+
+pub struct Run {
+    pub text: str
+    pub size: f32
+    pub bold: bool
+    pub italic: bool
+    pub underline: bool
+    pub color: Color
+    pub font: FontFamily
+    pub field: FieldKind
+}
+
+pub struct Paragraph {
+    pub runs: Vec<Run>
+    pub align: Align
+    pub space_before: f32
+    pub space_after: f32
+    pub line_spacing: f32
+    pub margin_left: f32
+    pub indent_first: f32
+    pub bullet: Option<str>
+    pub page_break_before: bool
+}
+
+pub struct TableCell {
+    pub row: u32
+    pub col: u32
+    pub col_span: u32
+    pub row_span: u32
+    pub fill: Option<Color>
+    pub border_l: Option<LineStyle>
+    pub border_r: Option<LineStyle>
+    pub border_t: Option<LineStyle>
+    pub border_b: Option<LineStyle>
+    pub paragraphs: Vec<Paragraph>
+}
+
+pub struct TableBlock {
+    pub column_widths: Vec<f32>
+    pub row_count: u32
+    pub row_heights: Vec<f32>
+    pub cells: Vec<TableCell>
+}
+
+pub enum Block {
+    Para { paragraph: Paragraph }
+    Table { table: TableBlock }
+    Image { image: u32, width: f32, height: f32, align: Align }
+}
+
+pub struct MediaSpan {
+    pub start: u32
+    pub len: u32
+    pub format: u8
+}
+
+pub struct Doc {
+    pub page_width: f32
+    pub page_height: f32
+    pub margin_left: f32
+    pub margin_right: f32
+    pub margin_top: f32
+    pub margin_bottom: f32
+    pub header_distance: f32
+    pub footer_distance: f32
+    pub blocks: Vec<Block>
+    pub headers: Vec<Block>
+    pub footers: Vec<Block>
+    pub media: std.bytes.Bytes
+    pub media_spans: Vec<MediaSpan>
+}
+
+pub fn Doc.new() -> Doc {
+    Doc {
+        page_width: 612.0,
+        page_height: 792.0,
+        margin_left: 72.0,
+        margin_right: 72.0,
+        margin_top: 72.0,
+        margin_bottom: 72.0,
+        header_distance: 36.0,
+        footer_distance: 36.0,
+        blocks: [],
+        headers: [],
+        footers: [],
+        media: std.bytes.Bytes.new(),
+        media_spans: [],
+    }
+}
+
+pub fn Doc.content_width(doc: Doc) -> f32 {
+    std.f32.max(doc.page_width - doc.margin_left - doc.margin_right, 36.0)
+}
+
+pub fn Doc.media_bytes(doc: Doc, index: u32) -> [u8] {
+    let span = doc.media_spans[index.to_u64()]
+    let start: u64 = span.start.to_u64()
+    let bytes: [u8] = doc.media.view_of()
+    bytes[start..start + span.len.to_u64()]
+}
