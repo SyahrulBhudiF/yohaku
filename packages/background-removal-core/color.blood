@@ -82,6 +82,124 @@ pub fn Background.matches(bg: Background, data: [u8], index: u64) -> bool {
         && (dist_sq.to_u64() * bg.norm) - proj_sq <= bg.chroma_norm
 }
 
+/// Classifies every pixel into `mask`: `0` when it does not match the background and `1` when
+/// it does. Four pixels at a time run the full distance and shadow-ray tests in `u32x4`; only
+/// the final tail of fewer than four pixels uses the scalar test.
+@overflow(wrap)
+pub fn Background.classify(
+    bg: Background,
+    data: [u8],
+    mut mask: [u8],
+    pixels: u64,
+) requires data.len() >= pixels * 4 && mask.len() == pixels {
+    let m255: simd<u32, 4> = std.simd.u32x4.splat(255u32)
+    let sh8: simd<u32, 4> = std.simd.u32x4.splat(8u32)
+    let sh16: simd<u32, 4> = std.simd.u32x4.splat(16u32)
+    let sh31: simd<u32, 4> = std.simd.u32x4.splat(31u32)
+    let zero: simd<u32, 4> = std.simd.u32x4.splat(0u32)
+    let cr: u32 = bg.color.r.to_u32()
+    let cg: u32 = bg.color.g.to_u32()
+    let cb: u32 = bg.color.b.to_u32()
+    let r_bias: simd<u32, 4> = std.simd.u32x4.splat(256u32 - cr)
+    let g_bias: simd<u32, 4> = std.simd.u32x4.splat(256u32 - cg)
+    let b_bias: simd<u32, 4> = std.simd.u32x4.splat(256u32 - cb)
+    let cr_vec: simd<u32, 4> = std.simd.u32x4.splat(cr)
+    let cg_vec: simd<u32, 4> = std.simd.u32x4.splat(cg)
+    let cb_vec: simd<u32, 4> = std.simd.u32x4.splat(cb)
+    let k_vec: simd<u32, 4> = std.simd.u32x4.splat(256u32 * (cr + cg + cb))
+    let tight: simd<u32, 4> = std.simd.u32x4.splat(bg.tight_sq.to_u32())
+    let max_sq: simd<u32, 4> = std.simd.u32x4.splat(bg.max_sq.to_u32())
+    let norm_vec: simd<u32, 4> = std.simd.u32x4.splat(bg.norm.to_u32())
+    let chroma_vec: simd<u32, 4> = std.simd.u32x4.splat(bg.chroma_norm.to_u32())
+    let proj_limit: u32 = std.u32.isqrt(bg.shadow_norm.to_u32())
+    let proj_limit_vec: simd<u32, 4> = std.simd.u32x4.splat(proj_limit)
+    let i: u64 = 0
+
+    while i + 4 <= pixels {
+        let v: simd<u32, 4> = std.simd.u32x4.load(data, i * 4)
+        let r: simd<u32, 4> = v & m255
+        let g: simd<u32, 4> = (v >> sh8) & m255
+        let b: simd<u32, 4> = (v >> sh16) & m255
+        let dr_abs: simd<u32, 4> = std.simd.u32x4.wrapping_add(
+            std.simd.u32x4.sat_sub(r, cr_vec),
+            std.simd.u32x4.sat_sub(cr_vec, r),
+        )
+        let dg_abs: simd<u32, 4> = std.simd.u32x4.wrapping_add(
+            std.simd.u32x4.sat_sub(g, cg_vec),
+            std.simd.u32x4.sat_sub(cg_vec, g),
+        )
+        let db_abs: simd<u32, 4> = std.simd.u32x4.wrapping_add(
+            std.simd.u32x4.sat_sub(b, cb_vec),
+            std.simd.u32x4.sat_sub(cb_vec, b),
+        )
+        let dr2: simd<u32, 4> = dr_abs * dr_abs
+        let dg2: simd<u32, 4> = dg_abs * dg_abs
+        let db2: simd<u32, 4> = db_abs * db_abs
+        let dist: simd<u32, 4> = std.simd.u32x4.wrapping_add(
+            std.simd.u32x4.wrapping_add(dr2, dg2),
+            db2,
+        )
+        let tight_bits: u32 = (dist <= tight).bitmask()
+
+        if tight_bits == 0xf {
+            std.bytes.store_u32_le_slice(mut mask, i, 0x0101_0101u32)
+            i += 4
+            continue
+        }
+
+        let near_bits: u32 = if bg.norm == 0 {
+            0u32
+        } else {
+            (dist <= max_sq).bitmask()
+        }
+        let match_bits: u32 = if near_bits == 0 {
+            tight_bits
+        } else {
+            let dr: simd<u32, 4> = r + r_bias
+            let dg: simd<u32, 4> = g + g_bias
+            let db: simd<u32, 4> = b + b_bias
+            let proj: simd<u32, 4> = std.simd.u32x4.wrapping_sub(
+                std.simd.u32x4.wrapping_add(
+                    std.simd.u32x4.wrapping_add(dr * cr_vec, dg * cg_vec),
+                    db * cb_vec,
+                ),
+                k_vec,
+            )
+            let sign: simd<u32, 4> = proj >> sh31
+            let neg_mask: simd<u32, 4> = std.simd.u32x4.wrapping_sub(zero, sign)
+            let abs_proj: simd<u32, 4> = std.simd.u32x4.wrapping_sub(proj ^ neg_mask, neg_mask)
+            let proj_ok: u32 = (abs_proj <= proj_limit_vec).bitmask()
+            let proj_sq: simd<u32, 4> = abs_proj * abs_proj
+            let lhs: simd<u32, 4> = dist * norm_vec
+            let rhs: simd<u32, 4> = std.simd.u32x4.wrapping_add(chroma_vec, proj_sq)
+            let chroma_ok: u32 = (lhs <= rhs).bitmask()
+            let shadow_bits: u32 = near_bits & proj_ok & chroma_ok
+
+            tight_bits | shadow_bits
+        }
+
+        if match_bits == 0 {
+            std.bytes.store_u32_le_slice(mut mask, i, 0u32)
+        } else if match_bits == 0xf {
+            std.bytes.store_u32_le_slice(mut mask, i, 0x0101_0101u32)
+        } else {
+            let packed: u32 = (match_bits & 1)
+                | ((match_bits & 2) << 7)
+                | ((match_bits & 4) << 14)
+                | ((match_bits & 8) << 21)
+
+            std.bytes.store_u32_le_slice(mut mask, i, packed)
+        }
+
+        i += 4
+    }
+
+    while i < pixels {
+        mask[i] = if bg.matches(data, i * 4) { 1u8 } else { 0u8 }
+        i += 1
+    }
+}
+
 @inline(always)
 @overflow(wrap)
 priv fn bin(r: u8, g: u8, b: u8) -> u64 {
@@ -130,6 +248,7 @@ priv fn squared_distance(r: u8, g: u8, b: u8, color: Rgb) -> u32 {
     (red * red + green * green + blue * blue).to_u32()
 }
 
+@overflow(wrap)
 priv fn add_sample(
     data: [u8],
     width: u64,

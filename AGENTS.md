@@ -187,7 +187,7 @@ export class MyService extends Context.Service<
   colour, grows a border-connected mask within a tight colour tolerance, extends
   it along the background colour ray for neutral shadows, feathers it with a
   one-pixel box blur, and de-spills edge pixels. `background-removal-wasm.ts`
-  loads the 16 KB module; `background-removal-solid.ts` only decodes the image
+  loads the 19 KB module; `background-removal-solid.ts` only decodes the image
   and encodes the result. `background-removal-worker.ts` keeps the Blood path off
   the main thread. It targets uniform studio backgrounds; no model or JS matte
   fallback exists.
