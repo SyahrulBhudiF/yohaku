@@ -90,6 +90,8 @@ priv struct TextStyle {
     underline: bool
     color: Color
     face: u32
+    note_kind: u8
+    note_number: u32
 }
 
 priv struct Token {
@@ -114,6 +116,17 @@ priv struct Line {
     natural: f32
     ascent: f32
     page_break: bool
+    left_shift: f32
+    width_limit: f32
+}
+
+@derive(Copy)
+priv struct WrapFloat {
+    left: f32
+    right: f32
+    top: f32
+    bottom: f32
+    wrap_side: u8
 }
 
 priv fn flush_word(
@@ -137,6 +150,8 @@ priv fn tokenize_runs(doc: Doc, paragraph: Paragraph, mut tokens: Vec<Token>, fi
             underline: run.underline,
             color: run.color,
             face: run.face,
+            note_kind: run.note_kind,
+            note_number: run.note_number,
         }
         if run.field is .Page {
             let text = "{{PAGE}}"
@@ -211,6 +226,8 @@ priv fn push_line(mut lines: Vec<Line>, move line: Line) -> Line {
         natural: 0.0,
         ascent: 0.0,
         page_break: false,
+        left_shift: 0.0,
+        width_limit: 0.0,
     }
     lines.push(line)
     next
@@ -273,12 +290,58 @@ priv fn whitespace_count(line: Line) -> u64 {
     count
 }
 
+priv fn wrap_line_geometry(
+    base_left: f32,
+    base_width: f32,
+    y_top: f32,
+    y_bottom: f32,
+    floats: Vec<WrapFloat>,
+) -> (f32, f32) {
+    let left = base_left
+    let right = base_left + base_width
+    for item in floats {
+        if item.top <= y_bottom + 0.01 || item.bottom >= y_top - 0.01 {
+            continue
+        }
+        let left_space = std.f32.max(item.left - base_left, 0.0)
+        let right_space = std.f32.max(base_left + base_width - item.right, 0.0)
+        if item.wrap_side == 1u8 {
+            if item.left < right { right = item.left }
+        } else if item.wrap_side == 2u8 {
+            if item.right > left { left = item.right }
+        } else if item.wrap_side == 3u8 {
+            if left_space >= right_space {
+                if item.left < right { right = item.left }
+            } else {
+                if item.right > left { left = item.right }
+            }
+        } else if item.left <= base_left + 0.5 {
+            if item.right > left { left = item.right }
+        } else if item.right >= base_left + base_width - 0.5 {
+            if item.left < right { right = item.left }
+        } else if left_space >= right_space {
+            if item.left < right { right = item.left }
+        } else {
+            if item.right > left { left = item.right }
+        }
+    }
+    let width = right - left
+    if width < base_width && width > 0.0 {
+        (left - base_left, width)
+    } else {
+        (0.0, base_width)
+    }
+}
+
 priv fn layout_paragraph_lines(
     doc: Doc,
     paragraph: Paragraph,
     available_width: f32,
     field_page: u64,
     field_total: u64,
+    floats: Vec<WrapFloat>,
+    wrap_left: f32,
+    wrap_top: f32,
 ) -> Vec<Line> {
     let lines: Vec<Line> = []
     let tokens: Vec<Token> = []
@@ -292,9 +355,12 @@ priv fn layout_paragraph_lines(
             natural: 0.0,
             ascent: 0.0,
             page_break: false,
+            left_shift: 0.0,
+            width_limit: available_width,
         })
         return lines
     }
+    let line_y: f32 = wrap_top
     let mut_line_size: f32 = 0.0
     let current = Line {
         segments: [],
@@ -304,19 +370,38 @@ priv fn layout_paragraph_lines(
         natural: 0.0,
         ascent: 0.0,
         page_break: false,
+        left_shift: 0.0,
+        width_limit: available_width,
     }
     let first = true
     let token_index: u64 = 0
     while token_index < tokens.len() {
         let token = tokens[token_index].clone()
         token_index += 1u64
+        let est_natural = if current.natural > 0.0 {
+            current.natural
+        } else {
+            let mark_metric = doc.face_metric(paragraph.mark_face)
+            let mark_size = if paragraph.mark_size > 0.0 { paragraph.mark_size } else { 10.0 }
+            mark_metric.line_height * mark_size
+        }
+        if floats.len() > 0u64 {
+            let geom = wrap_line_geometry(wrap_left, available_width, line_y, line_y - est_natural, floats)
+            current.left_shift = geom.0
+            current.width_limit = geom.1
+        } else {
+            current.left_shift = 0.0
+            current.width_limit = available_width
+        }
         if token.kind == 2u8 {
+            line_y -= line_metrics(doc, paragraph, current).0
             current = push_line(mut lines, move current)
             current.size = if current.size > 0.0 { current.size } else { mut_line_size }
             first = false
             continue
         }
         if token.kind == 3u8 {
+            line_y -= line_metrics(doc, paragraph, current).0
             current = push_line(mut lines, move current)
             lines.push(Line {
                 segments: [],
@@ -326,6 +411,8 @@ priv fn layout_paragraph_lines(
                 natural: 0.0,
                 ascent: 0.0,
                 page_break: true,
+                left_shift: 0.0,
+                width_limit: available_width,
             })
             current.size = 0.0
             current.natural = 0.0
@@ -345,6 +432,8 @@ priv fn layout_paragraph_lines(
                 underline: token.style.underline,
                 color: token.style.color,
                 face: token.style.face,
+                note_kind: token.style.note_kind,
+                note_number: token.style.note_number,
             }
             let gap_width: f32 = 0.0
             let attempts: u64 = 0
@@ -386,10 +475,18 @@ priv fn layout_paragraph_lines(
             continue
         }
         if token.width > 0.0
-            && current.width + token.width > available_width
+            && current.width + token.width > current.width_limit
             && current.segments.len() > 0
         {
+            line_y -= line_metrics(doc, paragraph, current).0
             current = push_line(mut lines, move current)
+            if floats.len() > 0u64 {
+                let token_metric = doc.face_metric(token.style.face)
+                let token_natural = token_metric.line_height * token.style.size
+                let geom = wrap_line_geometry(wrap_left, available_width, line_y, line_y - token_natural, floats)
+                current.left_shift = geom.0
+                current.width_limit = geom.1
+            }
         }
         if token.whitespace && current.segments.len() == 0 {
             continue
@@ -452,7 +549,7 @@ priv fn layout_paragraphs_height(doc: Doc, paragraphs: Vec<Paragraph>, width: f3
         } else {
             total += std.f32.max(prev_after, paragraph.space_before)
         }
-        let lines = layout_paragraph_lines(doc, paragraph, width, 0u64, 0u64)
+        let lines = layout_paragraph_lines(doc, paragraph, width, 0u64, 0u64, [], 0.0, 0.0)
         for line in lines {
             if line.page_break {
                 continue
@@ -575,6 +672,14 @@ priv struct Layout {
     margin_right: f32
     margin_top: f32
     margin_bottom: f32
+    columns: u32
+    column_gap: f32
+    column_width: f32
+    column_left: f32
+    column_index: u32
+    floats: Vec<WrapFloat>
+    note_pages: Vec<Vec<u32>>
+    current_notes: Vec<u32>
 }
 
 priv fn apply_section(mut doc: Doc, section: DocumentSection) {
@@ -586,11 +691,17 @@ priv fn apply_section(mut doc: Doc, section: DocumentSection) {
     doc.margin_bottom = section.margin_bottom
     doc.header_distance = section.header_distance
     doc.footer_distance = section.footer_distance
+    doc.columns = section.columns
+    doc.column_gap = section.column_gap
     doc.headers = section.headers.clone()
     doc.footers = section.footers.clone()
 }
 
 priv fn Layout.new(doc: Doc) -> Layout {
+    let columns: u32 = if doc.columns < 1u32 { 1u32 } else { doc.columns }
+    let full_width = std.f32.max(doc.page_width - doc.margin_left - doc.margin_right, 36.0)
+    let gaps = if columns > 1u32 { (columns - 1u32).to_f32() * doc.column_gap } else { 0.0 }
+    let column_width = std.f32.max((full_width - gaps) / columns.to_f32(), 36.0)
     Layout {
         pages: [],
         content: std.bytes.Bytes.with_capacity(8192),
@@ -602,24 +713,59 @@ priv fn Layout.new(doc: Doc) -> Layout {
         margin_right: doc.margin_right,
         margin_top: doc.margin_top,
         margin_bottom: doc.margin_bottom,
+        columns,
+        column_gap: doc.column_gap,
+        column_width,
+        column_left: doc.margin_left,
+        column_index: 0u32,
+        floats: [],
+        note_pages: [],
+        current_notes: [],
     }
 }
 
 priv fn Layout.new_page(mut layout: Layout) {
     layout.pages.push(std.mem.take(mut layout.content))
+    layout.note_pages.push(std.mem.take(mut layout.current_notes))
     layout.content = std.bytes.Bytes.with_capacity(8192)
     layout.y = layout.page_height - layout.margin_top
     layout.has_content = false
+    layout.floats = []
+    layout.column_index = 0u32
+    layout.column_left = layout.margin_left
+}
+
+priv fn Layout.next_column(mut layout: Layout) -> bool {
+    if layout.column_index + 1u32 >= layout.columns {
+        return false
+    }
+    layout.column_index += 1u32
+    layout.column_left = layout.margin_left
+        + layout.column_index.to_f32() * (layout.column_width + layout.column_gap)
+    layout.y = layout.page_height - layout.margin_top
+    layout.has_content = false
+    layout.floats = []
+    true
 }
 
 priv fn Layout.ensure_space(mut layout: Layout, height: f32) {
     if layout.has_content && layout.y - height < layout.margin_bottom {
-        layout.new_page()
+        if !layout.next_column() {
+            layout.new_page()
+        }
     }
 }
 
 priv fn Layout.content_width(layout: Layout) -> f32 {
-    std.f32.max(layout.page_width - layout.margin_left - layout.margin_right, 36.0)
+    layout.column_width
+}
+
+priv fn Layout.content_left(layout: Layout) -> f32 {
+    layout.column_left
+}
+
+priv fn Layout.content_right(layout: Layout) -> f32 {
+    layout.column_left + layout.column_width
 }
 
 priv fn draw_line_segments(
@@ -651,6 +797,101 @@ priv fn draw_line_segments(
     }
 }
 
+priv fn collect_footnote_numbers(line: Line) -> Vec<u32> {
+    let numbers: Vec<u32> = []
+    for segment in line.segments {
+        if segment.style.note_kind == 1u8 && segment.style.note_number > 0u32 {
+            let exists = false
+            for existing in numbers {
+                if existing == segment.style.note_number {
+                    exists = true
+                    break
+                }
+            }
+            if !exists {
+                numbers.push(segment.style.note_number)
+            }
+        }
+    }
+    numbers
+}
+
+priv fn find_footnote(doc: Doc, number: u32) -> Option<NoteBlock> {
+    for note in doc.notes {
+        if !note.endnote && note.number == number {
+            return .Some(note.clone())
+        }
+    }
+    .None
+}
+
+priv fn display_note_blocks(note: NoteBlock) -> Vec<Block> {
+    let blocks: Vec<Block> = []
+    let prefix_text = if note.endnote {
+        "Endnote ${note.number}: "
+    } else {
+        "${note.number}. "
+    }
+    let first_para = true
+    for block in note.blocks {
+        match block.clone() {
+            .Para { paragraph } => {
+                let adjusted = paragraph.clone()
+                if first_para {
+                    let prefix = Run {
+                        text: prefix_text.clone(),
+                        size: paragraph.mark_size,
+                        bold: false,
+                        italic: false,
+                        underline: false,
+                        color: Color.black(),
+                        face: paragraph.mark_face,
+                        field: .None,
+                        note_kind: 0u8,
+                        note_number: 0u32,
+                    }
+                    let runs: Vec<Run> = Vec.with_capacity(adjusted.runs.len() + 1u64)
+                    runs.push(prefix)
+                    for item in adjusted.runs {
+                        runs.push(item.clone())
+                    }
+                    adjusted.runs = runs
+                    first_para = false
+                }
+                blocks.push(Block.Para { paragraph: adjusted })
+            },
+            _ => blocks.push(block.clone()),
+        }
+    }
+    blocks
+}
+
+priv fn footnote_area_height(doc: Doc, numbers: Vec<u32>, width: f32) -> f32 {
+    if numbers.len() == 0u64 {
+        return 0.0
+    }
+    let total: f32 = 12.0
+    for number in numbers {
+        match find_footnote(doc, number) {
+            .Some(note) => {
+                let blocks = display_note_blocks(note)
+                total += blocks_height(doc, blocks, width)
+            },
+            .None => {},
+        }
+    }
+    total
+}
+
+priv fn add_page_note(mut layout: Layout, number: u32) {
+    for existing in layout.current_notes {
+        if existing == number {
+            return
+        }
+    }
+    layout.current_notes.push(number)
+}
+
 priv fn render_paragraph(
     mut layout: Layout,
     doc: Doc,
@@ -660,7 +901,7 @@ priv fn render_paragraph(
         layout.new_page()
     }
     let bullet = paragraph.bullet
-    let left = layout.margin_left + paragraph.margin_left
+    let left = layout.content_left() + paragraph.margin_left
     let bullet_width: f32 = match bullet {
         .Some(label) => measure_text(doc, label, paragraph.mark_size, paragraph.mark_face) + 5.0,
         .None => 0.0,
@@ -672,8 +913,8 @@ priv fn render_paragraph(
     } else {
         left + std.f32.max(paragraph.indent_first, bullet_width)
     }
-    let available = std.f32.max(layout.page_width - layout.margin_right - text_left, 24.0)
-    let lines = layout_paragraph_lines(doc, paragraph, available, 0u64, 0u64)
+    let available = std.f32.max(layout.content_right() - text_left, 24.0)
+    let lines = layout_paragraph_lines(doc, paragraph, available, 0u64, 0u64, layout.floats, text_left, layout.y - paragraph.space_before)
     if lines.len() == 0 {
         return
     }
@@ -696,17 +937,58 @@ priv fn render_paragraph(
             continue
         }
         let (line_box, drop) = line_metrics(doc, paragraph, line)
+        let line_notes = collect_footnote_numbers(line)
+        let candidate_notes = layout.current_notes.clone()
+        for number in line_notes.clone() {
+            let exists = false
+            for existing in candidate_notes {
+                if existing == number {
+                    exists = true
+                    break
+                }
+            }
+            if !exists {
+                candidate_notes.push(number)
+            }
+        }
+        let notes_width = layout.content_width()
+        let pages_before = layout.pages.len()
         layout.ensure_space(line_box)
+        if layout.pages.len() != pages_before {
+            candidate_notes = line_notes.clone()
+        }
+        let note_height = footnote_area_height(doc, candidate_notes.clone(), notes_width)
+        if layout.has_content && layout.y - line_box < layout.margin_bottom + note_height {
+            layout.new_page()
+            candidate_notes = line_notes.clone()
+            note_height = footnote_area_height(doc, candidate_notes.clone(), notes_width)
+        }
+        let _ = note_height
+        for number in candidate_notes {
+            add_page_note(mut layout, number)
+        }
+        let current_left = layout.content_left() + paragraph.margin_left
+        let current_bullet_x = if hanging { current_left + paragraph.indent_first } else { current_left }
+        let current_text_left: f32 = if hanging {
+            current_left + std.f32.max(paragraph.indent_first, 0.0)
+        } else {
+            current_left + std.f32.max(paragraph.indent_first, bullet_width)
+        }
         let top = layout.y
         layout.y -= line_box
         layout.has_content = true
         let baseline = top - drop
-        let line_x: f32 = if mut_first_line && hanging && bullet is .None {
-            left + paragraph.indent_first
+        let base_line_x: f32 = if mut_first_line && hanging && bullet is .None {
+            current_left + paragraph.indent_first
         } else {
-            text_left
+            current_text_left
         }
-        let available_width = std.f32.max(layout.page_width - layout.margin_right - line_x, 24.0)
+        let line_x = base_line_x + line.left_shift
+        let available_width = if line.width_limit > 0.0 {
+            line.width_limit
+        } else {
+            std.f32.max(layout.content_right() - line_x, 24.0)
+        }
         let alignment_offset: f32 = if line.align is .Center {
             std.f32.max(available_width - line.width, 0.0) / 2.0
         } else if line.align is .Right {
@@ -729,7 +1011,7 @@ priv fn render_paragraph(
                         mut layout.content,
                         doc,
                         label,
-                        bullet_x,
+                        current_bullet_x,
                         baseline,
                         TextStyle {
                             size: paragraph.mark_size,
@@ -738,6 +1020,10 @@ priv fn render_paragraph(
                             underline: false,
                             color: Color.black(),
                             face: paragraph.mark_face,
+
+    note_kind: 0u8,
+
+    note_number: 0u32,
                         },
                     )
                 }
@@ -771,12 +1057,13 @@ priv fn render_image(mut layout: Layout, doc: Doc, image: u32, width: f32, heigh
     layout.y -= height
     layout.has_content = true
     let content_width = layout.content_width()
+    let content_left = layout.content_left()
     let x = if align is .Center {
-        layout.margin_left + std.f32.max(content_width - width, 0.0) / 2.0
+        content_left + std.f32.max(content_width - width, 0.0) / 2.0
     } else if align is .Right {
-        layout.margin_left + std.f32.max(content_width - width, 0.0)
+        content_left + std.f32.max(content_width - width, 0.0)
     } else {
-        layout.margin_left
+        content_left
     }
     layout.content.push_str("q\n")
     push_num(mut layout.content, width)
@@ -869,13 +1156,7 @@ priv fn shape_vertical_region(doc: Doc, v_rel: u8, anchor_top: f32) -> (f32, f32
     }
 }
 
-priv fn render_shape(
-    mut content: std.bytes.Bytes,
-    doc: Doc,
-    shape: ShapeBlock,
-    images: Vec<ImageObject>,
-    anchor_top: f32,
-) -> f32 {
+priv fn shape_position(doc: Doc, shape: ShapeBlock, anchor_top: f32) -> (f32, f32) {
     let width = std.f32.max(shape.width, 1.0)
     let height = std.f32.max(shape.height, 1.0)
     let x: f32 = 0.0
@@ -915,6 +1196,21 @@ priv fn render_shape(
             x = doc.margin_left
         }
     }
+    (x, top_edge)
+}
+
+priv fn render_shape(
+    mut content: std.bytes.Bytes,
+    doc: Doc,
+    shape: ShapeBlock,
+    images: Vec<ImageObject>,
+    anchor_top: f32,
+) -> f32 {
+    let width = std.f32.max(shape.width, 1.0)
+    let height = std.f32.max(shape.height, 1.0)
+    let position = shape_position(doc, shape, anchor_top)
+    let x = position.0
+    let top_edge = position.1
     if shape.image != NO_SHAPE_IMAGE {
         draw_image_at(mut content, images, shape.image, x, top_edge - height, width, height)
     }
@@ -1134,7 +1430,7 @@ priv fn render_cell_blocks(
                 } else {
                     cursor -= std.f32.max(prev_after, paragraph.space_before)
                 }
-                let lines = layout_paragraph_lines(doc, paragraph, width, 0u64, 0u64)
+                let lines = layout_paragraph_lines(doc, paragraph, width, 0u64, 0u64, [], 0.0, 0.0)
                 let line_count = lines.len()
                 let line_index: u64 = 0
                 while line_index < line_count {
@@ -1147,17 +1443,19 @@ priv fn render_cell_blocks(
                     let line_top = cursor
                     cursor -= line_box
                     let baseline = line_top - drop
+                    let line_x = x + line.left_shift
+                    let line_width = if line.width_limit > 0.0 { line.width_limit } else { width }
                     let alignment_offset: f32 = if line.align is .Center {
-                        std.f32.max(width - line.width, 0.0) / 2.0
+                        std.f32.max(line_width - line.width, 0.0) / 2.0
                     } else if line.align is .Right {
-                        std.f32.max(width - line.width, 0.0)
+                        std.f32.max(line_width - line.width, 0.0)
                     } else {
                         0.0
                     }
                     let next_break = line_index + 1u64 >= line_count
                         || lines[line_index + 1u64].page_break
                     let justify_extra: f32 = if line.align is .Justify && !next_break {
-                        std.f32.max(width - line.width, 0.0)
+                        std.f32.max(line_width - line.width, 0.0)
                     } else {
                         0.0
                     }
@@ -1165,7 +1463,7 @@ priv fn render_cell_blocks(
                         mut content,
                         doc,
                         line,
-                        x + alignment_offset,
+                        line_x + alignment_offset,
                         baseline,
                         doc.page_height,
                         justify_extra,
@@ -1221,7 +1519,7 @@ priv fn render_table(
 ) {
     let column_widths = scaled_column_widths(table, layout.content_width())
     let col_offsets: Vec<f32> = Vec.with_capacity(column_widths.len())
-    let cursor_x = layout.margin_left
+    let cursor_x = layout.content_left()
     for width in column_widths {
         col_offsets.push(cursor_x)
         cursor_x += width
@@ -1350,6 +1648,7 @@ priv struct ImageObject {
 priv struct PageData {
     body: std.bytes.Bytes
     section: u64
+    notes: Vec<u32>
 }
 
 priv fn write_image_object(
@@ -1537,7 +1836,7 @@ priv fn blocks_height(doc: Doc, blocks: Vec<Block>, width: f32) -> f32 {
                 } else {
                     total += std.f32.max(prev_after, paragraph.space_before)
                 }
-                let lines = layout_paragraph_lines(doc, paragraph, width, 0u64, 0u64)
+                let lines = layout_paragraph_lines(doc, paragraph, width, 0u64, 0u64, [], 0.0, 0.0)
                 for line in lines {
                     if line.page_break {
                         continue
@@ -1600,7 +1899,7 @@ priv fn render_blocks_fixed(
                 let left = doc.margin_left + paragraph.margin_left
                 let text_left = left + std.f32.max(paragraph.indent_first, bullet_width)
                 let available = std.f32.max(doc.page_width - doc.margin_right - text_left, 24.0)
-                let lines = layout_paragraph_lines(doc, paragraph, available, page_number, page_count)
+                let lines = layout_paragraph_lines(doc, paragraph, available, page_number, page_count, [], 0.0, 0.0)
                 let mut_first = true
                 let line_count = lines.len()
                 let line_index: u64 = 0
@@ -1614,17 +1913,19 @@ priv fn render_blocks_fixed(
                     let line_top = y
                     y -= line_box
                     let baseline = line_top - drop
+                    let line_x = text_left + line.left_shift
+                    let line_width = if line.width_limit > 0.0 { line.width_limit } else { available }
                     let alignment_offset: f32 = if line.align is .Center {
-                        std.f32.max(available - line.width, 0.0) / 2.0
+                        std.f32.max(line_width - line.width, 0.0) / 2.0
                     } else if line.align is .Right {
-                        std.f32.max(available - line.width, 0.0)
+                        std.f32.max(line_width - line.width, 0.0)
                     } else {
                         0.0
                     }
                     let next_break = line_index + 1u64 >= line_count
                         || lines[line_index + 1u64].page_break
                     let justify_extra: f32 = if line.align is .Justify && !next_break {
-                        std.f32.max(available - line.width, 0.0)
+                        std.f32.max(line_width - line.width, 0.0)
                     } else {
                         0.0
                     }
@@ -1644,6 +1945,10 @@ priv fn render_blocks_fixed(
                                         underline: false,
                                         color: Color.black(),
                                         face: paragraph.mark_face,
+
+                                        note_kind: 0u8,
+
+                                        note_number: 0u32,
                                     },
                                 )
                             }
@@ -1654,7 +1959,7 @@ priv fn render_blocks_fixed(
                         mut content,
                         doc,
                         line,
-                        text_left + alignment_offset,
+                        line_x + alignment_offset,
                         baseline,
                         doc.page_height,
                         justify_extra,
@@ -1882,6 +2187,8 @@ pub fn render(mut doc: Doc) -> Vec<u8> fails { Error } {
             margin_bottom: doc.margin_bottom,
             header_distance: doc.header_distance,
             footer_distance: doc.footer_distance,
+            columns: doc.columns,
+            column_gap: doc.column_gap,
             blocks: std.mem.take(mut doc.blocks),
             headers: doc.headers.clone(),
             footers: doc.footers.clone(),
@@ -1923,6 +2230,25 @@ pub fn render(mut doc: Doc) -> Vec<u8> fails { Error } {
                 },
                 .Shape { shape } => {
                     if shape.anchored {
+                        let position = shape_position(doc, shape, layout.y)
+                        if shape.wrap_mode == 2u8 {
+                            let bottom = position.1 - shape.height - shape.dist_b
+                            if bottom < layout.y {
+                                layout.y = bottom
+                            }
+                            layout.has_content = true
+                        } else if shape.wrap_mode == 1u8
+                            || shape.wrap_mode == 3u8
+                            || shape.wrap_mode == 4u8 {
+                            layout.floats.push(WrapFloat {
+                                left: position.0 - shape.dist_l,
+                                right: position.0 + shape.width + shape.dist_r,
+                                top: position.1 + shape.dist_t,
+                                bottom: position.1 - shape.height - shape.dist_b,
+                                wrap_side: shape.wrap_side,
+                            })
+                            layout.has_content = true
+                        }
                         let _ = render_shape(
                             mut layout.content,
                             doc,
@@ -1943,9 +2269,9 @@ pub fn render(mut doc: Doc) -> Vec<u8> fails { Error } {
             }
         }
         if section_index + 1u64 == section_count {
-            let note_pass: u64 = 0
+            let note_pass: u64 = 1
             while note_pass < 2u64 {
-                let want_endnote = note_pass == 1u64
+                let want_endnote = true
                 for note in doc.notes {
                     if note.endnote != want_endnote {
                         continue
@@ -1973,6 +2299,8 @@ pub fn render(mut doc: Doc) -> Vec<u8> fails { Error } {
                                         color: Color.black(),
                                         face: paragraph.mark_face,
                                         field: .None,
+                                        note_kind: 0u8,
+                                        note_number: 0u32,
                                     }
                                     let runs: Vec<Run> = Vec.with_capacity(adjusted.runs.len() + 1u64)
                                     runs.push(prefix)
@@ -2015,12 +2343,14 @@ pub fn render(mut doc: Doc) -> Vec<u8> fails { Error } {
         }
         if layout.has_content || layout.pages.len() == 0 {
             layout.pages.push(std.mem.take(mut layout.content))
+            layout.note_pages.push(std.mem.take(mut layout.current_notes))
         }
         let page_in_section: u64 = 0
         while page_in_section < layout.pages.len() {
             pages.push(PageData {
                 body: layout.pages[page_in_section].clone(),
                 section: section_index,
+                notes: layout.note_pages[page_in_section].clone(),
             })
             page_in_section += 1u64
         }
@@ -2037,6 +2367,40 @@ pub fn render(mut doc: Doc) -> Vec<u8> fails { Error } {
         let body_content = page.body
         let content = std.bytes.Bytes.with_capacity(body_content.len() + 2048u64)
         content.push_bytes(body_content.view_of())
+
+        if page.notes.len() > 0u64 {
+            let area_width = doc.content_width()
+            let area_height = footnote_area_height(doc, page.notes.clone(), area_width)
+            let area_top = doc.margin_bottom + area_height
+            set_stroke(mut content, Color { r: 0u8, g: 0u8, b: 0u8 })
+            push_num(mut content, 0.5)
+            content.push_str(" w\n")
+            move_to(mut content, doc.margin_left, area_top - 6.0)
+            line_to(mut content, doc.margin_left + 144.0, area_top - 6.0)
+            content.push_str("S\n")
+            let note_blocks: Vec<Block> = []
+            for number in page.notes.clone() {
+                match find_footnote(doc, number) {
+                    .Some(note) => {
+                        let blocks = display_note_blocks(note)
+                        for block in blocks {
+                            note_blocks.push(block.clone())
+                        }
+                    },
+                    .None => {},
+                }
+            }
+            let note_y = area_top - 12.0
+            render_blocks_fixed(
+                mut content,
+                doc,
+                note_blocks,
+                mut note_y,
+                images,
+                page_index + 1u64,
+                page_count,
+            )
+        }
 
         if section.headers.len() > 0u64 {
             let header_blocks = section.headers.clone()

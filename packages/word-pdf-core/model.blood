@@ -42,6 +42,51 @@ pub struct LineStyle {
 }
 
 @derive(Copy)
+pub struct CellBorders {
+    pub top: Option<LineStyle>
+    pub right: Option<LineStyle>
+    pub bottom: Option<LineStyle>
+    pub left: Option<LineStyle>
+}
+
+pub fn CellBorders.none() -> CellBorders {
+    CellBorders { top: .None, right: .None, bottom: .None, left: .None }
+}
+
+@derive(Copy)
+pub struct TableBorders {
+    pub top: Option<LineStyle>
+    pub right: Option<LineStyle>
+    pub bottom: Option<LineStyle>
+    pub left: Option<LineStyle>
+    pub inside_h: Option<LineStyle>
+    pub inside_v: Option<LineStyle>
+}
+
+pub fn TableBorders.none() -> TableBorders {
+    TableBorders {
+        top: .None,
+        right: .None,
+        bottom: .None,
+        left: .None,
+        inside_h: .None,
+        inside_v: .None,
+    }
+}
+
+pub struct TableStyleCond {
+    pub kind: str
+    pub fill: Option<Color>
+    pub borders: Option<CellBorders>
+}
+
+pub struct TableStyleDef {
+    pub id: str
+    pub borders: Option<TableBorders>
+    pub conds: Vec<TableStyleCond>
+}
+
+@derive(Copy)
 pub struct FaceMetric {
     pub upem: f32
     pub line_height: f32
@@ -256,13 +301,14 @@ pub struct Styles {
     pub default_run: RunProps
     pub default_para: ParaProps
     pub defs: Vec<StyleDef>
+    pub tables: Vec<TableStyleDef>
 }
 
 pub fn Styles.default() -> Styles {
     let run = RunProps.default()
     run.size = .Some(10.0)
     run.font = .Some(FONT_FAMILY_SERIF)
-    Styles { default_run: run, default_para: ParaProps.default(), defs: [] }
+    Styles { default_run: run, default_para: ParaProps.default(), defs: [], tables: [] }
 }
 
 pub struct NumLevel {
@@ -308,6 +354,8 @@ pub struct Run {
     pub color: Color
     pub face: u32
     pub field: FieldKind
+    pub note_kind: u8
+    pub note_number: u32
 }
 
 pub struct Paragraph {
@@ -361,6 +409,12 @@ pub struct ShapeBlock {
     pub v_mode: u8
     pub v_offset: f32
     pub behind: bool
+    pub wrap_mode: u8
+    pub wrap_side: u8
+    pub dist_l: f32
+    pub dist_r: f32
+    pub dist_t: f32
+    pub dist_b: f32
     pub align: Align
     pub blocks: Vec<Block>
 }
@@ -394,6 +448,8 @@ pub struct DocumentSection {
     pub margin_bottom: f32
     pub header_distance: f32
     pub footer_distance: f32
+    pub columns: u32
+    pub column_gap: f32
     pub blocks: Vec<Block>
     pub headers: Vec<Block>
     pub footers: Vec<Block>
@@ -409,6 +465,8 @@ pub struct Doc {
     pub header_distance: f32
     pub footer_distance: f32
     pub default_tab_stop: f32
+    pub columns: u32
+    pub column_gap: f32
     pub blocks: Vec<Block>
     pub headers: Vec<Block>
     pub footers: Vec<Block>
@@ -432,6 +490,8 @@ pub fn Doc.new() -> Doc {
         header_distance: 36.0,
         footer_distance: 36.0,
         default_tab_stop: 36.0,
+        columns: 1u32,
+        column_gap: 36.0,
         blocks: [],
         headers: [],
         footers: [],

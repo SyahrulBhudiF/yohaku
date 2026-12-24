@@ -396,6 +396,204 @@ fn resolve_style_tabs(styles: Styles, id: str) -> Vec<TabStop> {
     tabs
 }
 
+fn parse_border_el(dom: Dom, parent: u32, names: [str; 2]) -> Option<LineStyle> {
+    let node = dom.child(parent, names[0]) ?? match dom.child(parent, names[1]) {
+        .Some(value) => value,
+        .None => return .None,
+    }
+    parse_border(dom, node)
+}
+
+fn parse_tc_borders(dom: Dom, tc_pr: u32) -> Option<CellBorders> {
+    let borders = dom.child(tc_pr, "tcBorders")?
+    .Some(CellBorders {
+        top: parse_border_el(dom, borders, ["top", "top"]),
+        right: parse_border_el(dom, borders, ["right", "end"]),
+        bottom: parse_border_el(dom, borders, ["bottom", "bottom"]),
+        left: parse_border_el(dom, borders, ["left", "start"]),
+    })
+}
+
+fn parse_table_borders(dom: Dom, tbl_pr: u32) -> Option<TableBorders> {
+    let borders = dom.child(tbl_pr, "tblBorders")?
+    .Some(TableBorders {
+        top: parse_border_el(dom, borders, ["top", "top"]),
+        right: parse_border_el(dom, borders, ["right", "end"]),
+        bottom: parse_border_el(dom, borders, ["bottom", "bottom"]),
+        left: parse_border_el(dom, borders, ["left", "start"]),
+        inside_h: parse_border_el(dom, borders, ["insideH", "insideH"]),
+        inside_v: parse_border_el(dom, borders, ["insideV", "insideV"]),
+    })
+}
+
+fn parse_shading_fill(dom: Dom, parent: u32) -> Option<Color> {
+    let shading = dom.child(parent, "shd")?
+    match dom.attr(shading, "fill") {
+        .Some(value) => {
+            if value == "auto" || value.len() == 0 {
+                .None
+            } else {
+                parse_hex_color(value)
+            }
+        },
+        .None => .None,
+    }
+}
+
+fn parse_table_style(dom: Dom, node: u32, id: str) -> TableStyleDef {
+    let borders: Option<TableBorders> = match dom.child(node, "tblPr") {
+        .Some(pr) => parse_table_borders(dom, pr),
+        .None => .None,
+    }
+    let conds: Vec<TableStyleCond> = []
+    for cond_node in dom.children(node, "tblStylePr") {
+        let kind = dom.attr(cond_node, "type") ?? continue
+        let fill: Option<Color> = .None
+        let cond_borders: Option<CellBorders> = .None
+        match dom.child(cond_node, "tcPr") {
+            .Some(tc_pr) => {
+                fill = parse_shading_fill(dom, tc_pr)
+                cond_borders = parse_tc_borders(dom, tc_pr)
+            },
+            .None => {},
+        }
+        conds.push(TableStyleCond { kind, fill, borders: cond_borders })
+    }
+    TableStyleDef { id: id.clone(), borders, conds }
+}
+
+@derive(Copy)
+priv struct TblLook {
+    first_row: bool
+    last_row: bool
+    first_col: bool
+    last_col: bool
+    no_h_band: bool
+    no_v_band: bool
+}
+
+fn parse_hex_u32(value: str) -> Option<u32> {
+    let trimmed = value.trim()
+    if trimmed.len() == 0 || trimmed.len() > 8 {
+        return .None
+    }
+    let out: u32 = 0u32
+    for cp in trimmed.chars() {
+        let nibble: u32 = if cp >= 48u32 && cp <= 57u32 {
+            cp - 48u32
+        } else if cp >= 65u32 && cp <= 70u32 {
+            cp - 65u32 + 10u32
+        } else if cp >= 97u32 && cp <= 102u32 {
+            cp - 97u32 + 10u32
+        } else {
+            return .None
+        }
+        out = out * 16u32 + nibble
+    }
+    .Some(out)
+}
+
+fn parse_tbl_look(dom: Dom, tbl_pr: Option<u32>) -> TblLook {
+    let look = TblLook {
+        first_row: false,
+        last_row: false,
+        first_col: false,
+        last_col: false,
+        no_h_band: false,
+        no_v_band: false,
+    }
+    match tbl_pr {
+        .Some(pr) => {
+            match dom.child(pr, "tblLook") {
+                .Some(node) => {
+                    let saw_attr = false
+                    let flags: [str; 6] = ["firstRow", "lastRow", "firstColumn", "lastColumn", "noHBand", "noVBand"]
+                    let i: u64 = 0
+                    while i < 6u64 {
+                        match dom.attr(node, flags[i]) {
+                            .Some(value) => {
+                                saw_attr = true
+                                let on = value != "0" && value != "false" && value.len() > 0
+                                if i == 0u64 { look.first_row = on }
+                                else if i == 1u64 { look.last_row = on }
+                                else if i == 2u64 { look.first_col = on }
+                                else if i == 3u64 { look.last_col = on }
+                                else if i == 4u64 { look.no_h_band = on }
+                                else { look.no_v_band = on }
+                            },
+                            .None => match flags[i] {
+                                "firstColumn" => match dom.attr(node, "firstCol") {
+                                    .Some(value) => {
+                                        saw_attr = true
+                                        look.first_col = value != "0" && value != "false"
+                                    },
+                                    .None => {},
+                                },
+                                "lastColumn" => match dom.attr(node, "lastCol") {
+                                    .Some(value) => {
+                                        saw_attr = true
+                                        look.last_col = value != "0" && value != "false"
+                                    },
+                                    .None => {},
+                                },
+                                _ => {},
+                            },
+                        }
+                        i += 1u64
+                    }
+                    if !saw_attr {
+                        match dom.attr(node, "val") {
+                            .Some(value) => {
+                                match parse_hex_u32(value) {
+                                    .Some(bits) => {
+                                        look.first_row = (bits & 0x0020u32) != 0u32
+                                        look.last_row = (bits & 0x0040u32) != 0u32
+                                        look.first_col = (bits & 0x0080u32) != 0u32
+                                        look.last_col = (bits & 0x0100u32) != 0u32
+                                        look.no_h_band = (bits & 0x0200u32) != 0u32
+                                        look.no_v_band = (bits & 0x0400u32) != 0u32
+                                    },
+                                    .None => {},
+                                }
+                            },
+                            .None => {},
+                        }
+                    }
+                },
+                .None => {},
+            }
+        },
+        .None => {},
+    }
+    look
+}
+
+fn find_table_style(styles: Styles, id: str) -> Option<TableStyleDef> {
+    if id.len() == 0 {
+        return .None
+    }
+    for style in styles.tables {
+        if style.id == id {
+            return .Some(style.clone())
+        }
+    }
+    .None
+}
+
+fn style_cond_for(style: Option<TableStyleDef>, kind: str) -> Option<TableStyleCond> {
+    match style {
+        .Some(def) => {
+            for cond in def.conds {
+                if cond.kind == kind {
+                    return .Some(cond.clone())
+                }
+            }
+            .None
+        },
+        .None => .None,
+    }
+}
+
 fn parse_styles(dom: Dom, catalog: FontCatalog) -> Styles {
     let styles = Styles.default()
     let root = dom.root()
@@ -445,6 +643,11 @@ fn parse_styles(dom: Dom, catalog: FontCatalog) -> Styles {
     let style_nodes = dom.children(root, "style")
     for node in style_nodes {
         let id = dom.attr(node, "styleId") ?? continue
+        let style_type = dom.attr(node, "type") ?? ""
+        if style_type == "table" {
+            styles.tables.push(parse_table_style(dom, node, id))
+            continue
+        }
         let based_on = match dom.child(node, "basedOn") {
             .Some(value) => dom.attr(value, "val") ?? "",
             .None => "",
@@ -969,6 +1172,8 @@ fn finish_section(
         margin_bottom: p.doc.margin_bottom,
         header_distance: p.doc.header_distance,
         footer_distance: p.doc.footer_distance,
+        columns: p.doc.columns,
+        column_gap: p.doc.column_gap,
         blocks: std.mem.take(mut blocks),
         headers: p.doc.headers.clone(),
         footers: p.doc.footers.clone(),
@@ -1056,6 +1261,22 @@ fn parse_page_setup(mut p: Parser, dom: Dom, sect: u32) {
             }
             match parse_f32_attr(dom, margins, "footer") {
                 .Some(value) => p.doc.footer_distance = value / 20.0,
+                .None => {},
+            }
+        },
+        .None => {},
+    }
+    match dom.child(sect, "cols") {
+        .Some(cols) => {
+            match parse_u64_attr(dom, cols, "num") {
+                .Some(value) => {
+                    let count = if value < 1u64 { 1u64 } else if value > 16u64 { 16u64 } else { value }
+                    p.doc.columns = count.to_u32()
+                },
+                .None => {},
+            }
+            match parse_f32_attr(dom, cols, "space") {
+                .Some(value) => p.doc.column_gap = std.f32.max(value / 20.0, 0.0),
                 .None => {},
             }
         },
@@ -1287,6 +1508,8 @@ fn push_field_run(mut state: ParaState, field: FieldKind) {
         color: state.base_run.color,
         face: state.base_face,
         field,
+        note_kind: 0u8,
+        note_number: 0u32,
     })
 }
 
@@ -1387,8 +1610,18 @@ fn parse_run_node(
                         push_text_run(mut state, move text, effective, effective_face)
                         text = ""
                     }
-                    let label = "${number}"
-                    push_text_run(mut state, move label, effective, effective_face)
+                    state.runs.push(Run {
+                        text: "${number}",
+                        size: effective.size,
+                        bold: effective.bold,
+                        italic: effective.italic,
+                        underline: effective.underline,
+                        color: effective.color,
+                        face: effective_face,
+                        field: .None,
+                        note_kind: if endnote { 2u8 } else { 1u8 },
+                        note_number: number,
+                    })
                 },
                 .None => {},
             }
@@ -1439,6 +1672,8 @@ fn push_text_run(mut state: ParaState, move text: str, style: ResolvedRun, face:
         color: style.color,
         face,
         field: .None,
+        note_kind: 0u8,
+        note_number: 0u32,
     })
 }
 
@@ -1594,6 +1829,61 @@ fn parse_drawing_shape(mut p: Parser, dom: Dom, node: u32) -> Option<ShapeBlock>
     let width = std.f32.max(cx / 12_700.0, 1.0)
     let height = std.f32.max(cy / 12_700.0, 1.0)
     let info = parse_anchor_info(dom, node)
+    let wrap_mode: u8 = 0u8
+    let wrap_side: u8 = 0u8
+    let dist_l: f32 = 0.0
+    let dist_r: f32 = 0.0
+    let dist_t: f32 = 0.0
+    let dist_b: f32 = 0.0
+    match dom.child(node, "anchor") {
+        .Some(anchor) => {
+            dist_l = (parse_f32_attr(dom, anchor, "distL") ?? 0.0) / 12_700.0
+            dist_r = (parse_f32_attr(dom, anchor, "distR") ?? 0.0) / 12_700.0
+            dist_t = (parse_f32_attr(dom, anchor, "distT") ?? 0.0) / 12_700.0
+            dist_b = (parse_f32_attr(dom, anchor, "distB") ?? 0.0) / 12_700.0
+            let wrap_node: Option<u32> = match dom.child(anchor, "wrapSquare") {
+                .Some(value) => {
+                    wrap_mode = 1u8
+                    .Some(value)
+                },
+                .None => match dom.child(anchor, "wrapTopAndBottom") {
+                    .Some(value) => {
+                        wrap_mode = 2u8
+                        .Some(value)
+                    },
+                    .None => match dom.child(anchor, "wrapTight") {
+                        .Some(value) => {
+                            wrap_mode = 3u8
+                            .Some(value)
+                        },
+                        .None => match dom.child(anchor, "wrapThrough") {
+                            .Some(value) => {
+                                wrap_mode = 4u8
+                                .Some(value)
+                            },
+                            .None => .None,
+                        },
+                    },
+                },
+            }
+            match wrap_node {
+                .Some(wrap) => {
+                    let side = ascii_lower(dom.attr(wrap, "wrapText") ?? "bothSides")
+                    if side == "left" {
+                        wrap_side = 1u8
+                    } else if side == "right" {
+                        wrap_side = 2u8
+                    } else if side == "largest" {
+                        wrap_side = 3u8
+                    } else {
+                        wrap_side = 0u8
+                    }
+                },
+                .None => {},
+            }
+        },
+        .None => {},
+    }
     let image: u32 = NO_SHAPE_IMAGE
     let blocks: Vec<Block> = []
     match dom.descendant(node, "txbxContent") {
@@ -1639,6 +1929,12 @@ fn parse_drawing_shape(mut p: Parser, dom: Dom, node: u32) -> Option<ShapeBlock>
         v_mode: info.v_mode,
         v_offset: info.v_offset,
         behind: info.behind,
+        wrap_mode,
+        wrap_side,
+        dist_l,
+        dist_r,
+        dist_t,
+        dist_b,
         align: .Left,
         blocks,
     })
@@ -1657,6 +1953,18 @@ fn parse_vml_shape(mut p: Parser, dom: Dom, node: u32) -> Option<ShapeBlock> fai
     let v_offset = parse_style_length(style, "margin-top")
         ?? parse_style_length(style, "top")
         ?? 0.0
+    let wrap_value = ascii_lower(style_value(style, "mso-wrap-style") ?? "")
+    let wrap_mode: u8 = if wrap_value == "square" {
+        1u8
+    } else if wrap_value == "topandbottom" {
+        2u8
+    } else if wrap_value == "tight" {
+        3u8
+    } else if wrap_value == "through" {
+        4u8
+    } else {
+        0u8
+    }
     let image: u32 = NO_SHAPE_IMAGE
     let blocks: Vec<Block> = []
     match dom.descendant(shape_node, "txbxContent") {
@@ -1702,6 +2010,12 @@ fn parse_vml_shape(mut p: Parser, dom: Dom, node: u32) -> Option<ShapeBlock> fai
         v_mode: 0u8,
         v_offset,
         behind: false,
+        wrap_mode,
+        wrap_side: 0u8,
+        dist_l: 0.0,
+        dist_r: 0.0,
+        dist_t: 0.0,
+        dist_b: 0.0,
         align: .Left,
         blocks,
     })
@@ -1777,6 +2091,14 @@ fn add_media(mut p: Parser, path: str) -> Option<u32> fails { Error } {
 }
 
 fn parse_border(dom: Dom, node: u32) -> Option<LineStyle> {
+    match dom.attr(node, "val") {
+        .Some(value) => {
+            if value == "nil" || value == "none" || value == "clear" {
+                return .None
+            }
+        },
+        .None => {},
+    }
     if dom.child(node, "nil") is .Some(_) || dom.child(node, "none") is .Some(_) {
         return .None
     }
@@ -1827,6 +2149,32 @@ fn parse_table(mut p: Parser, dom: Dom, node: u32) -> TableBlock fails { Error }
             i += 1
         }
     }
+
+    let tbl_pr = dom.child(node, "tblPr")
+    let style_id = match tbl_pr {
+        .Some(pr) => match dom.child(pr, "tblStyle") {
+            .Some(style_node) => dom.attr(style_node, "val") ?? "",
+            .None => "",
+        },
+        .None => "",
+    }
+    let table_style = find_table_style(p.styles, style_id)
+    let look = parse_tbl_look(dom, tbl_pr)
+    let direct_borders: Option<TableBorders> = match tbl_pr {
+        .Some(pr) => parse_table_borders(dom, pr),
+        .None => .None,
+    }
+    let table_borders: TableBorders = match direct_borders {
+        .Some(value) => value,
+        .None => match table_style {
+            .Some(def) => match def.borders {
+                .Some(value) => value,
+                .None => TableBorders.none(),
+            },
+            .None => TableBorders.none(),
+        },
+    }
+    let grid_columns: u32 = column_widths.len().to_u32()
 
     let rows = dom.children(node, "tr")
     let row_count: u32 = rows.len().to_u32()
@@ -1910,12 +2258,89 @@ fn parse_table(mut p: Parser, dom: Dom, node: u32) -> TableBlock fails { Error }
                 },
                 .None => {},
             }
-            if border_l is .None && border_r is .None && border_t is .None && border_b is .None {
-                let fallback = LineStyle { color: Color { r: 170u8, g: 170u8, b: 170u8 }, width: 0.5 }
-                border_l = .Some(fallback)
-                border_r = .Some(fallback)
-                border_t = .Some(fallback)
-                border_b = .Some(fallback)
+            // Apply table style conditions (bands, first/last row and column).
+            let cond_fill: Option<Color> = .None
+            let cond_borders: Option<CellBorders> = .None
+            let kinds: Vec<str> = []
+            if !look.no_h_band {
+                let start_row: u32 = if look.first_row && row_count > 1u32 { 1u32 } else { 0u32 }
+                let end_row: u32 = if look.last_row && row_count > 0u32 { row_count - 1u32 } else { row_count }
+                if row_index >= start_row && row_index < end_row {
+                    let band_index = row_index - start_row
+                    if band_index % 2u32 == 0u32 {
+                        kinds.push("band1Horz")
+                    } else {
+                        kinds.push("band2Horz")
+                    }
+                }
+            }
+            if !look.no_v_band {
+                let start_col: u32 = if look.first_col && grid_columns > 1u32 { 1u32 } else { 0u32 }
+                let end_col: u32 = if look.last_col && grid_columns > 0u32 { grid_columns - 1u32 } else { grid_columns }
+                if column_index >= start_col && column_index < end_col {
+                    let band_index = column_index - start_col
+                    if band_index % 2u32 == 0u32 {
+                        kinds.push("band1Vert")
+                    } else {
+                        kinds.push("band2Vert")
+                    }
+                }
+            }
+            if look.first_row && row_index == 0u32 {
+                kinds.push("firstRow")
+            }
+            if look.last_row && row_count > 0u32 && row_index + 1u32 == row_count {
+                kinds.push("lastRow")
+            }
+            if look.first_col && column_index == 0u32 {
+                kinds.push("firstCol")
+            }
+            if look.last_col && grid_columns > 0u32 && column_index + col_span >= grid_columns {
+                kinds.push("lastCol")
+            }
+            for kind in kinds {
+                match style_cond_for(table_style.clone(), kind) {
+                    .Some(cond) => {
+                        match cond.fill {
+                            .Some(value) => cond_fill = .Some(value),
+                            .None => {},
+                        }
+                        match cond.borders {
+                            .Some(value) => cond_borders = .Some(value),
+                            .None => {},
+                        }
+                    },
+                    .None => {},
+                }
+            }
+            if fill is .None {
+                fill = cond_fill
+            }
+            let table_edge = CellBorders {
+                top: if row_index == 0u32 { table_borders.top } else { table_borders.inside_h },
+                bottom: if row_index + 1u32 == row_count { table_borders.bottom } else { table_borders.inside_h },
+                left: if column_index == 0u32 { table_borders.left } else { table_borders.inside_v },
+                right: if column_index + col_span >= grid_columns { table_borders.right } else { table_borders.inside_v },
+            }
+            let cond_edges = match cond_borders {
+                .Some(value) => value,
+                .None => CellBorders.none(),
+            }
+            if border_t is .None {
+                border_t = cond_edges.top
+                if border_t is .None { border_t = table_edge.top }
+            }
+            if border_b is .None {
+                border_b = cond_edges.bottom
+                if border_b is .None { border_b = table_edge.bottom }
+            }
+            if border_l is .None {
+                border_l = cond_edges.left
+                if border_l is .None { border_l = table_edge.left }
+            }
+            if border_r is .None {
+                border_r = cond_edges.right
+                if border_r is .None { border_r = table_edge.right }
             }
 
             let merge_col = column_index.to_u64()

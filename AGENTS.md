@@ -248,18 +248,18 @@ export class MyService extends Context.Service<
   sizes, margins, headers, and footers, styles, rich runs, collapsed
   paragraph spacing, justified text, custom tab stops, auto/exact/at-least
   line spacing, lists with level indents and overrides, tables with cell fills, borders,
-  horizontal and vertical merges, cell images, nested tables, inline PNG/JPEG
-  images, DrawingML and VML text boxes, header/footer tables, footnotes and
-  endnotes, page breaks, and `PAGE`/`NUMPAGES` fields.
+  horizontal and vertical merges, cell images, nested tables, table-style
+  borders and bands, inline PNG/JPEG images, DrawingML and VML text boxes,
+  floating-object wrap, equal-width columns, header/footer tables, page-bottom
+  footnotes, endnotes, page breaks, and `PAGE`/`NUMPAGES` fields.
   Layout uses Carlito/Liberation metrics for Calibri, Arial, Times New Roman,
   and Courier New; embedded TrueType DOCX fonts are deobfuscated and embedded
   in full. Non-embedded fonts use standard PDF Type1 families scaled to the
   layout width. Charts, SmartArt, math, comments, embedded OLE objects,
-  columns, table styles, bar tabs, complex VML shapes, and complex script
-  shaping are not rendered; continuous section breaks start a new page,
-  annotated objects are positioned but text does not wrap around them,
-  footnotes/endnotes render after the body, and tracked changes render
-  final-state insertions and skip deletions.
+  unequal columns, bar tabs, complex VML shapes, wrap polygons, and complex
+  script shaping are not rendered; continuous section breaks start a new page,
+  long footnotes do not split across pages, endnotes render after the body,
+  and tracked changes render final-state insertions and skip deletions.
 - Video to GIF encoding lives in `packages/gif-core` (Blood): a streaming GIF89a
   encoder with Wu quantization, frame diffing, and reused allocations.
 - Rebuild with `pnpm wasm:build` and test with `pnpm wasm:test`; commit the

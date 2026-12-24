@@ -14,7 +14,7 @@ import {
   TextRun,
   WidthType,
 } from "docx"
-import { strToU8, zipSync } from "fflate"
+import { strToU8, unzlibSync, zipSync } from "fflate"
 import { PDFDocument } from "pdf-lib"
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs"
 import { describe, expect, it } from "vitest"
@@ -75,6 +75,29 @@ const pdfTextItems = async (bytes: Uint8Array) => {
   await task.destroy()
 
   return pages
+}
+
+const pdfDecompressedStreams = (pdf: Uint8Array) => {
+  const raw = new TextDecoder("latin1").decode(pdf)
+  const streams: Array<string> = []
+  let cursor = 0
+
+  while ((cursor = raw.indexOf("stream\n", cursor)) >= 0) {
+    cursor += 7
+    const end = raw.indexOf("\nendstream", cursor)
+
+    if (end < 0) break
+
+    try {
+      streams.push(new TextDecoder("latin1").decode(unzlibSync(pdf.slice(cursor, end))))
+    } catch {
+      // Embedded font streams are not page content.
+    }
+
+    cursor = end + 10
+  }
+
+  return streams
 }
 
 const findTextItem = (items: Array<PdfTextItem>, text: string) => {
@@ -421,12 +444,16 @@ describe("word-pdf-core", () => {
         `<?xml version="1.0"?><w:endnotes ${DOCX_NAMESPACES}><w:endnote w:id="0" w:type="separator"/><w:endnote w:id="2"><w:p><w:r><w:endnoteRef/></w:r><w:r><w:t>Endnote body text</w:t></w:r></w:p></w:endnote></w:endnotes>`,
       ),
     })
-    const text = (await extractPdfText(convert_docx_to_pdf(docx))).join(" ")
+    const pdf = convert_docx_to_pdf(docx)
+    const text = (await extractPdfText(pdf)).join(" ")
+    const items = (await pdfTextItems(pdf))[0]!
+    const bodyItem = items.find((item) => item.text.includes("Body with a footnote"))
+    const footnoteItem = items.find((item) => item.text.includes("Footnote body text"))
 
     expect(text).toContain("Body with a footnote")
     expect(text).toContain("Footnote body text")
     expect(text).toContain("Endnote body text")
-    expect(text.indexOf("Footnote body text")).toBeLessThan(text.indexOf("Endnote body text"))
+    expect(footnoteItem!.y).toBeLessThan(bodyItem!.y - 40)
   })
 
   it("uses each section's page size, header, and inherited footer", async () => {
@@ -498,6 +525,81 @@ describe("word-pdf-core", () => {
     expect(text).toMatch(/2\.\s*Item two/)
     expect(text).toMatch(/5\.\s*Item five/)
     expect(text).toMatch(/6\.\s*Item six/)
+  })
+
+  it("applies table style borders, banded fills, and first-row shading", async () => {
+    const styles =
+      `<?xml version="1.0"?><w:styles ${DOCX_NAMESPACES}>` +
+      `<w:style w:type="table" w:styleId="GridBlue"><w:name w:val="Grid Blue"/><w:tblPr><w:tblBorders>` +
+      `<w:top w:val="single" w:sz="8" w:color="FF0000"/><w:left w:val="single" w:sz="8" w:color="FF0000"/>` +
+      `<w:bottom w:val="single" w:sz="8" w:color="FF0000"/><w:right w:val="single" w:sz="8" w:color="FF0000"/>` +
+      `<w:insideH w:val="single" w:sz="8" w:color="FF0000"/><w:insideV w:val="single" w:sz="8" w:color="FF0000"/>` +
+      `</w:tblBorders></w:tblPr>` +
+      `<w:tblStylePr w:type="firstRow"><w:tcPr><w:shd w:val="clear" w:color="auto" w:fill="D9E2F3"/></w:tcPr></w:tblStylePr>` +
+      `<w:tblStylePr w:type="band1Horz"><w:tcPr><w:shd w:val="clear" w:color="auto" w:fill="EEEEEE"/></w:tcPr></w:tblStylePr>` +
+      `</w:style></w:styles>`
+    const row = (left: string, right: string) =>
+      `<w:tr><w:tc><w:p><w:r><w:t>${left}</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>${right}</w:t></w:r></w:p></w:tc></w:tr>`
+    const docx = makeRawDocx(
+      `<w:tbl><w:tblPr><w:tblStyle w:val="GridBlue"/>` +
+        `<w:tblLook w:firstRow="1" w:lastRow="0" w:firstColumn="0" w:lastColumn="0" w:noHBand="0" w:noVBand="0"/></w:tblPr>` +
+        `<w:tblGrid><w:gridCol w:w="3600"/><w:gridCol w:w="3600"/></w:tblGrid>` +
+        `${row("Head A", "Head B")}${row("Body A", "Body B")}${row("Body C", "Body D")}</w:tbl>`,
+      { "word/styles.xml": strToU8(styles) },
+    )
+    const pdf = convert_docx_to_pdf(docx)
+    const text = (await extractPdfText(pdf)).join(" ")
+    const content = pdfDecompressedStreams(pdf).join("\n")
+
+    expect(text).toContain("Head A")
+    expect(text).toContain("Body D")
+    expect(content).toContain("0.8509804 0.8862745 0.9529412 rg")
+    expect(content).toContain("0.93333334 0.93333334 0.93333334 rg")
+    expect(content).toContain("1.0 0.0 0.0 RG")
+  })
+
+  it("wraps text beside square floating images and flows two-column sections", async () => {
+    const image = readFileSync(new URL("../../support/fixtures/palette.png", import.meta.url))
+    const floatingImage =
+      '<w:drawing><wp:anchor distT="0" distB="0" distL="91440" distR="91440" simplePos="0" relativeHeight="1" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="margin"><wp:posOffset>0</wp:posOffset></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV><wp:extent cx="1270000" cy="1270000"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapSquare wrapText="bothSides"/><wp:docPr id="1" name="Float"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="1" name="img"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rIdImg"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1270000" cy="1270000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:anchor></w:drawing>'
+    const long =
+      "Lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor incididunt ut labore et dolore magna aliqua Ut enim ad minim veniam quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur"
+    const wrapped = makeRawDocx(
+      `<w:p><w:r><w:t>Before square float.</w:t></w:r><w:r>${floatingImage}</w:r></w:p>` +
+        `<w:p><w:r><w:t>${long}</w:t></w:r></w:p>` +
+        `<w:p><w:r><w:t>After square float.</w:t></w:r></w:p>`,
+      {
+        "word/_rels/document.xml.rels": strToU8(
+          '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdImg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image1.png"/></Relationships>',
+        ),
+        "word/media/image1.png": new Uint8Array(image),
+      },
+    )
+    const wrappedItems = (await pdfTextItems(convert_docx_to_pdf(wrapped)))[0]!
+    const beside = wrappedItems.find((item) => item.text.startsWith("Lorem ipsum"))
+    const after = wrappedItems.find((item) => item.text.startsWith("After square"))
+
+    expect(beside?.x).toBeGreaterThan(150)
+    expect(after?.x).toBeCloseTo(72, 0)
+
+    const paragraphs = Array.from(
+      { length: 24 },
+      (_, index) =>
+        `<w:p><w:r><w:t>Column paragraph ${index + 1}. The quick brown fox jumps over the lazy dog and fills the column with enough text to wrap over several lines in this section.</w:t></w:r></w:p>`,
+    ).join("")
+    const columns = zipSync({
+      "word/document.xml": strToU8(
+        `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ${DOCX_NAMESPACES}><w:body>` +
+          `${paragraphs}<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/><w:cols w:num="2" w:space="720"/></w:sectPr>` +
+          `</w:body></w:document>`,
+      ),
+    })
+    const columnItems = (await pdfTextItems(convert_docx_to_pdf(columns)))[0]!
+    const leftColumn = columnItems.find((item) => item.text.includes("Column paragraph 1."))
+    const rightColumn = columnItems.find((item) => item.text.includes("Column paragraph 10."))
+
+    expect(leftColumn?.x).toBeCloseTo(72, 0)
+    expect(rightColumn?.x).toBeCloseTo(72 + 216 + 36, 0)
   })
 })
 
