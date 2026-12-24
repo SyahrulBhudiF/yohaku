@@ -1022,6 +1022,89 @@ try {
       }
     }
 
+    const drawingTextBox =
+      '<w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="2" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="margin"><wp:posOffset>1524000</wp:posOffset></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>127000</wp:posOffset></wp:positionV><wp:extent cx="3048000" cy="1143000"/><wp:wrapSquare wrapText="bothSides"/><wp:docPr id="2" name="TextBox"/><a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:wsp><wps:spPr/><wps:txbx><w:txbxContent><w:p><w:r><w:t>Box text</w:t></w:r></w:p></w:txbxContent></wps:txbx></wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing>'
+    const vmlTextBox =
+      '<w:pict><v:shape style="position:absolute;margin-left:340pt;margin-top:200pt;width:120pt;height:50pt"><v:textbox><w:txbxContent><w:p><w:r><w:t>VML box</w:t></w:r></w:p></w:txbxContent></v:textbox></v:shape></w:pict>'
+    const shapesDoc = wordPackage(
+      `<w:p><w:r><w:t>Body shapes</w:t></w:r><w:r>${drawingTextBox}</w:r><w:r>${vmlTextBox}</w:r></w:p>` +
+        `<w:p><w:r>${imageDrawing}</w:r></w:p>` +
+        wordSection(),
+      {
+        "word/_rels/document.xml.rels": wordImageRels(),
+        "word/media/image1.png": palette,
+      },
+    )
+
+    await compareWordFeature("Word text boxes and VML shapes", shapesDoc, "tokens")
+
+    const nestedTableDoc = zipSync({
+      "[Content_Types].xml": strToU8(wordContentTypes),
+      "_rels/.rels": strToU8(wordRootRels),
+      "word/document.xml": strToU8(
+        `<?xml version="1.0"?><w:document ${wordNs}><w:body>` +
+          `<w:tbl><w:tblGrid><w:gridCol w:w="5760"/><w:gridCol w:w="2880"/></w:tblGrid>` +
+          `<w:tr><w:tc><w:p><w:r><w:t>Outer cell</w:t></w:r></w:p>` +
+          `<w:tbl><w:tblGrid><w:gridCol w:w="2880"/><w:gridCol w:w="2880"/></w:tblGrid>${tableRow("Inner A", "Inner B")}</w:tbl></w:tc>` +
+          `<w:tc><w:p><w:r><w:t>Right cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl>` +
+          `<w:sectPr><w:headerReference w:type="default" r:id="rIdH"/><w:footerReference w:type="default" r:id="rIdF"/><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr>` +
+          `</w:body></w:document>`,
+      ),
+      "word/header1.xml": strToU8(
+        `<?xml version="1.0"?><w:hdr ${wordNs}><w:tbl><w:tblGrid><w:gridCol w:w="5760"/><w:gridCol w:w="3240"/></w:tblGrid>${tableRow("Header left", "Header right")}</w:tbl></w:hdr>`,
+      ),
+      "word/footer1.xml": strToU8(
+        `<?xml version="1.0"?><w:ftr ${wordNs}><w:tbl><w:tblGrid><w:gridCol w:w="5760"/><w:gridCol w:w="3240"/></w:tblGrid>${tableRow("Footer left", "Footer right")}</w:tbl></w:ftr>`,
+      ),
+      "word/_rels/document.xml.rels": strToU8(
+        '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+          '<Relationship Id="rIdH" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"/>' +
+          '<Relationship Id="rIdF" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/>' +
+          "</Relationships>",
+      ),
+    })
+
+    const oldNested = capture(() => wordOld.convert_docx_to_pdf(nestedTableDoc))
+    const newNested = capture(() => wordCurrent.convert_docx_to_pdf(nestedTableDoc))
+
+    record(oldNested.ok && newNested.ok, "Word nested/header table outcome differs")
+
+    if (oldNested.ok && newNested.ok) {
+      const oldText = (await pdfText(oldNested.value)).join(" ")
+      const newText = (await pdfText(newNested.value)).join(" ")
+
+      for (const needle of [
+        "Outer cell",
+        "Inner A",
+        "Inner B",
+        "Right cell",
+        "Header left",
+        "Header right",
+        "Footer left",
+        "Footer right",
+      ]) {
+        record(
+          oldText.includes(needle) && newText.includes(needle),
+          `Word nested/header table missing ${needle}`,
+        )
+      }
+    }
+
+    const numberingXml =
+      `<?xml version="1.0"?><w:numbering ${wordNs}>` +
+      `<w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/></w:lvl></w:abstractNum>` +
+      `<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>` +
+      `<w:num w:numId="2"><w:abstractNumId w:val="0"/><w:lvlOverride w:ilvl="0"><w:startOverride w:val="5"/></w:lvlOverride></w:num></w:numbering>`
+    const numberingDoc = wordPackage(
+      `<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>Item one</w:t></w:r></w:p>` +
+        `<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>Item two</w:t></w:r></w:p>` +
+        `<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr><w:r><w:t>Item five</w:t></w:r></w:p>` +
+        wordSection(),
+      { "word/numbering.xml": strToU8(numberingXml) },
+    )
+
+    await compareWordFeature("Word numbering overrides", numberingDoc, "tokens")
+
     const featureCount = Math.max(6, Math.floor(iterations / 8))
 
     for (let index = 0; index < featureCount; index += 1) {
