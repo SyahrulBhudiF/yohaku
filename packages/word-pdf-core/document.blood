@@ -1,0 +1,395 @@
+namespace word_pdf_core;
+
+priv const PAGE_WIDTH: f32 = 595.28
+priv const PAGE_HEIGHT: f32 = 841.89
+priv const MARGIN: f32 = 54.0
+priv const BODY_FONT: f32 = 11.0
+priv const LINE_HEIGHT: f32 = 16.0
+
+priv struct Paragraph {
+    text: str
+    heading: u8
+    page_break: bool
+}
+
+priv fn attr_str(token: xml.Token, buf: [u8], name: str) -> Option<str> {
+    match token.attr(buf, name) {
+        .Some(attr) => .Some(attr.value(buf)),
+        .None => .None,
+    }
+}
+
+priv fn heading_level(style: str) -> u8 {
+    if style == "Heading1" {
+        1
+    } else if style == "Heading2" {
+        2
+    } else if style == "Heading3" {
+        3
+    } else if style == "Heading4" {
+        4
+    } else if style == "Heading5" {
+        5
+    } else if style == "Heading6" {
+        6
+    } else {
+        0
+    }
+}
+
+priv fn parse_paragraphs(bytes: [u8]) -> Vec<Paragraph> fails { Error } {
+    let scanner = xml.Scanner.new()
+    scanner.push(bytes)
+    scanner.finish()
+    let paragraphs: Vec<Paragraph> = []
+    let text: str = ""
+    let style: str = ""
+    let heading: u8 = 0
+    let page_break: bool = false
+    let in_paragraph: bool = false
+    let in_text: bool = false
+
+    loop {
+        let step = try {
+            scanner.next()?
+        } catch {
+            _ => fail .InvalidDocx,
+        }
+
+        match step {
+            .Token { token } => {
+                let buf = scanner.buffer()
+                let kind = token.kind
+                let local = token.local(buf)
+
+                if kind is .StartTag || kind is .EmptyTag {
+                    if local.eq(b"p") {
+                        text = ""
+                        style = ""
+                        heading = 0
+                        page_break = false
+                        in_paragraph = true
+                        in_text = false
+
+                        if kind is .EmptyTag {
+                            in_paragraph = false
+                        }
+                    } else if local.eq(b"pageBreakBefore") && in_paragraph {
+                        page_break = true
+                    } else if local.eq(b"pStyle") && in_paragraph {
+                        style = attr_str(token, buf, "val") ?? ""
+                        heading = heading_level(style)
+                    } else if local.eq(b"t") && in_paragraph {
+                        in_text = true
+                    } else if local.eq(b"tab") && in_paragraph {
+                        text.push(" ")
+                    } else if local.eq(b"br") && in_paragraph {
+                        text.push(" ")
+                    }
+                } else if kind is .EndTag {
+                    if local.eq(b"t") {
+                        in_text = false
+                    } else if local.eq(b"p") && in_paragraph {
+                        let trimmed = text.trim()
+                        if trimmed.len() > 0 || page_break {
+                            paragraphs.push(Paragraph {
+                                text: trimmed.clone(),
+                                heading,
+                                page_break,
+                            })
+                        }
+                        text = ""
+                        in_paragraph = false
+                        in_text = false
+                    }
+                } else if kind is .Text && in_paragraph && in_text {
+                    text.push(xml.decode(token.content(buf)))
+                }
+            },
+            .NeedMore => break,
+            .Eof => break,
+        }
+    }
+
+    paragraphs
+}
+
+priv fn read_document_xml(bytes: [u8]) -> Vec<u8> fails { Error } {
+    let archive = try {
+        zip.Archive.from_bytes(bytes)?
+    } catch {
+        _ => fail .InvalidDocx,
+    }
+
+    if archive.find("word/document.xml") is .None {
+        fail .InvalidDocx
+    }
+
+    let opts = zip.Options.default()
+
+    try {
+        zip.Archive.bytes(archive, "word/document.xml", opts)?
+    } catch {
+        _ => fail .InvalidDocx,
+    }
+}
+
+priv fn winansi_byte(cp: u32) -> u8 {
+    if cp <= 0x7f {
+        return cp.to_u8()
+    }
+    if cp >= 0xa0 && cp <= 0xff {
+        return cp.to_u8()
+    }
+
+    match cp {
+        0x20ac => 0x80,
+        0x201a => 0x82,
+        0x0192 => 0x83,
+        0x201e => 0x84,
+        0x2026 => 0x85,
+        0x2020 => 0x86,
+        0x2021 => 0x87,
+        0x02c6 => 0x88,
+        0x2030 => 0x89,
+        0x0160 => 0x8a,
+        0x2039 => 0x8b,
+        0x0152 => 0x8c,
+        0x017d => 0x8e,
+        0x2018 => 0x91,
+        0x2019 => 0x92,
+        0x201c => 0x93,
+        0x201d => 0x94,
+        0x2022 => 0x95,
+        0x2013 => 0x96,
+        0x2014 => 0x97,
+        0x02dc => 0x98,
+        0x2122 => 0x99,
+        0x0161 => 0x9a,
+        0x203a => 0x9b,
+        0x0153 => 0x9c,
+        0x017e => 0x9e,
+        0x0178 => 0x9f,
+        _ => '?',
+    }
+}
+
+priv fn push_pdf_string(mut out: std.bytes.Bytes, text: str) {
+    out.push_byte('(')
+
+    for cp in text.chars() {
+        let b: u8 = winansi_byte(cp)
+        if b == '(' || b == ')' || b == '\\' {
+            out.push_byte('\\')
+        }
+        out.push_byte(b)
+    }
+
+    out.push_byte(')')
+}
+
+priv fn push_num(mut out: std.bytes.Bytes, x: f32) {
+    let s: str = ""
+    std.text.push_f32_shortest(mut s, x)
+    out.push_str(s)
+}
+
+priv fn begin_obj(mut out: std.bytes.Bytes, mut offsets: Vec<u64>, id: u32) {
+    offsets[id.to_u64()] = out.len()
+    out.push_u64(id.to_u64())
+    out.push_str(" 0 obj\n")
+}
+
+priv fn end_obj(mut out: std.bytes.Bytes) {
+    out.push_str("endobj\n")
+}
+
+@overflow(wrap)
+priv fn wrap_text(text: str, max_chars: u64) -> Vec<str> {
+    let lines: Vec<str> = []
+    if text.len() == 0 {
+        return lines
+    }
+
+    let current: str = ""
+    let current_len: u64 = 0
+
+    for word in text.split(" ") {
+        if word.len() == 0 {
+            continue
+        }
+
+        let word_len: u64 = std.text.char_count(word)
+
+        if current_len > 0 && current_len + 1 + word_len > max_chars {
+            lines.push(current.clone())
+            current = word.clone()
+            current_len = word_len
+        } else {
+            if current_len > 0 {
+                current.push(" ")
+                current_len += 1
+            }
+            current.push(word)
+            current_len += word_len
+        }
+    }
+
+    if current_len > 0 {
+        lines.push(current)
+    }
+
+    lines
+}
+
+@overflow(wrap)
+pub fn convert(bytes: [u8]) -> Vec<u8> fails { Error } {
+    let xml_bytes = read_document_xml(bytes)?
+    let paragraphs = parse_paragraphs(xml_bytes)?
+    let pages: Vec<std.bytes.Bytes> = []
+    let content = std.bytes.Bytes.with_capacity(4096)
+    let y: f32 = PAGE_HEIGHT - MARGIN
+    let has_content: bool = false
+    let bottom: f32 = MARGIN
+
+    for paragraph in paragraphs {
+        let font_size: f32 = if paragraph.heading > 0 {
+            if paragraph.heading == 1 {
+                18.0
+            } else if paragraph.heading == 2 {
+                15.0
+            } else {
+                13.0
+            }
+        } else {
+            BODY_FONT
+        }
+        let line_height: f32 = font_size + 5.0
+        let max_chars: u64 = ((PAGE_WIDTH - MARGIN * 2.0) / (font_size * 0.52)).to_u64()
+        let lines = wrap_text(paragraph.text, if max_chars < 1 { 1 } else { max_chars })
+
+        if paragraph.page_break && has_content {
+            pages.push(std.mem.take(mut content))
+            y = PAGE_HEIGHT - MARGIN
+            has_content = false
+        }
+
+        let line_index: u64 = 0
+        while line_index < lines.len() {
+            if y - line_height < bottom && has_content {
+                pages.push(std.mem.take(mut content))
+                y = PAGE_HEIGHT - MARGIN
+                has_content = false
+            }
+
+            y -= line_height
+
+            content.push_str("BT\n")
+            content.push_str(if paragraph.heading > 0 { "/F2 " } else { "/F1 " })
+            push_num(mut content, font_size)
+            content.push_str(" Tf\n1 0 0 1 ")
+            push_num(mut content, MARGIN)
+            content.push_byte(' ')
+            push_num(mut content, y)
+            content.push_str(" Tm\n")
+            push_pdf_string(mut content, lines[line_index])
+            content.push_str(" Tj\nET\n")
+            has_content = true
+            line_index += 1
+        }
+    }
+
+    if has_content || pages.len() == 0 {
+        pages.push(content)
+    }
+
+    let page_count: u64 = pages.len()
+    let total_ids: u64 = 5 + page_count * 2
+    let offsets: Vec<u64> = Vec.filled(total_ids, 0u64)
+    let out = std.bytes.Bytes.with_capacity(65536)
+
+    out.push_str("%PDF-1.7\n")
+    out.push_bytes([37u8, 226, 227, 207, 211, 10])
+
+    begin_obj(mut out, mut offsets, 1u32)
+    out.push_str("<< /Type /Catalog /Pages 2 0 R >>\n")
+    end_obj(mut out)
+
+    begin_obj(mut out, mut offsets, 3u32)
+    out.push_str(
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>\n",
+    )
+    end_obj(mut out)
+
+    begin_obj(mut out, mut offsets, 4u32)
+    out.push_str(
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>\n",
+    )
+    end_obj(mut out)
+
+    let page_ids: Vec<u32> = Vec.with_capacity(page_count)
+    let next_id: u32 = 5
+    let page_index: u64 = 0
+
+    while page_index < page_count {
+        let page_id: u32 = next_id
+        let content_id: u32 = next_id + 1
+        next_id += 2
+        page_ids.push(page_id)
+        let encoded = std.compress.deflate.deflate_zlib_level(pages[page_index].view_of(), 1u8)
+
+        begin_obj(mut out, mut offsets, page_id)
+        out.push_str("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ")
+        push_num(mut out, PAGE_WIDTH)
+        out.push_byte(' ')
+        push_num(mut out, PAGE_HEIGHT)
+        out.push_str("] /Contents ")
+        out.push_u64(content_id.to_u64())
+        out.push_str(" 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> >>\n")
+        end_obj(mut out)
+
+        begin_obj(mut out, mut offsets, content_id)
+        out.push_str("<< /Filter /FlateDecode /Length ")
+        out.push_u64(encoded.len())
+        out.push_str(" >>\nstream\n")
+        out.push_bytes(encoded.view_of())
+        out.push_str("\nendstream\nendobj\n")
+
+        page_index += 1
+    }
+
+    begin_obj(mut out, mut offsets, 2u32)
+    out.push_str("<< /Type /Pages /Kids [")
+
+    for page_id in page_ids {
+        out.push_u64(page_id.to_u64())
+        out.push_str(" 0 R ")
+    }
+
+    out.push_str("] /Count ")
+    out.push_u64(page_count)
+    out.push_str(" >>\n")
+    end_obj(mut out)
+
+    let xref_at: u64 = out.len()
+    out.push_str("xref\n0 ")
+    out.push_u64(total_ids)
+    out.push_str("\n0000000000 65535 f \n")
+
+    let id: u64 = 1
+    while id < total_ids {
+        let padded: str = ""
+        std.text.push_u64_pad_start(mut padded, offsets[id], 10u64, std.text.Char(48u32))
+        out.push_str(padded)
+        out.push_str(" 00000 n \n")
+        id += 1
+    }
+
+    out.push_str("trailer\n<< /Size ")
+    out.push_u64(total_ids)
+    out.push_str(" /Root 1 0 R >>\nstartxref\n")
+    out.push_u64(xref_at)
+    out.push_str("\n%%EOF\n")
+
+    out.into_vec()
+}

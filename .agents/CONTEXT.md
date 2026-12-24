@@ -46,10 +46,11 @@ Markdown, and downloads public YouTube, Instagram, or Facebook videos.
    pool for the other formats. Page numbers and text/logo watermarks use pdf-lib
    in a module worker and reject encrypted PDFs. PDF→Markdown extracts selectable
    text with PDF.js and recognizes scanned pages with OCR in a worker; engine
-   files load only when needed and the source PDF stays local. Excel to PDF uses a Rust/WASM
-   core (`calamine` +
-   `pdf-writer`) that reads rows into a flat span arena and writes compressed PDF
-   tables. PowerPoint to PDF uses `pptx-pdf-core` to read the OOXML package and
+   files load only when needed and the source PDF stays local. Excel to PDF uses the
+   `xlsx-pdf-core` Blood/WASM package (`zip` + `xml`) that reads rows into a flat
+   span arena and writes compressed PDF tables. Word to PDF uses the
+   `word-pdf-core` Blood/WASM package to parse `word/document.xml` and write
+   searchable text PDFs. PowerPoint to PDF uses `pptx-pdf-core` to read the OOXML package and
    write one PDF page per slide, with flat shape/paragraph/run records and one
    text arena. Background removal uses a border-colour matte in a module worker,
    backed by the `background-removal-core` Blood/WASM package, with no model or JS
@@ -103,12 +104,13 @@ Markdown, and downloads public YouTube, Instagram, or Facebook videos.
     as-is, and normalizes rotated JPEGs and other formats through
     `ImageProcessor` before `image-pdf-core` writes the pages.
 16. **WASM cores are narrow and committed.** Excel to PDF keeps parsing and
-    PDF writing in `packages/xlsx-pdf-core`; PowerPoint to PDF keeps package
+    PDF writing in `packages/xlsx-pdf-core`; Word to PDF keeps its parser and
+    PDF writer in `packages/word-pdf-core`; PowerPoint to PDF keeps package
     parsing, layout, and PDF writing in `packages/pptx-pdf-core`; background removal keeps its Blood matte
     in `packages/background-removal-core`; image-to-PDF keeps its Blood writer
     in `packages/image-pdf-core`; public media metadata resolution lives in
     `packages/social-media-core`; Video to GIF encoding lives in
     `packages/gif-core`. Generated packages under `src/libs/wasm/` are
     committed so the app build does not need Rust or Blood. CI runs the Blood
-    and crate tests. Run `pnpm wasm:build` after changing any core source and
-    `pnpm wasm:test` for the native tests.
+    package and crate tests. Run `pnpm wasm:build` after changing any core
+    source and `pnpm wasm:test` for the native tests.

@@ -1,0 +1,19 @@
+namespace xlsx_pdf_core;
+
+pub const MAX_ROWS: u64 = 90_000
+pub const MAX_COLUMNS: u64 = 1_024
+pub const MAX_PAGES: u64 = 2_000
+pub const MARGIN: f32 = 28.0
+pub const TITLE_OFFSET: f32 = 30.0
+pub const TABLE_OFFSET: f32 = 52.0
+
+@derive(Copy, Eq, Show)
+pub enum Error {
+    InvalidPageSize
+    InvalidOrientation
+    InvalidWorkbook
+    NoSheets
+    TooManyRows
+    TooManyColumns
+    TooManyPages
+}

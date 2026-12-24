@@ -1,0 +1,12 @@
+/// `xlsx-pdf-core`: converts XLSX workbooks into printable PDF tables.
+Package {
+    name: "xlsx-pdf-core"
+    version: "0.1.0"
+    toolchain: "0.0.21"
+    src: "."
+    entry: "xlsx_pdf_core.root"
+    caps: []
+    test_caps: []
+    deps: [Dep { name: "zip", source: .Blood }, Dep { name: "xml", source: .Blood }]
+    ffi: Ffi { symbols: ["convert_xlsx_to_pdf", "xlsx_pdf_root"] }
+}

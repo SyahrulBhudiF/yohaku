@@ -1,58 +1,43 @@
 # xlsx-pdf-core
 
-Browser-side XLSX → PDF core for Yohaku. It reads the workbook with
-`calamine` and writes a compressed PDF with `pdf-writer`.
+Blood/WASM XLSX → PDF core for Yohaku. It reads the workbook with Blood's `zip`
+and `xml` packages and writes a compressed PDF.
 
 ## Build
 
 ```sh
-rustup target add wasm32-unknown-unknown
-cargo install wasm-pack
 pnpm wasm:build
 pnpm wasm:test
 ```
 
 `pnpm wasm:build` writes the browser package to
 `src/libs/wasm/xlsx-pdf-core/`. The generated package is committed so the
-Cloudflare build does not need a Rust toolchain.
+Cloudflare build does not need a Blood toolchain. Building needs Blood 0.0.21,
+Clang 16+, and `wasm-ld`.
 
 ## Modules
 
-- `lib.rs`: public `convert` API and the WASM export only.
-- `parse.rs`: XLSX parsing and cell normalization.
-- `model.rs`: flat span arena, sheet data, and page format.
-- `layout.rs`: page geometry and the `soa-rs` column table.
-- `render.rs`: text encoding, PDF content streams, and compression.
-- `wasm.rs`: the `wasm-bindgen` export only.
-- `error.rs` / `limits.rs`: typed errors and shared limits.
+- `error.blood`: shared limits and typed errors.
+- `model.blood`: flat span arena, sheet data, and page format.
+- `parse.blood`: XLSX parsing and cell normalization.
+- `layout.blood`: page geometry and column widths/x offsets.
+- `render.blood`: text encoding, PDF content streams, and compression.
+- `wasm.blood`: the Wasm export only.
+- `tests.blood`: native package tests.
 
 ## Data-oriented layout
 
 Parsing produces one flat row-major `Vec<Span>` per sheet. Cell text lives in a
 single UTF-8 arena per sheet; a `Span` is two `u32`s. Column widths and x offsets
-live in one `soa-rs` `Soa<Column>`, so the two fields are separate contiguous
-arrays with one allocation. The render loop walks contiguous spans and only
-allocates when a cell is actually truncated or needs a Windows-1252 conversion.
-ASCII text is passed to the PDF as a borrowed byte slice.
-
-## Benchmark
-
-Orb, Node 26/V8, 10 columns, compressed PDF, warm runs:
-
-| Workbook | Native |   WASM |
-| -------- | -----: | -----: |
-| 10k rows | 109 ms | 166 ms |
-| 50k rows | 547 ms | 829 ms |
-
-The generated WASM is about 662 KB raw / 370 KB gzip. A pre-DoD
-`Vec<Vec<String>>` prototype measured 137 ms / 614 ms native; the flat layout is
-about 26% faster at 10k rows and 12% faster at 50k rows. `soa-rs` is used for
-maintainability of the column table, not as the main speedup.
+live in separate contiguous `Vec<f32>` arrays, so the render loop walks contiguous
+spans and only allocates when a cell is actually truncated or needs a
+Windows-1252 conversion. ASCII text is passed to the PDF as a borrowed byte
+slice.
 
 ## Limits
 
 - XLSX and XLSM only. Formulas use the cached values stored in the workbook.
-- 90,000 data rows and 2,000 PDF pages per run.
+- 90,000 data rows, 1,024 columns, and 2,000 PDF pages per run.
 - The first non-empty row is treated as a header and repeated on every page.
 - Standard Helvetica with WinAnsi encoding. Characters outside Windows-1252
   render as `?`; full Unicode needs an embedded font.

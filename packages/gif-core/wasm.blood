@@ -1,0 +1,82 @@
+namespace gif_core;
+
+@export("gif_encoder_new")
+pub fn gif_encoder_new(width: u32, height: u32, max_colors: u32) -> u64 {
+    let stream = GifStream.new(width, height, max_colors) catch {
+        Error.InvalidDimensions => return 0u64,
+        Error.InvalidPixelCount => return 0u64,
+        Error.FrameSize => return 0u64,
+        Error.Finished => return 0u64,
+        Error.TooLarge => return 0u64,
+    }
+
+    match std.hot.try_box_new<GifStream>(move stream) {
+        .Ok(handle) => handle,
+        .Err(_) => 0u64,
+    }
+}
+
+@export("gif_encoder_write_frame")
+pub fn gif_encoder_write_frame(handle: u64, rgba: [u8], delay_cs: u32) -> u32 {
+    let state = match std.hot.try_box_take<GifStream>(handle) {
+        .Some(value) => value,
+        .None => return 1u32,
+    }
+
+    let status = try {
+        state.write_frame(rgba, delay_cs)?
+        0u32
+    } catch {
+        Error.InvalidDimensions => 5u32,
+        Error.InvalidPixelCount => 5u32,
+        Error.FrameSize => 2u32,
+        Error.Finished => 3u32,
+        Error.TooLarge => 4u32,
+    }
+
+    let _ = std.hot.try_box_put<GifStream>(handle, move state)
+    status
+}
+
+@export("gif_encoder_finish")
+pub fn gif_encoder_finish(handle: u64, mut output: [u8]) -> u64 {
+    let state = match std.hot.try_box_take<GifStream>(handle) {
+        .Some(value) => value,
+        .None => return 6u64 << 32u64,
+    }
+    state.finalize()
+    let needed: u64 = state.output.len()
+
+    if needed > output.len() {
+        let _ = std.hot.try_box_put<GifStream>(handle, move state)
+        return (1u64 << 32u64) | needed
+    }
+
+    let _ = std.slice.copy_bytes(mut output, state.output.view_of())
+    let _ = std.hot.try_box_put<GifStream>(handle, move state)
+    needed
+}
+
+@export("gif_encoder_free")
+pub fn gif_encoder_free(handle: u64) -> u32 {
+    if std.hot.try_box_drop<GifStream>(handle) { 0u32 } else { 1u32 }
+}
+
+/// Keep-alive anchor for the `@export` set.
+@export("gif_core_root")
+pub fn root(flag: u32) -> u32 {
+    if flag == 0x4749_4643 {
+        let _ = try {
+            GifStream.new(1u32, 1u32, 128u32)?
+            1u32
+        } catch {
+            Error.InvalidDimensions => 0u32,
+            Error.InvalidPixelCount => 0u32,
+            Error.FrameSize => 0u32,
+            Error.Finished => 0u32,
+            Error.TooLarge => 0u32,
+        }
+    }
+
+    0x4749_4643
+}

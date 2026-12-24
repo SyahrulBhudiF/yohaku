@@ -1,0 +1,62 @@
+namespace xlsx_pdf_core;
+
+@derive(Copy, Default)
+pub struct Span {
+    offset: u32
+    len: u32
+}
+
+pub struct TextArena {
+    bytes: Vec<u8>
+}
+
+pub fn TextArena.new() -> TextArena {
+    TextArena { bytes: [] }
+}
+
+@overflow(wrap)
+pub fn TextArena.push(mut arena: TextArena, text: str) -> Span {
+    let offset: u32 = arena.bytes.len().to_u32()
+    arena.bytes.push_bytes(text)
+    Span { offset, len: text.len().to_u32() }
+}
+
+pub fn TextArena.get(arena: TextArena, span: Span) -> str {
+    if span.len == 0u32 {
+        return ""
+    }
+
+    let start: u64 = span.offset.to_u64()
+    let end: u64 = start + span.len.to_u64()
+    let bytes: [u8] = arena.bytes.view_of()
+
+    std.text.from_utf8_slice(bytes[start..end]) ?? ""
+}
+
+pub struct SheetData {
+    name: str
+    arena: TextArena
+    cells: Vec<Span>
+    row_count: u64
+    cols: u64
+    has_header: bool
+    widths: Vec<u16>
+}
+
+pub fn SheetData.data_start(sheet: SheetData) -> u64 {
+    if sheet.has_header { 1u64 } else { 0u64 }
+}
+
+pub fn SheetData.data_rows(sheet: SheetData) -> u64 {
+    sheet.row_count.saturating_sub(sheet.data_start())
+}
+
+pub fn SheetData.cell(sheet: SheetData, row: u64, column: u64) -> str {
+    sheet.arena.get(sheet.cells[row * sheet.cols + column])
+}
+
+@derive(Copy)
+pub struct PageFormat {
+    width: f32
+    height: f32
+}

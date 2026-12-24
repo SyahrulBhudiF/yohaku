@@ -1,0 +1,39 @@
+namespace gif_core;
+
+priv fn solid_rgba(width: u64, height: u64, r: u8, g: u8, b: u8) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(width * height * 4)
+    let i: u64 = 0
+    while i < width * height {
+        out.push(r)
+        out.push(g)
+        out.push(b)
+        out.push(255)
+        i += 1
+    }
+    out
+}
+
+test "encodes two solid frames as a looping GIF89a" {
+    let stream = GifStream.new(32u32, 16u32, 128u32)?
+    let first = solid_rgba(32, 16, 12u8, 34u8, 240u8)
+    let second = solid_rgba(32, 16, 250u8, 210u8, 15u8)
+
+    stream.write_frame(first.view_of(), 13u32)?
+    stream.write_frame(second.view_of(), 13u32)?
+    stream.finalize()
+    let bytes = stream.output.view_of()
+
+    assert std.bytes.eq(bytes[0..6], b"GIF89a")
+    assert bytes[bytes.len - 1] == 0x3b
+    assert bytes.len > 100
+}
+
+test "rejects invalid dimensions and frame lengths" {
+    assert (try GifStream.new(0u32, 16u32, 128u32)).err()
+        is .Some(Error.InvalidDimensions)
+    assert (try GifStream.new(481u32, 16u32, 128u32)).err()
+        is .Some(Error.InvalidDimensions)
+
+    let stream = GifStream.new(16u32, 16u32, 128u32)?
+    assert (try stream.write_frame([0u8, 0, 0], 10u32)).err() is .Some(Error.FrameSize)
+}

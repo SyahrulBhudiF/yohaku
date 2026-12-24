@@ -1,0 +1,24 @@
+namespace word_pdf_core;
+
+priv fn make_docx() -> Vec<u8> fails { zip.Error } {
+    let document = "<?xml version=\"1.0\"?><w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body><w:p><w:r><w:t>Hello DOCX</w:t></w:r></w:p><w:p><w:r><w:t>Searchable café text</w:t></w:r></w:p></w:body></w:document>"
+    let archive = zip.Archive.new()
+    archive.put("word/document.xml", document, .Deflated)?
+    zip.Archive.to_bytes(archive)
+}
+
+priv fn contains(pdf: [u8], needle: [u8]) -> bool {
+    std.bytes.find(pdf, 0u64, pdf.len, needle) < pdf.len
+}
+
+test "converts docx paragraphs into a PDF" {
+    let pdf = convert(make_docx())?
+
+    assert std.bytes.eq(pdf[0..4], b"%PDF")
+    assert contains(pdf.view_of(), b"/Count 1")
+    assert pdf.len() > 500
+}
+
+test "rejects invalid docx input" {
+    assert (try convert(b"not a docx")).err() is .Some(Error.InvalidDocx)
+}

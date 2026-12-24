@@ -2,46 +2,22 @@
 /* eslint-disable */
 
 export class WasmGifEncoder {
-    free(): void;
-    [Symbol.dispose](): void;
-    finish(): Uint8Array;
-    constructor(width: number, height: number, max_colors: number);
-    write_frame(rgba: Uint8Array | number[], delay_cs: number): void;
+  free(): void
+  [Symbol.dispose](): void
+  finish(): Uint8Array
+  constructor(width: number, height: number, max_colors: number)
+  write_frame(rgba: Uint8Array | number[], delay_cs: number): void
 }
 
-export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
+export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module
 
-export interface InitOutput {
-    readonly memory: WebAssembly.Memory;
-    readonly __wbg_wasmgifencoder_free: (a: number, b: number) => void;
-    readonly wasmgifencoder_finish: (a: number) => [number, number, number, number];
-    readonly wasmgifencoder_new: (a: number, b: number, c: number) => [number, number, number];
-    readonly wasmgifencoder_write_frame: (a: number, b: number, c: number, d: number) => [number, number];
-    readonly __wbindgen_externrefs: WebAssembly.Table;
-    readonly __externref_table_dealloc: (a: number) => void;
-    readonly __wbindgen_free: (a: number, b: number, c: number) => void;
-    readonly __wbindgen_malloc: (a: number, b: number) => number;
-    readonly __wbindgen_start: () => void;
-}
+export function initSync(
+  module: { module: BufferSource | WebAssembly.Module } | BufferSource | WebAssembly.Module,
+): WebAssembly.Exports
 
-export type SyncInitInput = BufferSource | WebAssembly.Module;
-
-/**
- * Instantiates the given `module`, which can either be bytes or
- * a precompiled `WebAssembly.Module`.
- *
- * @param {{ module: SyncInitInput }} module - Passing `SyncInitInput` directly is deprecated.
- *
- * @returns {InitOutput}
- */
-export function initSync(module: { module: SyncInitInput } | SyncInitInput): InitOutput;
-
-/**
- * If `module_or_path` is {RequestInfo} or {URL}, makes a request and
- * for everything else, calls `WebAssembly.instantiate` directly.
- *
- * @param {{ module_or_path: InitInput | Promise<InitInput> }} module_or_path - Passing `InitInput` directly is deprecated.
- *
- * @returns {Promise<InitOutput>}
- */
-export default function __wbg_init (module_or_path?: { module_or_path: InitInput | Promise<InitInput> } | InitInput | Promise<InitInput>): Promise<InitOutput>;
+export default function __wbg_init(
+  module_or_path?:
+    | { module_or_path: InitInput | Promise<InitInput> }
+    | InitInput
+    | Promise<InitInput>,
+): Promise<WebAssembly.Exports>

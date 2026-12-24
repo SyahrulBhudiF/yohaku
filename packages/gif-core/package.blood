@@ -1,0 +1,11 @@
+/// `gif-core`: streaming animated GIF89a encoder with Wu quantization and frame diffing.
+Package {
+    name: "gif-core"
+    version: "0.1.0"
+    toolchain: "0.0.21"
+    src: "."
+    entry: "gif_core.root"
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["gif_encoder_new", "gif_encoder_write_frame", "gif_encoder_finish", "gif_encoder_free", "gif_core_root"] }
+}

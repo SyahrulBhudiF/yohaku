@@ -67,8 +67,8 @@ with `pnpm repos:sync` (`.agents/setup` runs it). Never edit files under `repos/
 - `pnpm arch:check` — architecture invariants and review warnings
 - `pnpm test:run` — run tests once (vitest)
 - `pnpm bench` — run the image codec benchmarks
-- `pnpm wasm:build` — rebuild the Rust and Blood WASM packages
-- `pnpm wasm:test` — run the Blood and Rust crate tests
+- `pnpm wasm:build` — rebuild the Blood and Rust WASM packages
+- `pnpm wasm:test` — run the Blood package and Rust crate tests
 - `pnpm lint:fix` / `pnpm format` — auto-fix lint / format
 - Single test: `pnpm test:run tests/infrastructure/services/image-processor.test.ts`
 - Pre-commit (husky): `pnpm check && pnpm test:run` (`check` includes `arch:check`)
@@ -103,7 +103,7 @@ src/libs/utils/           Client and shared helpers
 src/libs/stores/          Cross-feature Zustand stores
 src/styles.css            M3 tokens (--md-*) mapped onto shadcn tokens
 tests/                    Mirrors src/ paths; tests/support/ holds shared fixtures
-packages/                 Rust and Blood WASM cores (generated packages go under src/libs/wasm/)
+packages/                 Blood and Rust WASM cores (generated packages go under src/libs/wasm/)
 repos/                    Vendored upstream source (read-only)
 ```
 
@@ -234,17 +234,21 @@ export class MyService extends Context.Service<
 
 ## Document processing
 
-- Excel→PDF lives in `packages/xlsx-pdf-core` (`calamine` + `pdf-writer`) and is
+- Excel→PDF lives in `packages/xlsx-pdf-core` (Blood `zip` + `xml`) and is
   called from the browser through the generated package in
   `src/libs/wasm/xlsx-pdf-core/`.
 - Keep the core data-oriented: one UTF-8 text arena and flat `Span` records per
-  sheet, flat `u16` widths, and a `soa-rs` `Soa<Column>` for width/x-offset.
-  Avoid `Vec<Vec<String>>` and per-cell allocations in hot loops.
-- `lib.rs` is the public API and WASM boundary only. Parsing, layout, rendering,
+  sheet, flat `u16` widths, and separate contiguous width/x-offset arrays.
+  Avoid nested per-cell allocations in hot loops.
+- `wasm.blood` is the public WASM boundary only. Parsing, layout, rendering,
   limits, and errors live in their own modules.
+- Word→PDF lives in `packages/word-pdf-core` (Blood `zip` + `xml`) and parses
+  `word/document.xml` into wrapped paragraphs, headings, and page breaks.
+- Video to GIF encoding lives in `packages/gif-core` (Blood): a streaming GIF89a
+  encoder with Wu quantization, frame diffing, and reused allocations.
 - Rebuild with `pnpm wasm:build` and test with `pnpm wasm:test`; commit the
-  generated package so the app build does not need Rust. CI runs the crate
-  tests with a stable Rust toolchain.
+  generated package so the app build does not need Blood. CI runs the Blood
+  package tests.
 - Excel→PDF is a table export: no formulas, charts, merged cells, or full
   Unicode. Standard Helvetica uses WinAnsi encoding.
 - PowerPoint→PDF lives in `packages/pptx-pdf-core` and renders PPTX slides in

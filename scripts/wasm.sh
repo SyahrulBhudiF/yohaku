@@ -28,42 +28,48 @@ if [[ -z "${BLOOD_WASM_LD:-}" ]]; then
   fi
 fi
 
+BLOOD_PACKAGES=(
+  "background-removal-core background_removal_core.root background_removal_core_bg.wasm"
+  "image-pdf-core image_pdf_core.root image_pdf_core_bg.wasm"
+  "xlsx-pdf-core xlsx_pdf_core.root xlsx_pdf_core_bg.wasm"
+  "word-pdf-core word_pdf_core.root word_pdf_core_bg.wasm"
+  "gif-core gif_core.root gif_core_bg.wasm"
+)
+
+build_blood() {
+  local dir="$1"
+  local entry="$2"
+  local output="$3"
+
+  (
+    cd "packages/$dir"
+    blood build "$entry" --cdylib --target wasm32-unknown-unknown \
+      -o "../../src/libs/wasm/$dir/$output"
+  )
+  chmod 644 "src/libs/wasm/$dir/$output"
+}
+
 case "${1:-build}" in
   build)
-    wasm-pack build packages/xlsx-pdf-core --target web --release \
-      --out-dir ../../src/libs/wasm/xlsx-pdf-core
-    (
-      cd packages/background-removal-core
-      blood build background_removal_core.root --cdylib --target wasm32-unknown-unknown \
-        -o ../../src/libs/wasm/background-removal-core/background_removal_core_bg.wasm
-    )
-    chmod 644 src/libs/wasm/background-removal-core/background_removal_core_bg.wasm
-    (
-      cd packages/image-pdf-core
-      blood build image_pdf_core.root --cdylib --target wasm32-unknown-unknown \
-        -o ../../src/libs/wasm/image-pdf-core/image_pdf_core_bg.wasm
-    )
-    chmod 644 src/libs/wasm/image-pdf-core/image_pdf_core_bg.wasm
-    wasm-pack build packages/word-pdf-core --target web --release \
-      --out-dir ../../src/libs/wasm/word-pdf-core
+    for spec in "${BLOOD_PACKAGES[@]}"; do
+      read -r dir entry output <<<"$spec"
+      build_blood "$dir" "$entry" "$output"
+    done
     wasm-pack build packages/pptx-pdf-core --target web --release \
       --out-dir ../../src/libs/wasm/pptx-pdf-core
     wasm-pack build packages/social-media-core --target web --release \
       --out-dir ../../src/libs/wasm/social-media-core
-    wasm-pack build packages/gif-core --target web --release \
-      --out-dir ../../src/libs/wasm/gif-core
     # wasm-pack marks its output directory with a catch-all .gitignore and
     # copies the crate README. The generated packages are committed instead.
-    rm -f src/libs/wasm/xlsx-pdf-core/.gitignore src/libs/wasm/xlsx-pdf-core/README.md
-    rm -f src/libs/wasm/word-pdf-core/.gitignore src/libs/wasm/word-pdf-core/README.md
     rm -f src/libs/wasm/pptx-pdf-core/.gitignore src/libs/wasm/pptx-pdf-core/README.md
     rm -f src/libs/wasm/social-media-core/.gitignore src/libs/wasm/social-media-core/README.md
-    rm -f src/libs/wasm/gif-core/.gitignore src/libs/wasm/gif-core/README.md
     ;;
   test)
-    (cd packages/background-removal-core && blood check && blood test)
-    (cd packages/image-pdf-core && blood check && blood test)
-    for manifest in packages/*/Cargo.toml; do
+    for spec in "${BLOOD_PACKAGES[@]}"; do
+      read -r dir _ _ <<<"$spec"
+      (cd "packages/$dir" && blood check && blood test && blood lint)
+    done
+    for manifest in packages/pptx-pdf-core/Cargo.toml packages/social-media-core/Cargo.toml; do
       cargo fmt --manifest-path "$manifest" --check
       cargo test --locked --manifest-path "$manifest"
     done

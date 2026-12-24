@@ -1,0 +1,137 @@
+namespace xlsx_pdf_core;
+
+pub struct SheetLayout {
+    widths: Vec<f32>
+    x_offsets: Vec<f32>
+    table_width: f32
+    font_size: f32
+    row_height: f32
+    data_per_page: u64
+    pages: u64
+}
+
+pub fn page_format(page_size: [u8], orientation: [u8]) -> PageFormat fails { Error } {
+    let a4: bool = std.bytes.eq(page_size, b"a4")
+    let letter: bool = std.bytes.eq(page_size, b"letter")
+
+    if !a4 && !letter {
+        fail .InvalidPageSize
+    }
+
+    let short: f32 = if a4 { 595.28 } else { 612.0 }
+    let long: f32 = if a4 { 841.89 } else { 792.0 }
+    let portrait: bool = std.bytes.eq(orientation, b"portrait")
+    let landscape: bool = std.bytes.eq(orientation, b"landscape")
+
+    if !portrait && !landscape {
+        fail .InvalidOrientation
+    }
+
+    if portrait {
+        PageFormat { width: short, height: long }
+    } else {
+        PageFormat { width: long, height: short }
+    }
+}
+
+@overflow(wrap)
+pub fn layout_sheet(sheet: SheetData, format: PageFormat) -> SheetLayout {
+    let cols: u64 = if sheet.cols > 1 { sheet.cols } else { 1 }
+    let font_size: f32 = if cols <= 10 {
+        7.5
+    } else if cols <= 16 {
+        6.5
+    } else {
+        5.5
+    }
+    let row_height: f32 = font_size + 5.0
+    let table_top: f32 = format.height - TABLE_OFFSET
+    let rows_capacity_raw: f32 = (table_top - MARGIN) / row_height
+    let rows_capacity: u64 = if rows_capacity_raw < 1.0 {
+        1u64
+    } else {
+        rows_capacity_raw.to_u64()
+    }
+    let header_rows: u64 = if sheet.has_header { 1u64 } else { 0u64 }
+    let data_per_page: u64 = if rows_capacity > header_rows {
+        let v: u64 = rows_capacity - header_rows
+        if v < 1 { 1u64 } else { v }
+    } else {
+        1u64
+    }
+    let data_rows: u64 = sheet.data_rows()
+    let pages: u64 = if data_rows == 0 {
+        1u64
+    } else {
+        (data_rows + data_per_page - 1u64) / data_per_page
+    }
+    let available: f32 = format.width - MARGIN * 2.0
+    let weights: Vec<f32> = Vec.with_capacity(cols)
+    let w: u64 = 0
+
+    while w < cols {
+        let raw: f32 = if w < sheet.widths.len() {
+            sheet.widths[w].to_f32()
+        } else {
+            4.0
+        }
+        let clamped: f32 = if raw < 4.0 {
+            4.0
+        } else if raw > 32.0 {
+            32.0
+        } else {
+            raw
+        }
+        weights.push(clamped)
+        w += 1
+    }
+
+    let total_weight: f32 = 0.0
+
+    for weight in weights {
+        total_weight += weight
+    }
+
+    let widths: Vec<f32> = Vec.with_capacity(cols)
+    let i: u64 = 0
+
+    while i < cols {
+        let raw: f32 = available * weights[i] / total_weight
+        widths.push(if raw < 18.0 { 18.0 } else { raw })
+        i += 1
+    }
+
+    let width_sum: f32 = 0.0
+
+    for width in widths {
+        width_sum += width
+    }
+
+    if width_sum > available {
+        let scale: f32 = available / width_sum
+        let k: u64 = 0
+
+        while k < widths.len() {
+            widths[k] *= scale
+            k += 1
+        }
+    }
+
+    let x_offsets: Vec<f32> = Vec.with_capacity(cols)
+    let x: f32 = MARGIN
+
+    for width in widths {
+        x_offsets.push(x)
+        x += width
+    }
+
+    SheetLayout {
+        widths,
+        x_offsets,
+        table_width: x - MARGIN,
+        font_size,
+        row_height,
+        data_per_page,
+        pages,
+    }
+}

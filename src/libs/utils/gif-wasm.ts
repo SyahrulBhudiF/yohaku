@@ -10,7 +10,7 @@ export interface GifEncoderSession {
 
 let ready: Promise<unknown> | null = null
 
-/** Initializes the Rust GIF core synchronously for Node tests. */
+/** Initializes the Blood GIF core synchronously for Node tests. */
 export const initGifCoreForTests = (module: WebAssembly.Module) => {
   initSync({ module })
   ready = Promise.resolve()

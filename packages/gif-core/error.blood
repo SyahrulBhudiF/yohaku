@@ -1,0 +1,10 @@
+namespace gif_core;
+
+@derive(Copy, Eq, Show)
+pub enum Error {
+    InvalidDimensions
+    InvalidPixelCount
+    FrameSize
+    Finished
+    TooLarge
+}
