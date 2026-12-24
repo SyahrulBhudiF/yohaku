@@ -21,6 +21,7 @@
     "bench": "vitest bench",
     "wasm:build": "bash scripts/wasm.sh build",
     "wasm:test": "bash scripts/wasm.sh test",
+    "fuzz:wasm": "node scripts/fuzz-wasm-parity.mjs",
     "repos:sync": "bash scripts/sync-repos.sh",
     "prepare": "husky && effect-tsgo patch --typescript --oxlint"
   },

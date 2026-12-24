@@ -69,6 +69,7 @@ with `pnpm repos:sync` (`.agents/setup` runs it). Never edit files under `repos/
 - `pnpm bench` — run the image codec benchmarks
 - `pnpm wasm:build` — rebuild the Blood WASM packages
 - `pnpm wasm:test` — run the Blood package tests
+- `pnpm fuzz:wasm` — run differential parity fuzzing against the old Rust Wasm artifacts
 - `pnpm lint:fix` / `pnpm format` — auto-fix lint / format
 - Single test: `pnpm test:run tests/infrastructure/services/image-processor.test.ts`
 - Pre-commit (husky): `pnpm check && pnpm test:run` (`check` includes `arch:check`)

@@ -23,6 +23,8 @@ if [[ -z "${BLOOD_WASM_LD:-}" ]]; then
   fi
 fi
 
+# Keep Blood's default optimization level. `--opt=z` saves 10-17% Wasm size
+# but measured 1.22-1.35x slower GIF encoding and 1.46x slower Word conversion.
 BLOOD_PACKAGES=(
   "background-removal-core background_removal_core.root background_removal_core_bg.wasm"
   "image-pdf-core image_pdf_core.root image_pdf_core_bg.wasm"
@@ -33,11 +35,23 @@ BLOOD_PACKAGES=(
   "social-media-core social_media_core.root social_media_core_bg.wasm"
 )
 
+prepare_blood() {
+  local dir="$1"
+
+  (
+    cd "packages/$dir"
+    if [[ -f package.lock ]]; then
+      blood pkg fetch
+    fi
+  )
+}
+
 build_blood() {
   local dir="$1"
   local entry="$2"
   local output="$3"
 
+  prepare_blood "$dir"
   (
     cd "packages/$dir"
     blood build "$entry" --cdylib --target wasm32-unknown-unknown \
@@ -56,6 +70,7 @@ case "${1:-build}" in
   test)
     for spec in "${BLOOD_PACKAGES[@]}"; do
       read -r dir _ _ <<<"$spec"
+      prepare_blood "$dir"
       (cd "packages/$dir" && blood check && blood test && blood lint)
     done
     ;;
