@@ -55,13 +55,14 @@ Markdown, and downloads public YouTube, Instagram, or Facebook videos.
    shape/paragraph/run records and one text arena. Background removal uses a border-colour matte in a module worker,
    backed by the `background-removal-core` Blood/WASM package, with no model or JS
    fallback. Image to SVG is an output option in the image converter and uses
-   `imagetracerjs`; the Rust VTracer experiment was reverted for photographic
+   `imagetracerjs`; the earlier VTracer experiment was reverted for photographic
    quality. Local and public-media audio conversion use Mediabunny for demuxing
    and browser-native decoding, with the LAME WASM encoder in a worker. Public
    YouTube, Instagram, and Facebook metadata is resolved by the `social-media-core`
-   Rust/WASM package. A same-origin Worker proxy forwards only allowlisted
-   platform and CDN hosts, strips credentials, validates redirects, rate-limits
-   requests, and streams downloads without storing media. Private or
+   Blood/WASM parser behind a browser fetch bridge. A same-origin Worker proxy
+   forwards only allowlisted platform and CDN hosts, strips credentials,
+   validates redirects, rate-limits requests, and streams downloads without
+   storing media. Private or
    login-protected content is not supported.
 7. **Shared UI boundary.** Primitives under `src/components/ui/` wrap Base UI and
    follow Material Design 3. Feature UI lives under `src/features/`.
@@ -106,11 +107,11 @@ Markdown, and downloads public YouTube, Instagram, or Facebook videos.
 16. **WASM cores are narrow and committed.** Excel to PDF keeps parsing and
     PDF writing in `packages/xlsx-pdf-core`; Word to PDF keeps its parser and
     PDF writer in `packages/word-pdf-core`; PowerPoint to PDF keeps package
-    parsing, layout, and PDF writing in `packages/pptx-pdf-core`; background removal keeps its Blood matte
+    parsing, layout, and PDF writing in the Blood `packages/pptx-pdf-core`; background removal keeps its Blood matte
     in `packages/background-removal-core`; image-to-PDF keeps its Blood writer
-    in `packages/image-pdf-core`; public media metadata resolution lives in
-    `packages/social-media-core`; Video to GIF encoding lives in
+    in `packages/image-pdf-core`; public media metadata resolution lives in the
+    `packages/social-media-core` Blood package; Video to GIF encoding lives in
     `packages/gif-core`. Generated packages under `src/libs/wasm/` are
-    committed so the app build does not need Rust or Blood. CI runs the Blood
-    package and crate tests. Run `pnpm wasm:build` after changing any core
-    source and `pnpm wasm:test` for the native tests.
+    committed so the app build does not need Blood. CI runs the Blood package
+    tests. Run `pnpm wasm:build` after changing any core source and
+    `pnpm wasm:test` for the native tests.

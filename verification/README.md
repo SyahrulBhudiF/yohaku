@@ -112,7 +112,7 @@ and PDF.js in `tests/features/pdf-form-flatten/process.test.ts`.
   segment stays intact while an unrelated APP2 segment is stripped. The model
   still assumes parts were parsed and classified into their abstract kinds.
 - `background-mask.spock` checks border-connected flood fill on a 3×3 grid; RGB
-  sampling, threshold calculation, feathering and Rust execution are excluded.
+  sampling, threshold calculation, feathering and Wasm execution are excluded.
 - `csv-excel.spock` checks abstract validation and sheet selection for small
   workbooks. File recognition, library behavior and output contents are assumed.
 - `docx-markdown-table.spock` checks padding and separator cells for up to two
@@ -162,8 +162,8 @@ and PDF.js in `tests/features/pdf-form-flatten/process.test.ts`.
 - `favicon-ico.spock` checks bounded ICO directory offsets and payload lengths
   for up to three images; it does not model serialization or PNG validity.
 - `image-pdf-layout.spock` checks idealized image placement and orientation for
-  72 combinations. It uses exact rational arithmetic rather than Rust `f32`,
-  and does not check PDF rendering or the Rust/WASM implementation.
+  72 combinations. It uses exact rational arithmetic rather than `f32`,
+  and does not check PDF rendering or the Wasm implementation.
 - `pdf-page-runs.spock` checks order preservation and maximal grouping of up to
   four PDF pages from two files. It does not execute qpdf or TypeScript.
 - `qr-code.spock` checks input/format gates for representative UTF-16 and UTF-8
@@ -177,7 +177,7 @@ and PDF.js in `tests/features/pdf-form-flatten/process.test.ts`.
   parsed rows. Markdown parsing, formatting and DOCX/PDF serialization are not
   modeled; Markdown-to-PDF shares only this intermediate table construction.
 - `xlsx-pdf-layout.spock` checks idealized single-sheet pagination across bounded
-  row and column counts. It does not model Rust floating point, parsing, widths,
+  row and column counts. It does not model floating point, parsing, widths,
   multi-sheet limits or rendering.
 - `pptx-pdf.spock` checks slide selection and order for up to three decoded entries,
   assuming successful parsing and page-tree ordering; it excludes rendering.

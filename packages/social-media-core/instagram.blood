@@ -1,0 +1,259 @@
+namespace social_media_core;
+
+priv fn instagram_error(message: str) -> str {
+    let out = std.bytes.Bytes.new()
+    push_json_error(mut out, message)
+    std.bytes.to_str(out.view_of()) ?? ""
+}
+
+priv fn json_string_after(html: str, key: str, start: u64) -> Option<(u64, str)> {
+    let key_position = find_from_opt(html, key, start)?
+    let after_key = html[key_position + key.len()..html.len()]
+    let colon = find_opt(after_key, ":")?
+    let after_colon = after_key[colon + 1u64..after_key.len()]
+    let quote = find_opt(after_colon, "\"")?
+    let content = after_colon[quote + 1u64..after_colon.len()]
+    let end = find_opt(content, "\"")?
+    let value = unescape_json(content[0u64..end])
+    if value.starts_with("https://") {
+        .Some((key_position, value))
+    } else {
+        .None
+    }
+}
+
+priv fn plain_json_string_after(html: str, key: str, start: u64) -> Option<str> {
+    let key_position = find_from_opt(html, key, start)?
+    let after_key = html[key_position + key.len()..html.len()]
+    let colon = find_opt(after_key, ":")?
+    let after_colon = after_key[colon + 1u64..after_key.len()]
+    let quote = find_opt(after_colon, "\"")?
+    let content = after_colon[quote + 1u64..after_colon.len()]
+    let end = find_opt(content, "\"")?
+    .Some(unescape_json(content[0u64..end]))
+}
+
+priv fn json_number_after(html: str, key: str, start: u64) -> Option<u64> {
+    let key_position = find_from_opt(html, key, start)?
+    let after_key = html[key_position + key.len()..html.len()]
+    let colon = find_opt(after_key, ":")?
+    let after_colon = after_key[colon + 1u64..after_key.len()]
+    let i: u64 = 0
+    while i < after_colon.len() && (after_colon.byte(i) == ' ' || after_colon.byte(i) == '\t' || after_colon.byte(i) == '\n' || after_colon.byte(i) == '\r') {
+        i += 1u64
+    }
+    let start_digits = i
+    while i < after_colon.len() && is_ascii_digit(after_colon.byte(i)) {
+        i += 1u64
+    }
+    if i == start_digits {
+        return .None
+    }
+    parse_u64_opt(after_colon[start_digits..i])
+}
+
+priv fn video_tag_source(html: str) -> Option<str> {
+    let open = find_opt(html, "<video")?
+    let rest = html[open..html.len()]
+    let close = find_opt(rest, ">")?
+    let tag = rest[0u64..close]
+    match attribute(tag, "src") {
+        .Some(value) => {
+            if value.starts_with("https://") {
+                .Some(decode_entities(value))
+            } else {
+                .None
+            }
+        },
+        .None => .None,
+    }
+}
+
+priv fn instagram_video_url(html: str) -> Option<str> {
+    match json_string_after(html, "video_url", 0) {
+        .Some(pair) => return .Some(pair.1),
+        .None => {},
+    }
+    match find_opt(html, "video_versions") {
+        .Some(at) => {
+            match json_string_after(html, "\"url\"", at) {
+                .Some(pair) => return .Some(pair.1),
+                .None => {},
+            }
+        },
+        .None => {},
+    }
+    match json_string_after(html, "contentUrl", 0) {
+        .Some(pair) => return .Some(pair.1),
+        .None => {},
+    }
+    match meta_content(html, "og:video") {
+        .Some(value) => {
+            let decoded = decode_entities(value)
+            if decoded.starts_with("https://") {
+                return .Some(decoded)
+            }
+        },
+        .None => {},
+    }
+    match meta_content(html, "og:video:secure_url") {
+        .Some(value) => {
+            let decoded = decode_entities(value)
+            if decoded.starts_with("https://") {
+                return .Some(decoded)
+            }
+        },
+        .None => {},
+    }
+    video_tag_source(html)
+}
+
+priv fn instagram_shortcode(final_url: str) -> Option<str> {
+    let parts = parse_url_parts(final_url)?
+    let segments: Vec<str> = []
+    for piece in parts.path.split("/") {
+        if piece.len() > 0 {
+            segments.push(piece.clone())
+        }
+    }
+    let i: u64 = 0
+    while i < segments.len() {
+        let segment = segments[i]
+        if segment == "p" || segment == "reel" || segment == "reels" || segment == "tv" {
+            if i + 1u64 < segments.len() {
+                return .Some(segments[i + 1u64].clone())
+            }
+        }
+        i += 1u64
+    }
+    .None
+}
+
+pub fn resolve_instagram_json(html: str, final_url: str) -> str {
+    let video_url = match instagram_video_url(html) {
+        .Some(value) => value,
+        .None => {
+            let lowered = ascii_lower(html)
+            if lowered.contains("you must log in")
+                || lowered.contains("log in to continue")
+                || lowered.contains("login")
+            {
+                return instagram_error("Instagram served a login wall instead of the video. Only public posts work.")
+            }
+            return instagram_error("This Instagram post does not expose a downloadable video.")
+        },
+    }
+
+    let webpage_url = match find_opt(final_url, "#") {
+        .Some(at) => final_url[0u64..at].clone(),
+        .None => final_url.clone(),
+    }
+
+    let id: Option<str> = .None
+    match instagram_shortcode(webpage_url) {
+        .Some(value) => id = .Some(value),
+        .None => {},
+    }
+    if id is .None {
+        match plain_json_string_after(html, "\"shortcode\"", 0) {
+            .Some(value) => if value.len() > 0 { id = .Some(value) },
+            .None => {},
+        }
+    }
+    let id_value = id ?? "instagram"
+
+    let title: Option<str> = .None
+    match meta_content(html, "og:title") {
+        .Some(value) => {
+            let decoded = decode_entities(value)
+            let trimmed = decoded.trim()
+            if trimmed.len() > 0 {
+                title = .Some(trimmed.clone())
+            }
+        },
+        .None => {},
+    }
+    if title is .None {
+        match tag_text(html, "title") {
+            .Some(value) => {
+                let decoded = decode_entities(value)
+                let trimmed = decoded.trim()
+                if trimmed.len() > 0 {
+                    title = .Some(trimmed.clone())
+                }
+            },
+            .None => {},
+        }
+    }
+    let title_value = match title {
+        .Some(value) => value,
+        .None => "Instagram video ${id_value}",
+    }
+
+    let description: Option<str> = match meta_content(html, "og:description") {
+        .Some(value) => {
+            let decoded = decode_entities(value)
+            let trimmed = decoded.trim()
+            if trimmed.len() > 0 { .Some(trimmed.clone()) } else { .None }
+        },
+        .None => .None,
+    }
+
+    let uploader: Option<str> = .None
+    match find_opt(html, "\"owner\"") {
+        .Some(at) => {
+            match plain_json_string_after(html, "\"username\"", at) {
+                .Some(value) => if value.len() > 0 { uploader = .Some(value) },
+                .None => {},
+            }
+        },
+        .None => {},
+    }
+
+    let width: Option<u64> = .None
+    let height: Option<u64> = .None
+    match find_opt(html, "\"dimensions\"") {
+        .Some(at) => {
+            width = json_number_after(html, "\"width\"", at)
+            height = json_number_after(html, "\"height\"", at)
+        },
+        .None => {},
+    }
+    if width is .None {
+        width = json_number_after(html, "\"video_width\"", 0)
+    }
+    if height is .None {
+        height = json_number_after(html, "\"video_height\"", 0)
+    }
+
+    let out = std.bytes.Bytes.with_capacity(1024)
+    out.push_byte('{')
+    push_json_key(mut out, "id")
+    push_json_string(mut out, id_value)
+    out.push_byte(',')
+    push_json_key(mut out, "title")
+    push_json_string(mut out, title_value)
+    out.push_byte(',')
+    push_json_key(mut out, "description")
+    push_json_opt_string(mut out, description)
+    out.push_str(",\"duration\":null,")
+    push_json_key(mut out, "uploader")
+    push_json_opt_string(mut out, uploader)
+    out.push_byte(',')
+    push_json_key(mut out, "webpage_url")
+    push_json_string(mut out, webpage_url)
+    out.push_str(",\"is_live\":false,")
+    push_json_key(mut out, "formats")
+    out.push_str("[{\"url\":")
+    push_json_string(mut out, video_url)
+    out.push_str(",\"mime_type\":\"video/mp4\",\"container\":\"Mp4\",\"filesize\":null,\"bitrate\":null,\"http_headers\":[],")
+    push_json_key(mut out, "video")
+    out.push_str("{\"width\":")
+    push_json_opt_u64(mut out, width)
+    out.push_str(",\"height\":")
+    push_json_opt_u64(mut out, height)
+    out.push_str(",\"fps\":null,\"codec\":\"h264\"},")
+    push_json_key(mut out, "audio")
+    out.push_str("{\"codec\":\"aac\",\"bitrate\":null,\"sample_rate\":null,\"channels\":null}}]}")
+    std.bytes.to_str(out.view_of()) ?? ""
+}

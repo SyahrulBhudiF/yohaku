@@ -67,8 +67,8 @@ with `pnpm repos:sync` (`.agents/setup` runs it). Never edit files under `repos/
 - `pnpm arch:check` — architecture invariants and review warnings
 - `pnpm test:run` — run tests once (vitest)
 - `pnpm bench` — run the image codec benchmarks
-- `pnpm wasm:build` — rebuild the Blood and Rust WASM packages
-- `pnpm wasm:test` — run the Blood package and Rust crate tests
+- `pnpm wasm:build` — rebuild the Blood WASM packages
+- `pnpm wasm:test` — run the Blood package tests
 - `pnpm lint:fix` / `pnpm format` — auto-fix lint / format
 - Single test: `pnpm test:run tests/infrastructure/services/image-processor.test.ts`
 - Pre-commit (husky): `pnpm check && pnpm test:run` (`check` includes `arch:check`)
@@ -103,7 +103,7 @@ src/libs/utils/           Client and shared helpers
 src/libs/stores/          Cross-feature Zustand stores
 src/styles.css            M3 tokens (--md-*) mapped onto shadcn tokens
 tests/                    Mirrors src/ paths; tests/support/ holds shared fixtures
-packages/                 Blood and Rust WASM cores (generated packages go under src/libs/wasm/)
+packages/                 Blood WASM cores (generated packages go under src/libs/wasm/)
 repos/                    Vendored upstream source (read-only)
 ```
 
@@ -193,9 +193,9 @@ export class MyService extends Context.Service<
   fallback exists.
 - Image to SVG is an output option in the existing image converter, not a
   separate tool. It uses `imagetracerjs` on a canvas-decoded image capped at
-  `MAX_VECTOR_SIDE` (1024 px); presets are high, balanced, and line. The Rust
-  `vtracer` path was evaluated but reverted because its photographic output was
-  too posterized.
+  `MAX_VECTOR_SIDE` (1024 px); presets are high, balanced, and line. The earlier
+  `vtracer` experiment was evaluated but reverted because its photographic
+  output was too posterized.
 - Image to PDF uses `packages/image-pdf-core` (Blood/WASM): PNG is decoded with
   Blood's `image` package and Flate-compressed with `std.compress.deflate`, JPEG
   stays DCT-encoded, and page geometry supports `fit` and A4. The browser path

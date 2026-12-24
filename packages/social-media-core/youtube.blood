@@ -1,0 +1,347 @@
+namespace social_media_core;
+
+priv fn field_opt(c: std.json.Cursor, key: str) -> Option<std.json.Cursor> {
+    let value = c.opt_field(key) catch {
+        std.json.Bad { .. } => return .None,
+    }
+    value
+}
+
+priv fn cursor_str(c: std.json.Cursor) -> Option<str> {
+    let value = c.as_str() catch {
+        std.json.Bad { .. } => return .None,
+    }
+    .Some(value)
+}
+
+priv fn cursor_u64(c: std.json.Cursor) -> Option<u64> {
+    let value = c.as_u64() catch {
+        std.json.Bad { .. } => return .None,
+    }
+    .Some(value)
+}
+
+priv fn cursor_bool(c: std.json.Cursor) -> Option<bool> {
+    let value = c.as_bool() catch {
+        std.json.Bad { .. } => return .None,
+    }
+    .Some(value)
+}
+
+priv fn cursor_u64_flex(c: std.json.Cursor) -> Option<u64> {
+    let kind = c.kind() catch {
+        std.json.Bad { .. } => return .None,
+    }
+    match kind {
+        .Str => match cursor_str(c) {
+            .Some(text) => parse_u64_opt(text),
+            .None => .None,
+        },
+        .Number => cursor_u64(c),
+        _ => .None,
+    }
+}
+
+priv fn str_field(c: std.json.Cursor, key: str) -> Option<str> {
+    match field_opt(c, key) {
+        .Some(child) => cursor_str(child),
+        .None => .None,
+    }
+}
+
+priv fn u64_field(c: std.json.Cursor, key: str) -> Option<u64> {
+    match field_opt(c, key) {
+        .Some(child) => cursor_u64_flex(child),
+        .None => .None,
+    }
+}
+
+priv fn bool_field(c: std.json.Cursor, key: str) -> Option<bool> {
+    match field_opt(c, key) {
+        .Some(child) => cursor_bool(child),
+        .None => .None,
+    }
+}
+
+priv fn youtube_error(message: str) -> str {
+    let out = std.bytes.Bytes.new()
+    push_json_error(mut out, message)
+    std.bytes.to_str(out.view_of()) ?? ""
+}
+
+priv fn codec_list(mime: str) -> Vec<str> {
+    let out: Vec<str> = []
+    match find_opt(mime, "codecs=\"") {
+        .Some(at) => {
+            let start = at + "codecs=\"".len()
+            let rest = mime[start..mime.len()].clone()
+            match find_opt(rest, "\"") {
+                .Some(end) => {
+                    let inner = rest[0u64..end].clone()
+                    for piece in inner.split(",") {
+                        let trimmed = piece.trim()
+                        if trimmed.len() > 0 {
+                            out.push(trimmed.clone())
+                        }
+                    }
+                },
+                .None => {},
+            }
+        },
+        .None => {},
+    }
+    out
+}
+
+priv fn format_container(base_mime: str) -> str {
+    if base_mime == "video/mp4" {
+        "Mp4"
+    } else if base_mime == "video/webm" {
+        "WebM"
+    } else if base_mime == "audio/mp4" {
+        "M4a"
+    } else if base_mime == "audio/webm" {
+        "Weba"
+    } else if base_mime == "audio/mpeg" {
+        "Mp3"
+    } else if base_mime.starts_with("audio/") {
+        "M4a"
+    } else {
+        "Mp4"
+    }
+}
+
+priv fn append_format(mut out: std.bytes.Bytes, item: std.json.Cursor, mut count: u64) {
+    let url = match str_field(item, "url") {
+        .Some(value) => value,
+        .None => return,
+    }
+    let mime = str_field(item, "mimeType") ?? ""
+    let base = mime.clone()
+    match find_opt(mime, ";") {
+        .Some(semi) => base = mime[0u64..semi].trim(),
+        .None => base = mime.trim(),
+    }
+    let is_video = base.starts_with("video/")
+    let is_audio = base.starts_with("audio/")
+    if !is_video && !is_audio {
+        return
+    }
+
+    let itag = u64_field(item, "itag")
+    let bitrate = u64_field(item, "bitrate")
+    let width = u64_field(item, "width")
+    let height = u64_field(item, "height")
+    let fps = u64_field(item, "fps")
+    let content_length = u64_field(item, "contentLength")
+    let sample_rate = u64_field(item, "audioSampleRate")
+    let channels = u64_field(item, "audioChannels")
+
+    let codecs = codec_list(mime)
+    let video_codec: Option<str> = .None
+    let audio_codec: Option<str> = .None
+    if is_video {
+        if codecs.len() > 0 {
+            video_codec = .Some(codecs[0].clone())
+        } else if base == "video/webm" {
+            video_codec = .Some("vp9")
+        } else {
+            video_codec = .Some("avc1")
+        }
+        if codecs.len() > 1 {
+            audio_codec = .Some(codecs[1].clone())
+        }
+    } else {
+        if codecs.len() > 0 {
+            audio_codec = .Some(codecs[0].clone())
+        } else if base == "audio/webm" {
+            audio_codec = .Some("opus")
+        } else {
+            audio_codec = .Some("mp4a")
+        }
+    }
+
+    if count > 0 {
+        out.push_byte(',')
+    }
+    out.push_byte('{')
+    push_json_key(mut out, "itag")
+    push_json_opt_u64(mut out, itag)
+    out.push_byte(',')
+    push_json_key(mut out, "url")
+    push_json_string(mut out, url)
+    out.push_byte(',')
+    push_json_key(mut out, "mime_type")
+    push_json_string(mut out, mime)
+    out.push_byte(',')
+    push_json_key(mut out, "container")
+    push_json_string(mut out, format_container(base))
+    out.push_byte(',')
+    push_json_key(mut out, "filesize")
+    push_json_opt_u64(mut out, content_length)
+    out.push_byte(',')
+    push_json_key(mut out, "bitrate")
+    push_json_opt_u64(mut out, bitrate)
+    out.push_byte(',')
+    push_json_key(mut out, "http_headers")
+    out.push_str("[],")
+
+    push_json_key(mut out, "video")
+    match video_codec {
+        .Some(codec) => {
+            out.push_byte('{')
+            push_json_key(mut out, "width")
+            push_json_opt_u64(mut out, width)
+            out.push_byte(',')
+            push_json_key(mut out, "height")
+            push_json_opt_u64(mut out, height)
+            out.push_byte(',')
+            push_json_key(mut out, "fps")
+            push_json_opt_u64(mut out, fps)
+            out.push_byte(',')
+            push_json_key(mut out, "codec")
+            push_json_string(mut out, codec)
+            out.push_byte('}')
+        },
+        .None => out.push_str("null"),
+    }
+
+    out.push_byte(',')
+    push_json_key(mut out, "audio")
+    match audio_codec {
+        .Some(codec) => {
+            out.push_byte('{')
+            push_json_key(mut out, "codec")
+            push_json_string(mut out, codec)
+            out.push_byte(',')
+            push_json_key(mut out, "bitrate")
+            if is_audio {
+                push_json_opt_u64(mut out, bitrate)
+            } else {
+                out.push_str("null")
+            }
+            out.push_byte(',')
+            push_json_key(mut out, "sample_rate")
+            push_json_opt_u64(mut out, sample_rate)
+            out.push_byte(',')
+            push_json_key(mut out, "channels")
+            push_json_opt_u64(mut out, channels)
+            out.push_byte('}')
+        },
+        .None => out.push_str("null"),
+    }
+    out.push_byte('}')
+    count += 1u64
+}
+
+priv fn append_formats(
+    mut out: std.bytes.Bytes,
+    streaming: std.json.Cursor,
+    key: str,
+    mut count: u64,
+) {
+    let array = match field_opt(streaming, key) {
+        .Some(value) => value,
+        .None => return,
+    }
+    let it = array
+    loop {
+        let next = it.next_elem() catch {
+            std.json.Bad { .. } => break,
+        }
+        match next {
+            .Some(item) => append_format(mut out, item, mut count),
+            .None => break,
+        }
+    }
+}
+
+pub fn resolve_youtube_json(player_json: [u8], video_id: str, webpage_url: str) -> str {
+    let root = std.json.Cursor.new(player_json)
+    let playability = match field_opt(root, "playabilityStatus") {
+        .Some(value) => value,
+        .None => return youtube_error("The video metadata could not be read."),
+    }
+    let status = str_field(playability, "status") ?? "OK"
+    if status != "OK" {
+        let reason = str_field(playability, "reason") ?? status
+        let lowered = ascii_lower(reason)
+        if lowered.contains("bot") || lowered.contains("sign in to confirm") {
+            return youtube_error("YouTube is asking for a bot check, so this link cannot be resolved right now.")
+        }
+        if lowered.contains("age") {
+            return youtube_error("This video is age-restricted.")
+        }
+        if lowered.contains("private") {
+            return youtube_error("This video is private.")
+        }
+        if lowered.contains("unavailable") || lowered.contains("removed") || lowered.contains("not found") || lowered.contains("gone") {
+            return youtube_error("This video is unavailable.")
+        }
+        return youtube_error("YouTube could not play this video: ${reason}")
+    }
+
+    let details = match field_opt(root, "videoDetails") {
+        .Some(value) => value,
+        .None => return youtube_error("This video is unavailable."),
+    }
+    let id = str_field(details, "videoId") ?? video_id
+    let title = str_field(details, "title") ?? "YouTube video"
+    let description = str_field(details, "shortDescription")
+    let uploader = str_field(details, "author")
+    let duration = u64_field(details, "lengthSeconds")
+    let is_live = bool_field(details, "isLiveContent") ?? false
+    match bool_field(details, "isLive") {
+        .Some(value) => is_live = value,
+        .None => {},
+    }
+
+    let streaming = match field_opt(root, "streamingData") {
+        .Some(value) => value,
+        .None => return youtube_error("No playable formats were found for this video."),
+    }
+    let formats = std.bytes.Bytes.with_capacity(8192)
+    let count: u64 = 0
+    append_formats(mut formats, streaming, "formats", mut count)
+    append_formats(mut formats, streaming, "adaptiveFormats", mut count)
+    if count == 0 {
+        return youtube_error("No playable formats were found for this video.")
+    }
+
+    let out = std.bytes.Bytes.with_capacity(formats.len() + 1024u64)
+    out.push_byte('{')
+    push_json_key(mut out, "id")
+    push_json_string(mut out, id)
+    out.push_byte(',')
+    push_json_key(mut out, "title")
+    push_json_string(mut out, title)
+    out.push_byte(',')
+    push_json_key(mut out, "description")
+    push_json_opt_string(mut out, description)
+    out.push_byte(',')
+    push_json_key(mut out, "duration")
+    match duration {
+        .Some(seconds) => {
+            out.push_str("{\"secs\":")
+            out.push_u64(seconds)
+            out.push_str(",\"nanos\":0}")
+        },
+        .None => out.push_str("null"),
+    }
+    out.push_byte(',')
+    push_json_key(mut out, "uploader")
+    push_json_opt_string(mut out, uploader)
+    out.push_byte(',')
+    push_json_key(mut out, "webpage_url")
+    push_json_string(mut out, webpage_url)
+    out.push_byte(',')
+    push_json_key(mut out, "is_live")
+    push_json_bool(mut out, is_live)
+    out.push_byte(',')
+    push_json_key(mut out, "formats")
+    out.push_byte('[')
+    out.push_bytes(formats.view_of())
+    out.push_byte(']')
+    out.push_byte('}')
+    std.bytes.to_str(out.view_of()) ?? ""
+}

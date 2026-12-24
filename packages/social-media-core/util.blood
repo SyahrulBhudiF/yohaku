@@ -1,0 +1,71 @@
+namespace social_media_core;
+
+pub fn find_opt(s: str, needle: str) -> Option<u64> {
+    let at = s.find(needle) catch {
+        std.NotFound => return .None,
+    }
+    .Some(at)
+}
+
+pub fn find_from_opt(s: str, needle: str, from: u64) -> Option<u64> {
+    let at = s.find_from(needle, from) catch {
+        std.NotFound => return .None,
+    }
+    .Some(at)
+}
+
+pub fn rfind_opt(s: str, needle: str, limit: u64) -> Option<u64> {
+    let end: u64 = if limit < s.len() { limit } else { s.len() }
+    let from: u64 = 0
+    let last: u64 = 0
+    let found: bool = false
+    loop {
+        match find_from_opt(s, needle, from) {
+            .Some(at) => {
+                if at >= end {
+                    break
+                }
+                last = at
+                found = true
+                from = at + 1u64
+                if from > end {
+                    break
+                }
+            },
+            .None => break,
+        }
+    }
+    if found { .Some(last) } else { .None }
+}
+
+pub fn parse_u64_opt(value: str) -> Option<u64> {
+    let parsed = std.num.parse_u64(value) catch {
+        std.Malformed => return .None,
+        std.Overflow => return .None,
+    }
+    .Some(parsed)
+}
+
+pub fn ascii_lower(s: str) -> str {
+    let out: str = ""
+    for cp in s.chars() {
+        if cp >= 65u32 && cp <= 90u32 {
+            out.push_char(std.text.Char(cp + 32u32))
+        } else {
+            out.push_char(std.text.Char(cp))
+        }
+    }
+    out
+}
+
+pub fn eq_ignore_ascii_case(a: str, b: str) -> bool {
+    ascii_lower(a) == ascii_lower(b)
+}
+
+pub fn is_ascii_digit(byte: u8) -> bool {
+    byte >= '0' && byte <= '9'
+}
+
+pub fn slice_clone(s: str, start: u64, end: u64) -> str {
+    s[start..end].clone()
+}

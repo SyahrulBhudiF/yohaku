@@ -1,5 +1,5 @@
 // Ideal rational arithmetic for packages/image-pdf-core/src/layout.rs, not
-// Rust's f32 stages. Positive dimensions are independent; false a4 represents
+// the implementation's f32 stages. Positive dimensions are independent; false a4 represents
 // all other page_size strings. Constants are in hundredths of a PDF point.
 // Coordinates and extents share denominator 2*den to preserve half-centipoints.
 // No floating point, output encoding, PDF rendering, or multi-page behavior.

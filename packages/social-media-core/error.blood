@@ -1,0 +1,7 @@
+namespace social_media_core;
+
+@derive(Copy, Eq, Show)
+pub enum Error {
+    Invalid
+    ParseFailed
+}

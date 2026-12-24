@@ -3,11 +3,6 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-if [[ -f "$HOME/.cargo/env" ]]; then
-  # shellcheck disable=SC1091
-  . "$HOME/.cargo/env"
-fi
-
 if [[ -d "$HOME/.blood/bin" ]]; then
   export PATH="$HOME/.blood/bin:$PATH"
 fi
@@ -35,6 +30,7 @@ BLOOD_PACKAGES=(
   "word-pdf-core word_pdf_core.root word_pdf_core_bg.wasm"
   "pptx-pdf-core pptx_pdf_core.root pptx_pdf_core_bg.wasm"
   "gif-core gif_core.root gif_core_bg.wasm"
+  "social-media-core social_media_core.root social_media_core_bg.wasm"
 )
 
 build_blood() {
@@ -56,20 +52,11 @@ case "${1:-build}" in
       read -r dir entry output <<<"$spec"
       build_blood "$dir" "$entry" "$output"
     done
-    wasm-pack build packages/social-media-core --target web --release \
-      --out-dir ../../src/libs/wasm/social-media-core
-    # wasm-pack marks its output directory with a catch-all .gitignore and
-    # copies the crate README. The generated packages are committed instead.
-    rm -f src/libs/wasm/social-media-core/.gitignore src/libs/wasm/social-media-core/README.md
     ;;
   test)
     for spec in "${BLOOD_PACKAGES[@]}"; do
       read -r dir _ _ <<<"$spec"
       (cd "packages/$dir" && blood check && blood test && blood lint)
-    done
-    for manifest in packages/social-media-core/Cargo.toml; do
-      cargo fmt --manifest-path "$manifest" --check
-      cargo test --locked --manifest-path "$manifest"
     done
     ;;
   *)

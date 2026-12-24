@@ -1,0 +1,111 @@
+namespace social_media_core;
+
+priv const FACEBOOK_PAGE: str = "<html><head><title>How to share with just friends.</title><meta property=\"og:title\" content=\"2.8M views &#xb7; 1.3K reactions | How to share with just friends. | Facebook\" /><meta property=\"og:description\" content=\"How to share with just friends.\" /></head><body><script>{\"videoDeliveryLegacyFields\":{\"playable_duration_in_ms\":74304,\"browser_native_sd_url\":\"https:\\/\\/video.xx.fbcdn.net\\/sd.mp4?_nc_cat=1\\u00253D\",\"browser_native_hd_url\":\"https:\\/\\/video.xx.fbcdn.net\\/hd.mp4?bitrate=2000000\"}}</script></body></html>"
+
+priv const FACEBOOK_EMBED: str = "<script>{\"hd_src\":\"https:\\/\\/video.xx.fbcdn.net\\/embed-hd.mp4?bitrate=900000\",\"sd_src\":\"https:\\/\\/video.xx.fbcdn.net\\/embed-sd.mp4?bitrate=400000\"}</script>"
+
+test "matches facebook hosts only" {
+    assert matches("https://www.facebook.com/watch/?v=123456")
+    assert matches("https://m.facebook.com/reel/123456")
+    assert matches("https://fb.watch/abc123/")
+    assert !matches("https://fbcdn.net/watch?v=123456")
+    assert !matches("https://facebook.com.attacker.invalid/watch?v=123456")
+}
+
+test "parses a public facebook video page" {
+    let json = parse_page_json(FACEBOOK_PAGE, "https://www.facebook.com/facebook/videos/10153231379946729/")
+
+    assert json.contains("\"id\":\"10153231379946729\"")
+    assert json.contains("\"title\":\"How to share with just friends.\"")
+    assert json.contains("\"description\":\"How to share with just friends.\"")
+    assert json.contains("\"secs\":74")
+    assert json.contains("\"nanos\":304000000")
+    assert json.contains("https://video.xx.fbcdn.net/hd.mp4?bitrate=2000000")
+    assert json.contains("https://video.xx.fbcdn.net/sd.mp4?_nc_cat=1%3D")
+    assert json.contains("\"bitrate\":2000000")
+    assert json.contains("facebookexternalhit/1.1")
+}
+
+test "rejects facebook pages without a public stream" {
+    let json = parse_page_json("<html>You must log in to continue.</html>", "https://www.facebook.com/watch/?v=123456")
+
+    assert json.contains("\"error\"")
+    assert json.contains("login wall")
+}
+
+test "merges facebook embed formats with page metadata" {
+    let json = parse_page_with_metadata_json(
+        FACEBOOK_EMBED,
+        FACEBOOK_PAGE,
+        "https://www.facebook.com/facebook/videos/10153231379946729/",
+    )
+
+    assert json.contains("\"title\":\"How to share with just friends.\"")
+    assert json.contains("https://video.xx.fbcdn.net/embed-hd.mp4?bitrate=900000")
+    assert json.contains("https://video.xx.fbcdn.net/embed-sd.mp4?bitrate=400000")
+    assert json.contains("\"secs\":74")
+}
+
+test "builds facebook embed urls from video ids" {
+    assert embed_url("https://www.facebook.com/watch/?v=10153231379946729")
+        is .Some("https://www.facebook.com/video/embed?video_id=10153231379946729")
+    assert embed_url("https://www.facebook.com/facebook/videos/10153231379946729/")
+        is .Some("https://www.facebook.com/video/embed?video_id=10153231379946729")
+    assert embed_url("https://fb.watch/abc123/") is .None
+}
+
+priv const YOUTUBE_PLAYER: str = "{\"playabilityStatus\":{\"status\":\"OK\"},\"videoDetails\":{\"videoId\":\"abc123\",\"title\":\"Sample video\",\"lengthSeconds\":\"61\",\"author\":\"Creator\",\"shortDescription\":\"A sample\",\"isLiveContent\":false},\"streamingData\":{\"formats\":[{\"itag\":18,\"url\":\"https://rr.googlevideo.com/videoplayback?id=18\",\"mimeType\":\"video/mp4; codecs=\\\"avc1.42001E, mp4a.40.2\\\"\",\"bitrate\":500000,\"width\":640,\"height\":360,\"fps\":30,\"contentLength\":\"1000\"}],\"adaptiveFormats\":[{\"itag\":137,\"url\":\"https://rr.googlevideo.com/videoplayback?id=137\",\"mimeType\":\"video/mp4; codecs=\\\"avc1.640028\\\"\",\"bitrate\":2500000,\"width\":1920,\"height\":1080,\"fps\":30},{\"itag\":251,\"url\":\"https://rr.googlevideo.com/videoplayback?id=251\",\"mimeType\":\"audio/webm; codecs=\\\"opus\\\"\",\"bitrate\":160000,\"audioSampleRate\":\"48000\",\"audioChannels\":2}]}}"
+
+test "parses a youtube player response" {
+    let json = resolve_youtube_json(
+        std.bytes.of_str(YOUTUBE_PLAYER).view_of(),
+        "abc123",
+        "https://www.youtube.com/watch?v=abc123",
+    )
+
+    assert json.contains("\"id\":\"abc123\"")
+    assert json.contains("\"title\":\"Sample video\"")
+    assert json.contains("\"uploader\":\"Creator\"")
+    assert json.contains("\"secs\":61")
+    assert json.contains("\"is_live\":false")
+    assert json.contains("https://rr.googlevideo.com/videoplayback?id=18")
+    assert json.contains("\"codec\":\"avc1.42001E\"")
+    assert json.contains("\"codec\":\"mp4a.40.2\"")
+    assert json.contains("\"container\":\"Mp4\"")
+    assert json.contains("\"container\":\"Weba\"")
+    assert json.contains("\"codec\":\"opus\"")
+    assert json.contains("\"sample_rate\":48000")
+}
+
+test "reports youtube playability failures" {
+    let json = resolve_youtube_json(
+        std.bytes.of_str("{\"playabilityStatus\":{\"status\":\"LOGIN_REQUIRED\",\"reason\":\"Sign in to confirm you're not a bot\"}}").view_of(),
+        "abc123",
+        "https://www.youtube.com/watch?v=abc123",
+    )
+
+    assert json.contains("\"error\"")
+    assert json.contains("bot check")
+}
+
+priv const INSTAGRAM_PAGE: str = "<html><head><meta property=\"og:title\" content=\"Creator on Instagram: Sample reel\" /><meta property=\"og:description\" content=\"Sample caption\" /></head><body><script>{\"owner\":{\"username\":\"creator\"},\"dimensions\":{\"width\":720,\"height\":1280},\"video_url\":\"https:\\/\\/scontent.cdninstagram.com\\/video.mp4\"}</script></body></html>"
+
+test "parses an instagram reel page" {
+    let json = resolve_instagram_json(INSTAGRAM_PAGE, "https://www.instagram.com/reel/AbC123/")
+
+    assert json.contains("\"id\":\"AbC123\"")
+    assert json.contains("\"title\":\"Creator on Instagram: Sample reel\"")
+    assert json.contains("\"description\":\"Sample caption\"")
+    assert json.contains("\"uploader\":\"creator\"")
+    assert json.contains("https://scontent.cdninstagram.com/video.mp4")
+    assert json.contains("\"width\":720")
+    assert json.contains("\"height\":1280")
+    assert json.contains("\"codec\":\"h264\"")
+}
+
+test "reports instagram posts without video" {
+    let json = resolve_instagram_json("<html>You must log in to continue.</html>", "https://www.instagram.com/reel/AbC123/")
+
+    assert json.contains("\"error\"")
+    assert json.contains("login wall")
+}

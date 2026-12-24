@@ -1,0 +1,60 @@
+namespace social_media_core;
+
+priv fn copy_out(json: str, mut output: [u8]) -> u64 {
+    let bytes = std.bytes.of_str(json)
+    if bytes.len() > output.len() {
+        return (1u64 << 32u64) | bytes.len()
+    }
+    let _ = std.slice.copy_bytes(mut output, bytes.view_of())
+    bytes.len()
+}
+
+@export("resolve_facebook")
+pub fn resolve_facebook_export(
+    formats: [u8],
+    metadata: [u8],
+    final_url: [u8],
+    mut output: [u8],
+) -> u64 {
+    let formats_str = std.text.from_utf8_slice(formats) ?? ""
+    let metadata_str = std.text.from_utf8_slice(metadata) ?? ""
+    let url_str = std.text.from_utf8_slice(final_url) ?? ""
+    let json = parse_page_with_metadata_json(formats_str, metadata_str, url_str)
+    copy_out(json, mut output)
+}
+
+@export("resolve_youtube")
+pub fn resolve_youtube_export(
+    player: [u8],
+    video_id: [u8],
+    webpage_url: [u8],
+    mut output: [u8],
+) -> u64 {
+    let video_id_str = std.text.from_utf8_slice(video_id) ?? ""
+    let url_str = std.text.from_utf8_slice(webpage_url) ?? ""
+    let json = resolve_youtube_json(player, video_id_str, url_str)
+    copy_out(json, mut output)
+}
+
+@export("resolve_instagram")
+pub fn resolve_instagram_export(
+    html: [u8],
+    final_url: [u8],
+    mut output: [u8],
+) -> u64 {
+    let html_str = std.text.from_utf8_slice(html) ?? ""
+    let url_str = std.text.from_utf8_slice(final_url) ?? ""
+    let json = resolve_instagram_json(html_str, url_str)
+    copy_out(json, mut output)
+}
+
+/// Keep-alive anchor for the `@export` set.
+@export("social_media_root")
+pub fn root(flag: u32) -> u32 {
+    if flag == 0x534D_4544 {
+        let _ = parse_page_json("", "")
+        let _ = resolve_youtube_json(b"{}", "", "")
+        let _ = resolve_instagram_json("", "")
+    }
+    0x534D_4544
+}

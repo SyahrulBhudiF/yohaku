@@ -1,0 +1,670 @@
+namespace social_media_core;
+
+pub const FACEBOOK_USER_AGENT: str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+pub const FACEBOOK_MEDIA_USER_AGENT: str = "facebookexternalhit/1.1"
+
+pub struct FbFormat {
+    pub url: str
+    pub bitrate: Option<u64>
+}
+
+struct UrlParts {
+    host: str
+    path: str
+    query: str
+}
+
+fn parse_url_parts(input: str) -> Option<UrlParts> {
+    let scheme_at = find_opt(input, "://")?
+    let rest_start = scheme_at + 3u64
+    let rest = input[rest_start..input.len()]
+    let authority_end: u64 = rest.len()
+    let i: u64 = 0
+    while i < rest.len() {
+        let byte = rest.byte(i)
+        if byte == '/' || byte == '?' || byte == '#' {
+            authority_end = i
+            break
+        }
+        i += 1
+    }
+    let authority = rest[0u64..authority_end].clone()
+    let host = authority
+    match rfind_opt(host, "@", host.len()) {
+        .Some(at) => host = host[at + 1u64..host.len()].clone(),
+        .None => {},
+    }
+    host = ascii_lower(host)
+
+    let tail_start = rest_start + authority_end
+    let tail = input[tail_start..input.len()]
+    let path_end: u64 = tail.len()
+    let q: u64 = 0
+    while q < tail.len() {
+        let byte = tail.byte(q)
+        if byte == '?' || byte == '#' {
+            path_end = q
+            break
+        }
+        q += 1
+    }
+    let path = tail[0u64..path_end].clone()
+    let query = if path_end < tail.len() && tail.byte(path_end) == '?' {
+        let after = tail[path_end + 1u64..tail.len()]
+        match find_opt(after, "#") {
+            .Some(hash) => after[0u64..hash].clone(),
+            .None => after.clone(),
+        }
+    } else {
+        ""
+    }
+
+    .Some(UrlParts { host, path, query })
+}
+
+priv fn matches(input: str) -> bool {
+    let parts = match parse_url_parts(input) {
+        .Some(value) => value,
+        .None => return false,
+    }
+    let host = parts.host
+    host == "fb.watch"
+        || host == "facebook.com"
+        || (host.ends_with(".facebook.com") && host.len() > ".facebook.com".len())
+}
+
+fn query_value(query: str, key: str) -> Option<str> {
+    if query.len() == 0 {
+        return .None
+    }
+    for pair in query.split("&") {
+        match find_opt(pair, "=") {
+            .Some(eq) => {
+                let name = pair[0u64..eq]
+                if name == key {
+                    return .Some(pair[eq + 1u64..pair.len()].clone())
+                }
+            },
+            .None => {},
+        }
+    }
+    .None
+}
+
+fn is_numeric_id(value: str) -> bool {
+    if value.len() < 5 || value.len() > 25 {
+        return false
+    }
+    let i: u64 = 0
+    while i < value.len() {
+        if !is_ascii_digit(value.byte(i)) {
+            return false
+        }
+        i += 1
+    }
+    true
+}
+
+fn video_id(input: str) -> Option<str> {
+    let parts = parse_url_parts(input)?
+    let segments: Vec<str> = []
+    for piece in parts.path.split("/") {
+        if piece.len() > 0 {
+            segments.push(piece.clone())
+        }
+    }
+    if segments.len() == 0 {
+        return .None
+    }
+    let first = segments[0]
+    if first == "watch"
+        || first == "video.php"
+        || (first == "video" && segments.len() > 1 && segments[1] == "video.php")
+    {
+        match query_value(parts.query, "v") {
+            .Some(value) => {
+                if is_numeric_id(value) {
+                    return .Some(value)
+                }
+            },
+            .None => {},
+        }
+        return .None
+    }
+    if first == "reel" {
+        if segments.len() > 1 && is_numeric_id(segments[1]) {
+            return .Some(segments[1].clone())
+        }
+        return .None
+    }
+    let index: u64 = 0
+    let videos_at: Option<u64> = .None
+    while index < segments.len() {
+        if segments[index] == "videos" {
+            videos_at = .Some(index)
+            break
+        }
+        index += 1
+    }
+    match videos_at {
+        .Some(at) => {
+            let cursor = segments.len()
+            while cursor > at + 1u64 {
+                cursor -= 1u64
+                if is_numeric_id(segments[cursor]) {
+                    return .Some(segments[cursor].clone())
+                }
+            }
+            .None
+        },
+        .None => .None,
+    }
+}
+
+priv fn embed_url(input: str) -> Option<str> {
+    let id = video_id(input)?
+    .Some("https://www.facebook.com/video/embed?video_id=${id}")
+}
+
+fn json_string(html: str, key: str) -> Option<(u64, str)> {
+    let key_position = find_opt(html, key)?
+    let after_key = html[key_position + key.len()..html.len()]
+    let colon = find_opt(after_key, ":")?
+    let after_colon = after_key[colon + 1u64..after_key.len()]
+    let quote = find_opt(after_colon, "\"")?
+    let content = after_colon[quote + 1u64..after_colon.len()]
+    let end = find_opt(content, "\"")?
+    let value = unescape_json(content[0u64..end])
+    if value.starts_with("https://") {
+        .Some((key_position, value))
+    } else {
+        .None
+    }
+}
+
+fn unescape_json(input: str) -> str {
+    let output: str = ""
+    let i: u64 = 0
+    while i < input.len() {
+        let byte = input.byte(i)
+        if byte != '\\' {
+            i += 1u64
+            let len = utf8_len(byte)
+            output.push(input[i - len..i])
+            continue
+        }
+        i += 1u64
+        if i >= input.len() {
+            break
+        }
+        let escaped = input.byte(i)
+        i += 1u64
+        if escaped == 'u' {
+            if i + 4u64 <= input.len() {
+                let hex = input[i..i + 4u64]
+                match parse_hex_u32(hex) {
+                    .Some(cp) => {
+                        if cp < 0xd800u32 || cp > 0xdfffu32 {
+                            output.push_char(std.text.Char(cp))
+                        }
+                    },
+                    .None => {},
+                }
+                i += 4u64
+            }
+        } else if escaped == 'n' {
+            output.push("\n")
+        } else if escaped == 'r' {
+            output.push("\r")
+        } else if escaped == 't' {
+            output.push("\t")
+        } else if escaped == 'b' {
+            output.push_char(std.text.Char(8u32))
+        } else if escaped == 'f' {
+            output.push_char(std.text.Char(12u32))
+        } else {
+            output.push_char(std.text.Char(escaped.to_u32()))
+        }
+    }
+    output
+}
+
+fn utf8_len(byte: u8) -> u64 {
+    if byte < 0x80u8 {
+        1
+    } else if byte >= 0xc0u8 && byte < 0xe0u8 {
+        2
+    } else if byte >= 0xe0u8 && byte < 0xf0u8 {
+        3
+    } else {
+        4
+    }
+}
+
+fn parse_hex_u32(value: str) -> Option<u32> {
+    if value.len() == 0 || value.len() > 6 {
+        return .None
+    }
+    let out: u32 = 0
+    let i: u64 = 0
+    while i < value.len() {
+        let byte = value.byte(i)
+        let digit: u32 = if byte >= '0' && byte <= '9' {
+            (byte - '0').to_u32()
+        } else if byte >= 'a' && byte <= 'f' {
+            (byte - 'a').to_u32() + 10u32
+        } else if byte >= 'A' && byte <= 'F' {
+            (byte - 'A').to_u32() + 10u32
+        } else {
+            return .None
+        }
+        out = out * 16u32 + digit
+        i += 1
+    }
+    .Some(out)
+}
+
+fn parse_decimal_u32(value: str) -> Option<u32> {
+    if value.len() == 0 || value.len() > 8 {
+        return .None
+    }
+    let out: u32 = 0
+    let i: u64 = 0
+    while i < value.len() {
+        let byte = value.byte(i)
+        if byte < '0' || byte > '9' {
+            return .None
+        }
+        out = out * 10u32 + (byte - '0').to_u32()
+        i += 1
+    }
+    .Some(out)
+}
+
+fn meta_content(html: str, property: str) -> Option<str> {
+    let marker = "property=\"${property}\""
+    let search_start: u64 = 0
+    loop {
+        let relative = find_from_opt(html, marker, search_start)?
+        let position = relative
+        let tag_start = rfind_opt(html, "<", position)?
+        let tag_tail = html[position..html.len()]
+        let tag_end = position + find_opt(tag_tail, ">")?
+        let tag = html[tag_start..tag_end + 1u64]
+        match attribute(tag, "content") {
+            .Some(value) => return .Some(value),
+            .None => {},
+        }
+        search_start = tag_end + 1u64
+        if search_start >= html.len() {
+            return .None
+        }
+    }
+    .None
+}
+
+fn attribute(tag: str, name: str) -> Option<str> {
+    let marker = "${name}=\""
+    let start_at = find_opt(tag, marker)?
+    let start = start_at + marker.len()
+    let end = start + find_opt(tag[start..tag.len()], "\"")?
+    .Some(tag[start..end].clone())
+}
+
+fn tag_text(html: str, name: str) -> Option<str> {
+    let open_marker = "<${name}"
+    let open = find_opt(html, open_marker)?
+    let after_open = html[open..html.len()]
+    let content_start = open + find_opt(after_open, ">")? + 1u64
+    let close_marker = "</${name}>"
+    let content_tail = html[content_start..html.len()]
+    let content_end = content_start + find_opt(content_tail, close_marker)?
+    .Some(html[content_start..content_end].clone())
+}
+
+fn clean_title(raw: str) -> str {
+    let parts: Vec<str> = []
+    for piece in raw.split(" | ") {
+        let trimmed = piece.trim()
+        if trimmed.len() > 0 {
+            parts.push(trimmed.clone())
+        }
+    }
+    if parts.len() > 1 && eq_ignore_ascii_case(parts[parts.len() - 1u64], "Facebook") {
+        let _ = parts.pop() ?? ""
+    }
+    if parts.len() > 1 && parts[0].contains("views") && parts[0].contains("reactions") {
+        let rest: Vec<str> = []
+        let i: u64 = 1
+        while i < parts.len() {
+            rest.push(parts[i].clone())
+            i += 1
+        }
+        return std.text.join(rest, " | ")
+    }
+    std.text.join(parts, " | ")
+}
+
+fn decode_entities(input: str) -> str {
+    let output: str = ""
+    let rest = input.clone()
+    loop {
+        match find_opt(rest, "&") {
+            .Some(index) => {
+                output.push(rest[0u64..index])
+                let from_amp = rest[index..rest.len()]
+                match find_opt(from_amp, ";") {
+                    .Some(end) => {
+                        let entity = from_amp[1u64..end]
+                        let decoded: Option<u32> = if entity.starts_with("#x") || entity.starts_with("#X") {
+                            parse_hex_u32(entity[2u64..entity.len()])
+                        } else if entity.starts_with("#") {
+                            parse_decimal_u32(entity[1u64..entity.len()])
+                        } else if entity == "amp" {
+                            .Some(38u32)
+                        } else if entity == "lt" {
+                            .Some(60u32)
+                        } else if entity == "gt" {
+                            .Some(62u32)
+                        } else if entity == "quot" {
+                            .Some(34u32)
+                        } else if entity == "apos" {
+                            .Some(39u32)
+                        } else if entity == "nbsp" {
+                            .Some(32u32)
+                        } else {
+                            .None
+                        }
+                        match decoded {
+                            .Some(cp) => output.push_char(std.text.Char(cp)),
+                            .None => output.push(from_amp[0u64..end + 1u64]),
+                        }
+                        rest = from_amp[end + 1u64..from_amp.len()].clone()
+                    },
+                    .None => {
+                        output.push(from_amp)
+                        rest = ""
+                        break
+                    },
+                }
+            },
+            .None => {
+                output.push(rest)
+                break
+            },
+        }
+    }
+    output
+}
+
+fn extract_formats(html: str) -> (Vec<FbFormat>, Option<u64>) {
+    let formats: Vec<FbFormat> = []
+    let anchor: Option<u64> = .None
+
+    let hd: Option<(u64, str)> = match json_string(html, "browser_native_hd_url") {
+        .Some(value) => .Some(value),
+        .None => match json_string(html, "playable_url_quality_hd") {
+            .Some(value) => .Some(value),
+            .None => json_string(html, "hd_src"),
+        },
+    }
+    let sd: Option<(u64, str)> = match json_string(html, "browser_native_sd_url") {
+        .Some(value) => .Some(value),
+        .None => match json_string(html, "playable_url") {
+            .Some(value) => .Some(value),
+            .None => json_string(html, "sd_src"),
+        },
+    }
+
+    match hd {
+        .Some(pair) => {
+            anchor = .Some(pair.0)
+            push_format(mut formats, pair.1)
+        },
+        .None => {},
+    }
+    match sd {
+        .Some(pair) => {
+            match anchor {
+                .Some(_) => {},
+                .None => anchor = .Some(pair.0),
+            }
+            push_format(mut formats, pair.1)
+        },
+        .None => {},
+    }
+
+    (formats, anchor)
+}
+
+fn push_format(mut formats: Vec<FbFormat>, url: str) {
+    for existing in formats {
+        if existing.url == url {
+            return
+        }
+    }
+    formats.push(FbFormat { url: url.clone(), bitrate: url_bitrate(url) })
+}
+
+fn no_formats_error(html: str) -> str {
+    let lowered = ascii_lower(html)
+    if lowered.contains("you must log in")
+        || lowered.contains("log in to continue")
+        || lowered.contains("content isn't available")
+    {
+        "Facebook served a login wall instead of the video. Only public videos work."
+    } else {
+        "This Facebook post does not expose a downloadable video."
+    }
+}
+
+fn first_video_key(html: str) -> Option<u64> {
+    let keys: [str; 6] = [
+        "browser_native_hd_url",
+        "browser_native_sd_url",
+        "playable_url_quality_hd",
+        "playable_url",
+        "hd_src",
+        "sd_src",
+    ]
+    let found: Option<u64> = .None
+    for key in keys {
+        match find_opt(html, key) {
+            .Some(at) => {
+                match found {
+                    .Some(current) => if at < current { found = .Some(at) },
+                    .None => found = .Some(at),
+                }
+            },
+            .None => {},
+        }
+    }
+    found
+}
+
+fn duration_ms(html: str, anchor: u64) -> Option<u64> {
+    let limit: u64 = if anchor < html.len() { anchor } else { html.len() }
+    let prefix = html[0u64..limit]
+    let index = rfind_opt(prefix, "playable_duration_in_ms", prefix.len())?
+    let after = prefix[index + "playable_duration_in_ms".len()..prefix.len()]
+    let colon = find_opt(after, ":")?
+    let digits = after[colon + 1u64..after.len()]
+    let i: u64 = 0
+    while i < digits.len() && (digits.byte(i) == ' ' || digits.byte(i) == '\t' || digits.byte(i) == '\n' || digits.byte(i) == '\r') {
+        i += 1u64
+    }
+    let start = i
+    while i < digits.len() && is_ascii_digit(digits.byte(i)) {
+        i += 1u64
+    }
+    if i == start {
+        return .None
+    }
+    let milliseconds = parse_u64_opt(digits[start..i])?
+    if milliseconds > 0 { .Some(milliseconds) } else { .None }
+}
+
+fn url_bitrate(value: str) -> Option<u64> {
+    let parts = parse_url_parts(value)?
+    let raw = query_value(parts.query, "bitrate")?
+    parse_u64_opt(raw)
+}
+
+pub fn parse_page_with_metadata_json(formats_html: str, metadata_html: str, final_url: str) -> str {
+    let extracted = extract_formats(formats_html)
+    let formats = extracted.0
+    let anchor = extracted.1
+
+    if formats.len() == 0 {
+        let out = std.bytes.Bytes.new()
+        push_json_error(mut out, no_formats_error(formats_html))
+        return std.bytes.to_str(out.view_of()) ?? ""
+    }
+
+    let webpage_url = match find_opt(final_url, "#") {
+        .Some(at) => final_url[0u64..at].clone(),
+        .None => final_url.clone(),
+    }
+
+    let id: Option<str> = match video_id(webpage_url) {
+        .Some(value) => .Some(value),
+        .None => match json_string(metadata_html, "video_id") {
+            .Some(pair) => .Some(pair.1),
+            .None => match json_string(formats_html, "video_id") {
+                .Some(pair) => .Some(pair.1),
+                .None => .None,
+            },
+        },
+    }
+    let id_value = id ?? "facebook"
+
+    let title: Option<str> = .None
+    match meta_content(metadata_html, "og:title") {
+        .Some(value) => {
+            let cleaned = clean_title(decode_entities(value))
+            if cleaned.len() > 0 {
+                title = .Some(cleaned)
+            }
+        },
+        .None => {},
+    }
+    if title is .None {
+        match tag_text(metadata_html, "title") {
+            .Some(value) => {
+                let cleaned = clean_title(decode_entities(value))
+                if cleaned.len() > 0 {
+                    title = .Some(cleaned)
+                }
+            },
+            .None => {},
+        }
+    }
+    if title is .None {
+        match meta_content(metadata_html, "og:description") {
+            .Some(value) => {
+                let decoded = decode_entities(value)
+                if decoded.len() > 0 {
+                    title = .Some(decoded)
+                }
+            },
+            .None => {},
+        }
+    }
+    let title_value = match title {
+        .Some(value) => value,
+        .None => "Facebook video ${id_value}",
+    }
+
+    let description: Option<str> = match meta_content(metadata_html, "og:description") {
+        .Some(value) => {
+            let decoded = decode_entities(value)
+            let trimmed = decoded.trim()
+            if trimmed.len() > 0 { .Some(trimmed.clone()) } else { .None }
+        },
+        .None => .None,
+    }
+
+    let duration: Option<u64> = match anchor {
+        .Some(position) => match duration_ms(formats_html, position) {
+            .Some(value) => .Some(value),
+            .None => match first_video_key(metadata_html) {
+                .Some(pos) => duration_ms(metadata_html, pos),
+                .None => .None,
+            },
+        },
+        .None => match first_video_key(metadata_html) {
+            .Some(pos) => duration_ms(metadata_html, pos),
+            .None => .None,
+        },
+    }
+
+    let out = std.bytes.Bytes.with_capacity(2048)
+    out.push_byte('{')
+    push_json_key(mut out, "id")
+    push_json_string(mut out, id_value)
+    out.push_byte(',')
+    push_json_key(mut out, "title")
+    push_json_string(mut out, title_value)
+    out.push_byte(',')
+    push_json_key(mut out, "description")
+    push_json_opt_string(mut out, description)
+    out.push_byte(',')
+    push_json_key(mut out, "duration")
+    match duration {
+        .Some(milliseconds) => {
+            out.push_str("{\"secs\":")
+            out.push_u64(milliseconds / 1000u64)
+            out.push_str(",\"nanos\":")
+            out.push_u64((milliseconds % 1000u64) * 1_000_000u64)
+            out.push_byte('}')
+        },
+        .None => out.push_str("null"),
+    }
+    out.push_byte(',')
+    push_json_key(mut out, "uploader")
+    out.push_str("null,")
+    push_json_key(mut out, "webpage_url")
+    push_json_string(mut out, webpage_url)
+    out.push_byte(',')
+    push_json_key(mut out, "is_live")
+    push_json_bool(mut out, false)
+    out.push_byte(',')
+    push_json_key(mut out, "formats")
+    out.push_byte('[')
+    let fi: u64 = 0
+    while fi < formats.len() {
+        if fi > 0 {
+            out.push_byte(',')
+        }
+        let format = formats[fi]
+        out.push_byte('{')
+        push_json_key(mut out, "url")
+        push_json_string(mut out, format.url)
+        out.push_byte(',')
+        push_json_key(mut out, "mime_type")
+        push_json_string(mut out, "video/mp4")
+        out.push_byte(',')
+        push_json_key(mut out, "container")
+        push_json_string(mut out, "Mp4")
+        out.push_byte(',')
+        push_json_key(mut out, "bitrate")
+        push_json_opt_u64(mut out, format.bitrate)
+        out.push_byte(',')
+        push_json_key(mut out, "http_headers")
+        out.push_str("[[\"user-agent\",")
+        push_json_string(mut out, FACEBOOK_MEDIA_USER_AGENT)
+        out.push_str("]],")
+        push_json_key(mut out, "video")
+        out.push_str("{\"codec\":\"h264\"},")
+        push_json_key(mut out, "audio")
+        out.push_str("{\"codec\":\"aac\",\"bitrate\":null}")
+        out.push_byte('}')
+        fi += 1
+    }
+    out.push_str("]}")
+    std.bytes.to_str(out.view_of()) ?? ""
+}
+
+pub fn parse_page_json(html: str, final_url: str) -> str {
+    parse_page_with_metadata_json(html, html, final_url)
+}
