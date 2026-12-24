@@ -1,5 +1,7 @@
 /* @ts-self-types="./social_media_core.d.ts" */
 
+import { getFromPrepared, preprocessPlayer } from "./youtube-solver-core.js"
+
 const FACEBOOK_USER_AGENT =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
@@ -69,7 +71,7 @@ const YOUTUBE_PLAYER_CLIENTS = [
 const INSTAGRAM_USER_AGENT =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
 const INSTAGRAM_APP_ID = "936619743392459"
-const INSTAGRAM_DOC_ID = "8845758582119845"
+const INSTAGRAM_DOC_ID = "27128499623469141"
 
 const solvedYoutubePlayers = new Map()
 
@@ -274,7 +276,31 @@ function compilePlayerJs(js) {
       nsig = null
     }
   }
-  return { sig, nsig, sts }
+  return { sig, nsig, sts, source: js }
+}
+
+function prepareChallengeSolvers(player) {
+  if (!player?.source) return null
+  if (player.preparedSolvers !== undefined) return player.preparedSolvers
+  try {
+    const prepared = preprocessPlayer(player.source)
+    player.preparedSolvers = getFromPrepared(prepared)
+  } catch {
+    player.preparedSolvers = null
+  }
+  return player.preparedSolvers
+}
+
+function youtubeSolversFor(player) {
+  if (player?.sig && player?.nsig) return { sig: player.sig, nsig: player.nsig }
+  const prepared = prepareChallengeSolvers(player)
+  if (prepared && (prepared.sig || prepared.n)) {
+    return {
+      sig: prepared.sig ?? player?.sig ?? null,
+      nsig: prepared.n ?? player?.nsig ?? null,
+    }
+  }
+  return { sig: player?.sig ?? null, nsig: player?.nsig ?? null }
 }
 
 let wasm = null
@@ -512,10 +538,10 @@ function urlHasNParam(url) {
   }
 }
 
-function solveYoutubeFormat(format, player) {
+function solveYoutubeFormat(format, solvers) {
   let url = format.url
   if (typeof format.signature_cipher === "string" && format.signature_cipher.length > 0) {
-    if (!player || !player.sig) return null
+    if (!solvers || !solvers.sig) return null
     const params = new URLSearchParams(format.signature_cipher)
     const s = params.get("s")
     const baseUrl = params.get("url")
@@ -523,7 +549,7 @@ function solveYoutubeFormat(format, player) {
     if (!s || !baseUrl) return null
     let solved
     try {
-      solved = player.sig(s)
+      solved = solvers.sig(s)
     } catch {
       return null
     }
@@ -533,10 +559,10 @@ function solveYoutubeFormat(format, player) {
   }
   if (!url) return null
   if (urlHasNParam(url)) {
-    if (!player || !player.nsig) return null
+    if (!solvers || !solvers.nsig) return null
     try {
       const parsed = new URL(url)
-      const solved = player.nsig(parsed.searchParams.get("n"))
+      const solved = solvers.nsig(parsed.searchParams.get("n"))
       if (typeof solved !== "string") return null
       parsed.searchParams.set("n", solved)
       url = parsed.toString()
@@ -713,8 +739,15 @@ export class MediaResolver {
         continue
       }
       const formats = []
+      let solvers = null
+
       for (const format of result.formats) {
-        const solved = solveYoutubeFormat(format, player)
+        const needsSolver =
+          Boolean(format.signature_cipher) || (Boolean(format.url) && urlHasNParam(format.url))
+
+        if (needsSolver && solvers === null) solvers = youtubeSolversFor(player)
+
+        const solved = solveYoutubeFormat(format, solvers)
         if (solved && solved.url) formats.push(solved)
       }
       if (formats.length === 0) {
@@ -725,6 +758,29 @@ export class MediaResolver {
       return { ...result, formats }
     }
     throw new Error(firstError || "YouTube could not resolve this video.")
+  }
+
+  async __instagramTokens() {
+    if (this.__instagramTokensPromise !== undefined) return this.__instagramTokensPromise
+    this.__instagramTokensPromise = (async () => {
+      try {
+        const response = await this.__request("https://www.instagram.com/", {
+          method: "GET",
+          headers: {
+            accept: "text/html,application/xhtml+xml",
+            "user-agent": INSTAGRAM_USER_AGENT,
+          },
+        })
+        if (!response.ok) return { csrf: null, lsd: null, av: null }
+        const csrf = /"csrf_token":"([^"]+)"/.exec(response.text)?.[1] ?? null
+        const lsd = /"LSD",\[\],\{[^}]*"token":"([^"]+)"/.exec(response.text)?.[1] ?? null
+        const av = /"IG_USER_EIMU":"?(\d+)/.exec(response.text)?.[1] ?? null
+        return { csrf, lsd, av }
+      } catch {
+        return { csrf: null, lsd: null, av: null }
+      }
+    })()
+    return this.__instagramTokensPromise
   }
 
   async __resolveInstagram(url) {
@@ -753,24 +809,37 @@ export class MediaResolver {
       }
     }
     if (code) {
+      const tokens = await this.__instagramTokens()
       const variables = JSON.stringify({
         shortcode: code,
-        fetch_tagged_user_count: null,
-        hoisted_comment_id: null,
-        hoisted_reply_id: null,
+        __relay_internal__pv__PolarisAIGMMediaWebLabelEnabledrelayprovider: false,
       })
-      const body = `variables=${encodeURIComponent(variables)}&server_timestamps=true&doc_id=${INSTAGRAM_DOC_ID}`
-      const response = await this.__request("https://www.instagram.com/graphql/query", {
+      const params = new URLSearchParams()
+      params.set("variables", variables)
+      params.set("doc_id", INSTAGRAM_DOC_ID)
+      params.set("server_timestamps", "true")
+      if (tokens.lsd) params.set("lsd", tokens.lsd)
+      if (tokens.av) params.set("av", tokens.av)
+      const graphqlHeaders = {
+        "user-agent": INSTAGRAM_USER_AGENT,
+        "content-type": "application/x-www-form-urlencoded",
+        "x-ig-app-id": INSTAGRAM_APP_ID,
+        "x-fb-friendly-name": "PolarisPostRootQuery",
+        "x-asbd-id": "129477",
+        "x-requested-with": "XMLHttpRequest",
+        accept: "*/*",
+        origin: "https://www.instagram.com",
+        referer: `https://www.instagram.com/p/${code}/`,
+        "sec-fetch-dest": "empty",
+        "sec-fetch-mode": "cors",
+        "sec-fetch-site": "same-origin",
+      }
+      if (tokens.csrf) graphqlHeaders["x-csrftoken"] = tokens.csrf
+      if (tokens.lsd) graphqlHeaders["x-fb-lsd"] = tokens.lsd
+      const response = await this.__request("https://www.instagram.com/api/graphql", {
         method: "POST",
-        headers: {
-          "user-agent": INSTAGRAM_USER_AGENT,
-          "content-type": "application/x-www-form-urlencoded",
-          "x-ig-app-id": INSTAGRAM_APP_ID,
-          "x-fb-lsd": "AVqbxe3J_YA",
-          "x-asbd-id": "129477",
-          accept: "*/*",
-        },
-        body,
+        headers: graphqlHeaders,
+        body: params.toString(),
       })
       if (response.status === 404) throw new Error(`post ${code} not found`)
       if (response.status === 400 || response.status === 401 || response.status === 403) {

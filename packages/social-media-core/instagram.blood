@@ -539,11 +539,311 @@ fn read_insta_node(node: std.json.Cursor) -> InstaNode {
     }
 }
 
+priv fn instagram_info_json(
+    code: str,
+    title: str,
+    caption: Option<str>,
+    duration: Option<f64>,
+    uploader: Option<str>,
+    formats: std.bytes.Bytes,
+) -> str {
+    let duration_secs: u64 = 0
+    let duration_nanos: u64 = 0
+    let has_duration = false
+    match duration {
+        .Some(value) => {
+            if value >= 0.0 {
+                let secs_f = std.f64.floor(value)
+                duration_secs = secs_f.to_u64()
+                let frac = value - secs_f
+                duration_nanos = std.f64.round(frac * 1_000_000_000.0).to_u64()
+                has_duration = true
+            }
+        },
+        .None => {},
+    }
+
+    let out = std.bytes.Bytes.with_capacity(2048)
+    out.push_byte('{')
+    push_json_key(mut out, "id")
+    push_json_string(mut out, code)
+    out.push_byte(',')
+    push_json_key(mut out, "title")
+    push_json_string(mut out, title)
+    out.push_byte(',')
+    push_json_key(mut out, "description")
+    push_json_opt_string(mut out, caption)
+    out.push_byte(',')
+    push_json_key(mut out, "duration")
+    if has_duration {
+        out.push_str("{\"secs\":")
+        out.push_u64(duration_secs)
+        out.push_str(",\"nanos\":")
+        out.push_u64(duration_nanos)
+        out.push_byte('}')
+    } else {
+        out.push_str("null")
+    }
+    out.push_byte(',')
+    push_json_key(mut out, "uploader")
+    push_json_opt_string(mut out, uploader)
+    out.push_byte(',')
+    push_json_key(mut out, "webpage_url")
+    push_json_string(mut out, "https://www.instagram.com/p/${code}/")
+    out.push_str(",\"is_live\":false,")
+    push_json_key(mut out, "formats")
+    out.push_byte('[')
+    out.push_bytes(formats.view_of())
+    out.push_str("]}")
+    std.bytes.to_str(out.view_of()) ?? ""
+}
+
+priv fn instagram_caption(media: std.json.Cursor) -> Option<str> {
+    match field_opt(media, "caption") {
+        .Some(caption) => {
+            match cursor_str(caption) {
+                .Some(text) => if text.len() > 0 { return .Some(text) },
+                .None => {},
+            }
+            match str_field(caption, "text") {
+                .Some(text) => if text.len() > 0 { return .Some(text) },
+                .None => {},
+            }
+        },
+        .None => {},
+    }
+    match field_opt(media, "edge_media_to_caption") {
+        .Some(captions) => {
+            match field_opt(captions, "edges") {
+                .Some(edges) => {
+                    let it = edges
+                    let first = it.next_elem() catch {
+                        std.json.Bad { .. } => .None,
+                    }
+                    match first {
+                        .Some(edge) => {
+                            match field_opt(edge, "node") {
+                                .Some(node) => {
+                                    match str_field(node, "text") {
+                                        .Some(text) => {
+                                            if text.len() > 0 {
+                                                return .Some(text)
+                                            }
+                                        },
+                                        .None => {},
+                                    }
+                                },
+                                .None => {},
+                            }
+                        },
+                        .None => {},
+                    }
+                },
+                .None => {},
+            }
+        },
+        .None => {},
+    }
+    .None
+}
+
+priv fn instagram_uploader(media: std.json.Cursor) -> Option<str> {
+    match field_opt(media, "user") {
+        .Some(user) => {
+            match str_field(user, "username") {
+                .Some(value) => if value.len() > 0 { return .Some(value) },
+                .None => {},
+            }
+        },
+        .None => {},
+    }
+    match field_opt(media, "owner") {
+        .Some(owner) => str_field(owner, "username"),
+        .None => .None,
+    }
+}
+
+priv fn instagram_dash_manifest(node: std.json.Cursor) -> Option<str> {
+    match field_opt(node, "dash_info") {
+        .Some(dash) => {
+            match str_field(dash, "video_dash_manifest") {
+                .Some(value) => return .Some(value),
+                .None => {},
+            }
+        },
+        .None => {},
+    }
+    str_field(node, "video_dash_manifest")
+}
+
+priv fn append_new_video_formats(mut out: std.bytes.Bytes, count: u64, node: std.json.Cursor) -> u64 {
+    let total: u64 = count
+    let width: Option<u64> = match u64_field(node, "width") {
+        .Some(value) => .Some(value),
+        .None => u64_field(node, "original_width"),
+    }
+    let height: Option<u64> = match u64_field(node, "height") {
+        .Some(value) => .Some(value),
+        .None => u64_field(node, "original_height"),
+    }
+    let start = total
+    match field_opt(node, "video_versions") {
+        .Some(versions) => {
+            let it = versions
+            loop {
+                let next = it.next_elem() catch {
+                    std.json.Bad { .. } => break,
+                }
+                match next {
+                    .Some(version) => {
+                        match str_field(version, "url") {
+                            .Some(url) => {
+                                let version_width: Option<u64> = match u64_field(version, "width") {
+                                    .Some(value) => .Some(value),
+                                    .None => width,
+                                }
+                                let version_height: Option<u64> = match u64_field(version, "height") {
+                                    .Some(value) => .Some(value),
+                                    .None => height,
+                                }
+                                append_instagram_progressive(mut out, mut total, url, version_width, version_height)
+                            },
+                            .None => {},
+                        }
+                    },
+                    .None => break,
+                }
+            }
+        },
+        .None => {},
+    }
+    if total == start {
+        match str_field(node, "video_url") {
+            .Some(url) => append_instagram_progressive(mut out, mut total, url, width, height),
+            .None => {},
+        }
+    }
+    match instagram_dash_manifest(node) {
+        .Some(manifest) => append_mpd_formats(mut out, manifest, mut total),
+        .None => {},
+    }
+    total
+}
+
+priv fn resolve_instagram_web_item(media: std.json.Cursor, code: str) -> str {
+    let formats = std.bytes.Bytes.with_capacity(2048)
+    let count: u64 = 0
+    let media_type = u64_field(media, "media_type") ?? 0u64
+    let has_video = media_type == 2u64
+    let video_found = has_video
+    if media_type == 0u64 && field_opt(media, "video_versions") is .Some(_) {
+        video_found = true
+    }
+    if video_found {
+        count = append_new_video_formats(mut formats, count, media)
+    } else if media_type == 8u64 {
+        match field_opt(media, "carousel_media") {
+            .Some(carousel) => {
+                let it = carousel
+                loop {
+                    let next = it.next_elem() catch {
+                        std.json.Bad { .. } => break,
+                    }
+                    match next {
+                        .Some(child) => {
+                            if !video_found && (u64_field(child, "media_type") ?? 0u64) == 2u64 {
+                                video_found = true
+                                count = append_new_video_formats(mut formats, count, child)
+                            }
+                        },
+                        .None => break,
+                    }
+                }
+            },
+            .None => {},
+        }
+    }
+    if count == 0u64 {
+        if video_found {
+            return instagram_error("no playable formats in media data")
+        }
+        return instagram_error("post has no video (image-only post)")
+    }
+
+    let caption = instagram_caption(media)
+    let title = match caption {
+        .Some(value) => value.clone(),
+        .None => "Instagram post ${code}",
+    }
+    let uploader = instagram_uploader(media)
+    let duration = f64_field(media, "video_duration")
+    instagram_info_json(code, title, caption, duration, uploader, formats)
+}
+
+priv fn resolve_instagram_web_info(web_info: std.json.Cursor, code: str) -> str {
+    match field_opt(web_info, "items") {
+        .Some(items) => {
+            let it = items
+            loop {
+                let next = it.next_elem() catch {
+                    std.json.Bad { .. } => break,
+                }
+                match next {
+                    .Some(item) => return resolve_instagram_web_item(item, code),
+                    .None => break,
+                }
+            }
+        },
+        .None => {},
+    }
+    instagram_error("Instagram returned no media data (login wall); retry with cookies")
+}
+
 pub fn resolve_instagram_graphql_json(json: [u8], code: str) -> str {
     let root = std.json.Cursor.new(json)
+    match field_opt(root, "errors") {
+        .Some(errors_cursor) => {
+            let it = errors_cursor
+            let first = it.next_elem() catch {
+                std.json.Bad { .. } => .None,
+            }
+            match first {
+                .Some(error) => {
+                    let message = str_field(error, "message") ?? "Instagram GraphQL request failed."
+                    let lowered = ascii_lower(message)
+                    if lowered.contains("rate limit") || lowered.contains("please wait") {
+                        return instagram_error("Instagram rate limit reached. Try again later.")
+                    }
+                    if lowered.contains("login") || lowered.contains("checkpoint") || lowered.contains("consent") {
+                        return instagram_error("Instagram served a login wall instead of the video. Only public posts work.")
+                    }
+                    return instagram_error("Instagram GraphQL error: ${message}")
+                },
+                .None => return instagram_error("Instagram GraphQL error."),
+            }
+        },
+        .None => {},
+    }
+    match str_field(root, "message") {
+        .Some(message) => {
+            let lowered = ascii_lower(message)
+            if lowered.contains("please wait") || lowered.contains("rate limit") {
+                return instagram_error("Instagram rate limit reached. Try again later.")
+            }
+            if lowered.contains("login") || (bool_field(root, "require_login") ?? false) {
+                return instagram_error("Instagram served a login wall instead of the video. Only public posts work.")
+            }
+            return instagram_error("Instagram GraphQL error: ${message}")
+        },
+        .None => {},
+    }
     let data = match field_opt(root, "data") {
         .Some(value) => value,
         .None => return instagram_error("Instagram returned no media data (login wall); retry with cookies"),
+    }
+    if field_opt(data, "xdt_api__v1__media__shortcode__web_info") is .Some(_) {
+        let web_info = field_opt(data, "xdt_api__v1__media__shortcode__web_info") ?? return instagram_error("Instagram returned no media data (login wall); retry with cookies")
+        return resolve_instagram_web_info(web_info, code)
     }
     let media = match field_opt(data, "xdt_shortcode_media") {
         .Some(value) => value,
@@ -605,95 +905,11 @@ pub fn resolve_instagram_graphql_json(json: [u8], code: str) -> str {
         return instagram_error("no playable formats in media data")
     }
 
-    let caption: Option<str> = .None
-    match field_opt(media, "edge_media_to_caption") {
-        .Some(captions) => {
-            match field_opt(captions, "edges") {
-                .Some(edges) => {
-                    let it = edges
-                    let first = it.next_elem() catch {
-                        std.json.Bad { .. } => .None,
-                    }
-                    match first {
-                        .Some(edge) => {
-                            match field_opt(edge, "node") {
-                                .Some(node) => {
-                                    match str_field(node, "text") {
-                                        .Some(text) => {
-                                            if text.len() > 0 {
-                                                caption = .Some(text)
-                                            }
-                                        },
-                                        .None => {},
-                                    }
-                                },
-                                .None => {},
-                            }
-                        },
-                        .None => {},
-                    }
-                },
-                .None => {},
-            }
-        },
-        .None => {},
-    }
+    let caption = instagram_caption(media)
     let title = match caption {
         .Some(value) => value.clone(),
         .None => "Instagram post ${code}",
     }
-    let uploader: Option<str> = match field_opt(media, "owner") {
-        .Some(owner) => str_field(owner, "username"),
-        .None => .None,
-    }
-    let duration = video.duration
-    let duration_secs: u64 = 0
-    let duration_nanos: u64 = 0
-    let has_duration = false
-    match duration {
-        .Some(value) => {
-            if value >= 0.0 {
-                let secs_f = std.f64.floor(value)
-                duration_secs = secs_f.to_u64()
-                let frac = value - secs_f
-                duration_nanos = std.f64.round(frac * 1_000_000_000.0).to_u64()
-                has_duration = true
-            }
-        },
-        .None => {},
-    }
-
-    let out = std.bytes.Bytes.with_capacity(2048)
-    out.push_byte('{')
-    push_json_key(mut out, "id")
-    push_json_string(mut out, code)
-    out.push_byte(',')
-    push_json_key(mut out, "title")
-    push_json_string(mut out, title)
-    out.push_byte(',')
-    push_json_key(mut out, "description")
-    push_json_opt_string(mut out, caption)
-    out.push_byte(',')
-    push_json_key(mut out, "duration")
-    if has_duration {
-        out.push_str("{\"secs\":")
-        out.push_u64(duration_secs)
-        out.push_str(",\"nanos\":")
-        out.push_u64(duration_nanos)
-        out.push_byte('}')
-    } else {
-        out.push_str("null")
-    }
-    out.push_byte(',')
-    push_json_key(mut out, "uploader")
-    push_json_opt_string(mut out, uploader)
-    out.push_byte(',')
-    push_json_key(mut out, "webpage_url")
-    push_json_string(mut out, "https://www.instagram.com/p/${code}/")
-    out.push_str(",\"is_live\":false,")
-    push_json_key(mut out, "formats")
-    out.push_byte('[')
-    out.push_bytes(formats.view_of())
-    out.push_str("]}")
-    std.bytes.to_str(out.view_of()) ?? ""
+    let uploader = instagram_uploader(media)
+    instagram_info_json(code, title, caption, video.duration, uploader, formats)
 }

@@ -61,8 +61,8 @@ Markdown, and downloads public YouTube, Instagram, or Facebook videos.
    and browser-native decoding, with the LAME WASM encoder in a worker. Public
    YouTube, Instagram, and Facebook metadata is resolved by the `social-media-core`
    Blood/WASM parsers behind a browser fetch bridge (Facebook page/embed,
-   YouTube innertube with player cipher solving, Instagram GraphQL plus HTML
-   fallback). A same-origin Worker proxy
+   YouTube innertube with the vendored EJS player solver, Instagram
+   PolarisPostRootQuery GraphQL plus HTML fallback). A same-origin Worker proxy
    forwards only allowlisted platform and CDN hosts, strips credentials,
    validates redirects, rate-limits requests, and streams downloads without
    storing media. Private or

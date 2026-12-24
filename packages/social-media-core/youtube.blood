@@ -291,11 +291,17 @@ pub fn resolve_youtube_json(player_json: [u8], video_id: str, webpage_url: str) 
         if status == "LOGIN_REQUIRED" {
             return youtube_error("This video is age-restricted.")
         }
-        if status == "ERROR" {
+        if status == "AGE_CHECK_REQUIRED" {
+            return youtube_error("This video is age-restricted.")
+        }
+        if status == "ERROR" || status == "UNPLAYABLE" {
             return youtube_error("This video is unavailable.")
         }
         if status == "LIVE_STREAM_OFFLINE" {
             return youtube_error("This video is a live stream that is not currently live.")
+        }
+        if status == "UPCOMING" || lowered.contains("upcoming") || lowered.contains("has not started") || lowered.contains("premiere") {
+            return youtube_error("This video is a live stream that has not started yet.")
         }
         if lowered.contains("age") {
             return youtube_error("This video is age-restricted.")
