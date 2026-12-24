@@ -340,10 +340,36 @@ pub struct TableBlock {
     pub cells: Vec<TableCell>
 }
 
+pub const NO_SHAPE_IMAGE: u32 = 0xffff_ffffu32
+
+pub struct ShapeBlock {
+    pub image: u32
+    pub width: f32
+    pub height: f32
+    pub anchored: bool
+    pub h_rel: u8
+    pub h_mode: u8
+    pub h_offset: f32
+    pub v_rel: u8
+    pub v_mode: u8
+    pub v_offset: f32
+    pub behind: bool
+    pub align: Align
+    pub blocks: Vec<Block>
+}
+
 pub enum Block {
     Para { paragraph: Paragraph }
     Table { table: TableBlock }
     Image { image: u32, width: f32, height: f32, align: Align }
+    Shape { shape: ShapeBlock }
+}
+
+pub struct NoteBlock {
+    pub id: str
+    pub number: u32
+    pub endnote: bool
+    pub blocks: Vec<Block>
 }
 
 pub struct MediaSpan {
@@ -365,6 +391,7 @@ pub struct Doc {
     pub blocks: Vec<Block>
     pub headers: Vec<Block>
     pub footers: Vec<Block>
+    pub notes: Vec<NoteBlock>
     pub media: std.bytes.Bytes
     pub media_spans: Vec<MediaSpan>
     pub face_metrics: Vec<FaceMetric>
@@ -386,6 +413,7 @@ pub fn Doc.new() -> Doc {
         blocks: [],
         headers: [],
         footers: [],
+        notes: [],
         media: std.bytes.Bytes.new(),
         media_spans: [],
         face_metrics: builtin_face_metrics(),

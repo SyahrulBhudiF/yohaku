@@ -838,6 +838,95 @@ priv fn draw_image_at(
     content.push_str(" cm\n/Im${image} Do\nQ\n")
 }
 
+priv fn shape_horizontal_region(doc: Doc, h_rel: u8) -> (f32, f32) {
+    if h_rel == 0u8 {
+        (0.0, doc.page_width)
+    } else {
+        (doc.margin_left, doc.content_width())
+    }
+}
+
+priv fn shape_vertical_region(doc: Doc, v_rel: u8, anchor_top: f32) -> (f32, f32) {
+    if v_rel == 0u8 {
+        (doc.page_height, 0.0)
+    } else if v_rel == 1u8 {
+        (doc.page_height - doc.margin_top, doc.margin_bottom)
+    } else {
+        (anchor_top, 0.0)
+    }
+}
+
+priv fn render_shape(
+    mut content: std.bytes.Bytes,
+    doc: Doc,
+    shape: ShapeBlock,
+    images: Vec<ImageObject>,
+    anchor_top: f32,
+) -> f32 {
+    let width = std.f32.max(shape.width, 1.0)
+    let height = std.f32.max(shape.height, 1.0)
+    let x: f32 = 0.0
+    let top_edge: f32 = anchor_top
+    if shape.anchored {
+        let h_region = shape_horizontal_region(doc, shape.h_rel)
+        let region_left = h_region.0
+        let region_width = h_region.1
+        if shape.h_mode == 0u8 {
+            x = region_left + shape.h_offset
+        } else if shape.h_mode == 1u8 {
+            x = region_left
+        } else if shape.h_mode == 2u8 {
+            x = region_left + std.f32.max(region_width - width, 0.0) / 2.0
+        } else {
+            x = region_left + std.f32.max(region_width - width, 0.0)
+        }
+        let v_region = shape_vertical_region(doc, shape.v_rel, anchor_top)
+        let region_top = v_region.0
+        let region_bottom = v_region.1
+        if shape.v_mode == 0u8 {
+            top_edge = region_top - shape.v_offset
+        } else if shape.v_mode == 1u8 {
+            top_edge = region_top
+        } else if shape.v_mode == 2u8 {
+            top_edge = region_bottom + (region_top - region_bottom + height) / 2.0
+        } else {
+            top_edge = region_bottom + height
+        }
+    } else {
+        let content_width = doc.content_width()
+        if shape.align is .Center {
+            x = doc.margin_left + std.f32.max(content_width - width, 0.0) / 2.0
+        } else if shape.align is .Right {
+            x = doc.margin_left + std.f32.max(content_width - width, 0.0)
+        } else {
+            x = doc.margin_left
+        }
+    }
+    if shape.image != NO_SHAPE_IMAGE {
+        draw_image_at(mut content, images, shape.image, x, top_edge - height, width, height)
+    }
+    if shape.blocks.len() > 0u64 {
+        content.push_str("q\n")
+        rect_op(mut content, x, top_edge - height, width, height)
+        content.push_str("W n\n")
+        let _ = render_cell_blocks(
+            mut content,
+            doc,
+            shape.blocks,
+            x,
+            top_edge,
+            width,
+            images,
+        )
+        content.push_str("Q\n")
+    }
+    if shape.anchored {
+        0.0
+    } else {
+        height
+    }
+}
+
 priv fn table_span_height(row_heights: Vec<f32>, start_row: u32, span: u32) -> f32 {
     let total: f32 = 0.0
     let row = start_row.to_u64()
@@ -1089,6 +1178,17 @@ priv fn render_cell_blocks(
             .Table { table } => {
                 let height = render_table_fixed(mut content, doc, table, x, cursor, width, images)
                 cursor -= height
+                prev_after = 0.0
+                first_block = false
+            },
+            .Shape { shape } => {
+                if shape.anchored {
+                    let _ = render_shape(mut content, doc, shape, images, cursor)
+                } else {
+                    let top = cursor
+                    cursor -= shape.height
+                    let _ = render_shape(mut content, doc, shape, images, top)
+                }
                 prev_after = 0.0
                 first_block = false
             },
@@ -1441,6 +1541,13 @@ priv fn blocks_height(doc: Doc, blocks: Vec<Block>, width: f32) -> f32 {
                 prev_after = 0.0
                 first = false
             },
+            .Shape { shape } => {
+                if !shape.anchored {
+                    total += shape.height
+                    prev_after = 0.0
+                    first = false
+                }
+            },
         }
     }
     total += prev_after
@@ -1576,6 +1683,17 @@ priv fn render_blocks_fixed(
                 y -= height
                 prev_after = 0.0
                 first_block = false
+            },
+            .Shape { shape } => {
+                if shape.anchored {
+                    let _ = render_shape(mut content, doc, shape, images, y)
+                } else {
+                    let top = y
+                    y -= shape.height
+                    let _ = render_shape(mut content, doc, shape, images, top)
+                    prev_after = 0.0
+                    first_block = false
+                }
             },
         }
     }
@@ -1761,7 +1879,95 @@ pub fn render(doc: Doc) -> Vec<u8> fails { Error } {
                 prev_after = 0.0
                 first_block = false
             },
+            .Shape { shape } => {
+                if shape.anchored {
+                    let _ = render_shape(
+                        mut layout.content,
+                        doc,
+                        shape,
+                        images,
+                        layout.y,
+                    )
+                } else {
+                    layout.ensure_space(shape.height)
+                    let top = layout.y
+                    layout.y -= shape.height
+                    layout.has_content = true
+                    let _ = render_shape(mut layout.content, doc, shape, images, top)
+                    prev_after = 0.0
+                    first_block = false
+                }
+            },
         }
+    }
+    let note_pass: u64 = 0
+    while note_pass < 2u64 {
+        let want_endnote = note_pass == 1u64
+        for note in doc.notes {
+            if note.endnote != want_endnote {
+                continue
+            }
+            if layout.has_content {
+                layout.ensure_space(18.0)
+            }
+            let prefix_text = if note.endnote {
+                "Endnote ${note.number}: "
+            } else {
+                "${note.number}. "
+            }
+            let first_para = true
+            for block in note.blocks {
+                match block.clone() {
+                    .Para { paragraph } => {
+                        let adjusted = paragraph.clone()
+                        if first_para {
+                            let prefix = Run {
+                                text: prefix_text.clone(),
+                                size: paragraph.mark_size,
+                                bold: false,
+                                italic: false,
+                                underline: false,
+                                color: Color.black(),
+                                face: paragraph.mark_face,
+                                field: .None,
+                            }
+                            let runs: Vec<Run> = Vec.with_capacity(adjusted.runs.len() + 1u64)
+                            runs.push(prefix)
+                            for item in adjusted.runs {
+                                runs.push(item.clone())
+                            }
+                            adjusted.runs = runs
+                            first_para = false
+                        }
+                        render_paragraph(mut layout, doc, adjusted)
+                    },
+                    .Table { table } => {
+                        render_table(mut layout, doc, table, images)
+                    },
+                    .Image { image, width, height, align } => {
+                        render_image(mut layout, doc, image, width, height, align, images)
+                    },
+                    .Shape { shape } => {
+                        if shape.anchored {
+                            let _ = render_shape(
+                                mut layout.content,
+                                doc,
+                                shape,
+                                images,
+                                layout.y,
+                            )
+                        } else {
+                            layout.ensure_space(shape.height)
+                            let top = layout.y
+                            layout.y -= shape.height
+                            layout.has_content = true
+                            let _ = render_shape(mut layout.content, doc, shape, images, top)
+                        }
+                    },
+                }
+            }
+        }
+        note_pass += 1u64
     }
     if layout.has_content || layout.pages.len() == 0 {
         layout.pages.push(std.mem.take(mut layout.content))

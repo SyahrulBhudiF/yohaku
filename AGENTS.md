@@ -248,14 +248,16 @@ export class MyService extends Context.Service<
   paragraph spacing, justified text, custom tab stops, auto/exact/at-least
   line spacing, lists with level indents, tables with cell fills, borders,
   horizontal and vertical merges, cell images, nested tables, inline PNG/JPEG
-  images, header/footer tables, page breaks, and `PAGE`/`NUMPAGES` fields.
+  images, DrawingML and VML text boxes, header/footer tables, footnotes and
+  endnotes, page breaks, and `PAGE`/`NUMPAGES` fields.
   Layout uses Carlito/Liberation metrics for Calibri, Arial, Times New Roman,
   and Courier New; embedded TrueType DOCX fonts are deobfuscated and embedded
   in full. Non-embedded fonts use standard PDF Type1 families scaled to the
-  layout width. Charts, SmartArt, math, footnotes/endnotes, comments, text
-  boxes, VML pictures, columns, multiple sections, table styles, floating
-  images, bar tabs, and complex script shaping are not rendered; tracked
-  changes render final-state insertions and skip deletions.
+  layout width. Charts, SmartArt, math, comments, embedded OLE objects,
+  columns, multiple sections, table styles, bar tabs, complex VML shapes, and
+  complex script shaping are not rendered; annotated objects are positioned but
+  text does not wrap around them, footnotes/endnotes render after the body, and
+  tracked changes render final-state insertions and skip deletions.
 - Video to GIF encoding lives in `packages/gif-core` (Blood): a streaming GIF89a
   encoder with Wu quantization, frame diffing, and reused allocations.
 - Rebuild with `pnpm wasm:build` and test with `pnpm wasm:test`; commit the

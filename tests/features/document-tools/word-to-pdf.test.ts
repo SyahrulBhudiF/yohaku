@@ -369,6 +369,65 @@ describe("word-pdf-core", () => {
     expect(text).toContain("Footer left")
     expect(text).toContain("Footer right")
   })
+
+  it("renders anchored images, drawing text boxes, and legacy VML shapes", async () => {
+    const image = readFileSync(new URL("../../support/fixtures/palette.png", import.meta.url))
+    const floatingImage =
+      '<w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="1" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="page"><wp:posOffset>6858000</wp:posOffset></wp:positionH><wp:positionV relativeFrom="page"><wp:posOffset>914400</wp:posOffset></wp:positionV><wp:extent cx="1270000" cy="1270000"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/><wp:docPr id="1" name="Floating"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="1" name="img"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rIdImg"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1270000" cy="1270000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:anchor></w:drawing>'
+    const textBox =
+      '<w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="2" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="margin"><wp:posOffset>1524000</wp:posOffset></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>127000</wp:posOffset></wp:positionV><wp:extent cx="3048000" cy="1143000"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapSquare wrapText="bothSides"/><wp:docPr id="2" name="TextBox"/><a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:wsp><wps:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="3048000" cy="1143000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></wps:spPr><wps:txbx><w:txbxContent><w:p><w:r><w:rPr><w:b/></w:rPr><w:t>Drawing text box title</w:t></w:r></w:p><w:p><w:r><w:t>Second line inside drawing box.</w:t></w:r></w:p></w:txbxContent></wps:txbx><wps:bodyPr/></wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing>'
+    const vmlPicture =
+      '<w:pict><v:shape style="width:90pt;height:60pt"><v:imagedata r:id="rIdImg"/></v:shape></w:pict>'
+    const vmlTextBox =
+      '<w:pict><v:shape style="position:absolute;margin-left:340pt;margin-top:200pt;width:120pt;height:50pt"><v:textbox><w:txbxContent><w:p><w:r><w:t>VML text box content</w:t></w:r></w:p></w:txbxContent></v:textbox></v:shape></w:pict>'
+    const docx = zipSync({
+      "word/document.xml": strToU8(
+        `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ${DOCX_NAMESPACES} xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office"><w:body>` +
+          `<w:p><w:r><w:t>Body paragraph before anchors.</w:t></w:r><w:r>${floatingImage}</w:r><w:r>${textBox}</w:r><w:r>${vmlTextBox}</w:r></w:p>` +
+          `<w:p><w:r><w:t>Legacy VML image:</w:t></w:r><w:r>${vmlPicture}</w:r></w:p>` +
+          `<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr>` +
+          `</w:body></w:document>`,
+      ),
+      "word/_rels/document.xml.rels": strToU8(
+        '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdImg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image1.png"/></Relationships>',
+      ),
+      "word/media/image1.png": new Uint8Array(image),
+    })
+    const pdf = convert_docx_to_pdf(docx)
+    const text = (await extractPdfText(pdf)).join(" ")
+    const items = (await pdfTextItems(pdf))[0]!
+
+    expect(new TextDecoder("latin1").decode(pdf)).toContain("/Subtype /Image")
+    expect(text).toContain("Drawing text box title")
+    expect(text).toContain("Second line inside drawing box.")
+    expect(text).toContain("VML text box content")
+    expect(text).toContain("Legacy VML image:")
+    expect(findTextItem(items, "Drawing text box title").x).toBeCloseTo(72 + 120, 1)
+    expect(findTextItem(items, "VML text box content").x).toBeCloseTo(340, 1)
+  })
+
+  it("renders footnote and endnote text after the body", async () => {
+    const docx = zipSync({
+      "word/document.xml": strToU8(
+        `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ${DOCX_NAMESPACES}><w:body>` +
+          `<w:p><w:r><w:t>Body with a footnote</w:t><w:footnoteReference w:id="1"/><w:t> and an endnote</w:t><w:endnoteReference w:id="2"/></w:r></w:p>` +
+          `<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr>` +
+          `</w:body></w:document>`,
+      ),
+      "word/footnotes.xml": strToU8(
+        `<?xml version="1.0"?><w:footnotes ${DOCX_NAMESPACES}><w:footnote w:id="0" w:type="separator"/><w:footnote w:id="1"><w:p><w:r><w:footnoteRef/></w:r><w:r><w:t>Footnote body text</w:t></w:r></w:p></w:footnote></w:footnotes>`,
+      ),
+      "word/endnotes.xml": strToU8(
+        `<?xml version="1.0"?><w:endnotes ${DOCX_NAMESPACES}><w:endnote w:id="0" w:type="separator"/><w:endnote w:id="2"><w:p><w:r><w:endnoteRef/></w:r><w:r><w:t>Endnote body text</w:t></w:r></w:p></w:endnote></w:endnotes>`,
+      ),
+    })
+    const text = (await extractPdfText(convert_docx_to_pdf(docx))).join(" ")
+
+    expect(text).toContain("Body with a footnote")
+    expect(text).toContain("Footnote body text")
+    expect(text).toContain("Endnote body text")
+    expect(text.indexOf("Footnote body text")).toBeLessThan(text.indexOf("Endnote body text"))
+  })
 })
 
 const makeSyntheticTtf = () => {

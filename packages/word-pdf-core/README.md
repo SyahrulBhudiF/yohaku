@@ -9,8 +9,9 @@ spacing with collapsed space between paragraphs, justified paragraphs,
 auto/exact/at-least line spacing, indents, custom left/center/right/decimal tab
 stops with default tab spacing, explicit and automatic page breaks, bullet and
 numbered lists with level indents, tables with cell fills, borders, horizontal
-and vertical cell merges, cell images, nested tables, inline PNG/JPEG images,
-tables in default headers and footers, and `PAGE`/`NUMPAGES` fields.
+and vertical cell merges, cell images, nested tables, inline, anchored, and VML
+PNG/JPEG images, DrawingML and VML text boxes, tables in default headers and
+footers, footnotes and endnotes, and `PAGE`/`NUMPAGES` fields.
 
 Layout uses WinAnsi width and line metrics from the Carlito and Liberation
 families, matching Calibri, Arial, Times New Roman, and Courier New. DOCX
@@ -24,8 +25,13 @@ Limitations:
 
 - Embedded CFF/OpenType fonts and font collections fall back to the metric
   families.
-- Charts, SmartArt, math, footnotes/endnotes, comments, text boxes, VML
-  pictures, and embedded OLE objects are not rendered.
+- Charts, SmartArt, math, comments, and embedded OLE objects are not rendered.
+  Comments follow Word print layout and stay hidden.
+- Anchored images and text boxes keep their anchor offsets and alignment, but
+  body text does not wrap around them.
+- Footnotes and endnotes render after the document body instead of at the
+  bottom of the referencing page.
+- Complex VML shape styles, gradients, and groups are not rendered.
 - Tracked changes render the final text: insertions are kept and deletions are
   skipped; formatting revisions are ignored.
 - Only the final section's page setup is used. Multiple sections, mixed page
@@ -37,7 +43,6 @@ Limitations:
 - Table styles are not rendered.
 - Vertically merged cells stretch across their spanned rows; continuation cells
   are skipped. Bar tabs are ignored.
-- Floating images are treated as inline block images.
 - Kerning, ligatures, RTL text, and complex script shaping are not applied.
   Characters outside WinAnsi render as `?`.
 

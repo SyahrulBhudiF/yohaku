@@ -29,6 +29,7 @@ pub struct Parser {
     pub doc: Doc,
     pub num_counters: Vec<NumCounter>,
     pub catalog: FontCatalog,
+    pub note_defs: Vec<NoteBlock>,
 }
 
 fn zip_opts() -> zip.Options {
@@ -79,6 +80,13 @@ fn parse_f32_attr(dom: Dom, node: u32, name: str) -> Option<f32> {
         },
         .None => .None,
     }
+}
+
+fn parse_f32_text(value: str) -> Option<f32> {
+    let parsed = std.num.parse_f64(value.trim()) catch {
+        std.Malformed => return .None,
+    }
+    .Some(parsed.to_f32())
 }
 
 fn parse_hex_color(value: str) -> Option<Color> {
@@ -814,8 +822,57 @@ pub fn parse(bytes: [u8]) -> Doc fails { Error } {
         doc: Doc.new(),
         num_counters: [],
         catalog: FontCatalog.default(),
+        note_defs: [],
     }
     run(move p)?
+}
+
+fn load_note_defs(mut p: Parser, path: str, endnote: bool) fails { Error } {
+    if !has_part(p.archive, path) {
+        return
+    }
+    let bytes = read_part(p.archive, path, p.opts)?
+    let dom = Dom.parse(bytes)?
+    let root = dom.root()
+    let node_name = if endnote { "endnote" } else { "footnote" }
+    for node in dom.children(root, node_name) {
+        let kind = dom.attr(node, "type") ?? ""
+        if kind == "separator" || kind == "continuationSeparator" || kind == "continuationNotice" {
+            continue
+        }
+        let id = dom.attr(node, "id") ?? continue
+        let blocks: Vec<Block> = []
+        parse_blocks(mut p, dom, node, mut blocks)?
+        p.note_defs.push(NoteBlock { id, number: 0u32, endnote, blocks })
+    }
+}
+
+fn add_note_reference(mut p: Parser, id: str, endnote: bool) -> Option<u32> {
+    for note in p.doc.notes {
+        if note.endnote == endnote && note.id == id {
+            return .Some(note.number)
+        }
+    }
+    let found = false
+    let blocks: Vec<Block> = []
+    for def in p.note_defs {
+        if def.endnote == endnote && def.id == id {
+            blocks = def.blocks.clone()
+            found = true
+            break
+        }
+    }
+    if !found {
+        return .None
+    }
+    let number: u32 = 1u32
+    for note in p.doc.notes {
+        if note.endnote == endnote {
+            number += 1u32
+        }
+    }
+    p.doc.notes.push(NoteBlock { id: id.clone(), number, endnote, blocks })
+    .Some(number)
 }
 
 fn run(move p: Parser) -> Doc fails { Error } {
@@ -860,6 +917,9 @@ fn run(move p: Parser) -> Doc fails { Error } {
             .Err(_) => {},
         }
     }
+
+    load_note_defs(mut p, "word/footnotes.xml", false)?
+    load_note_defs(mut p, "word/endnotes.xml", true)?
 
     let doc_bytes = read_part(p.archive, "word/document.xml", p.opts)?
     let dom = Dom.parse(doc_bytes)?
@@ -1248,26 +1308,47 @@ fn parse_run_node(
             if state.in_field {
                 state.field_instr.push(dom.text(child))
             }
-        } else if name == "drawing" {
+        } else if name == "footnoteReference" || name == "endnoteReference" {
+            let endnote = name == "endnoteReference"
+            let id = dom.attr(child, "id") ?? ""
+            match add_note_reference(mut p, id, endnote) {
+                .Some(number) => {
+                    if text.len() > 0 {
+                        push_text_run(mut state, move text, effective, effective_face)
+                        text = ""
+                    }
+                    let label = "${number}"
+                    push_text_run(mut state, move label, effective, effective_face)
+                },
+                .None => {},
+            }
+        } else if name == "drawing" || name == "pict" {
             if text.len() > 0 {
                 push_text_run(mut state, move text, effective, effective_face)
                 text = ""
             }
-            match parse_drawing(mut p, dom, child)? {
-                .Some(image) => {
-                    flush_para_state(dom, mut state)
-                    state.blocks.push(Block.Image {
-                        image: image.0,
-                        width: image.1,
-                        height: image.2,
-                        align: state.para.align,
-                    })
+            handle_shape_node(mut p, dom, child, name == "pict", mut state)?
+        } else if name == "alternateContent" {
+            let container: Option<u32> = match dom.child(child, "Choice") {
+                .Some(choice) => .Some(choice),
+                .None => dom.child(child, "Fallback"),
+            }
+            match container {
+                .Some(selected) => {
+                    let inner_nodes = dom.all_children(selected)
+                    for inner in inner_nodes {
+                        let inner_name = dom.name(inner)
+                        if inner_name == "drawing" || inner_name == "pict" {
+                            if text.len() > 0 {
+                                push_text_run(mut state, move text, effective, effective_face)
+                                text = ""
+                            }
+                            handle_shape_node(mut p, dom, inner, inner_name == "pict", mut state)?
+                        }
+                    }
                 },
                 .None => {},
             }
-        } else if name == "pict" {
-            // Legacy VML pictures are skipped.
-            continue
         }
     }
     if text.len() > 0 {
@@ -1291,21 +1372,300 @@ fn push_text_run(mut state: ParaState, move text: str, style: ResolvedRun, face:
     })
 }
 
-fn parse_drawing(mut p: Parser, dom: Dom, node: u32) -> Option<(u32, f32, f32)> fails { Error } {
+@derive(Copy)
+priv struct AnchorInfo {
+    anchored: bool
+    h_rel: u8
+    h_mode: u8
+    h_offset: f32
+    v_rel: u8
+    v_mode: u8
+    v_offset: f32
+    behind: bool
+}
+
+fn parse_relative_kind(value: str) -> u8 {
+    let lower = ascii_lower(value)
+    if lower == "page" {
+        0u8
+    } else if lower == "column" || lower == "character" {
+        2u8
+    } else if lower == "paragraph" {
+        3u8
+    } else if lower == "line" {
+        4u8
+    } else {
+        1u8
+    }
+}
+
+fn parse_position_value(dom: Dom, anchor: u32, node_name: str) -> (u8, u8, f32) {
+    let rel: u8 = 1u8
+    let mode: u8 = 0u8
+    let offset: f32 = 0.0
+    match dom.child(anchor, node_name) {
+        .Some(pos) => {
+            rel = parse_relative_kind(dom.attr(pos, "relativeFrom") ?? "margin")
+            match dom.child(pos, "posOffset") {
+                .Some(number) => {
+                    match parse_f32_text(dom.text(number)) {
+                        .Some(value) => {
+                            offset = value / 12_700.0
+                            mode = 0u8
+                        },
+                        .None => {},
+                    }
+                },
+                .None => {
+                    match dom.child(pos, "align") {
+                        .Some(align_node) => {
+                            let value = ascii_lower(dom.text(align_node).trim())
+                            if value == "center" || value == "middle" {
+                                mode = 2u8
+                            } else if value == "right" || value == "bottom" || value == "end" {
+                                mode = 3u8
+                            } else {
+                                mode = 1u8
+                            }
+                        },
+                        .None => {},
+                    }
+                },
+            }
+        },
+        .None => {},
+    }
+    (rel, mode, offset)
+}
+
+fn parse_anchor_info(dom: Dom, node: u32) -> AnchorInfo {
+    let info = AnchorInfo {
+        anchored: false,
+        h_rel: 2u8,
+        h_mode: 0u8,
+        h_offset: 0.0,
+        v_rel: 3u8,
+        v_mode: 0u8,
+        v_offset: 0.0,
+        behind: false,
+    }
+    match dom.child(node, "anchor") {
+        .Some(anchor) => {
+            info.anchored = true
+            match dom.attr(anchor, "behindDoc") {
+                .Some(value) => info.behind = value == "1" || value == "true",
+                .None => {},
+            }
+            let horizontal = parse_position_value(dom, anchor, "positionH")
+            info.h_rel = horizontal.0
+            info.h_mode = horizontal.1
+            info.h_offset = horizontal.2
+            let vertical = parse_position_value(dom, anchor, "positionV")
+            info.v_rel = vertical.0
+            info.v_mode = vertical.1
+            info.v_offset = vertical.2
+        },
+        .None => {},
+    }
+    info
+}
+
+fn style_value(style: str, key: str) -> Option<str> {
+    let wanted = ascii_lower(key)
+    for part in style.split(";") {
+        let trimmed = part.trim()
+        let colon = trimmed.find(":") catch {
+            std.NotFound => continue,
+        }
+        let name = ascii_lower(trimmed[0u64..colon].trim())
+        if name == wanted {
+            return .Some(trimmed[colon + 1u64..trimmed.len()].trim().clone())
+        }
+    }
+    .None
+}
+
+fn parse_css_length(value: str) -> Option<f32> {
+    let trimmed = value.trim()
+    let lower = ascii_lower(trimmed)
+    let scale: f32 = 1.0
+    let number = lower.clone()
+    if lower.ends_with("pt") {
+        number = lower[0u64..lower.len() - 2u64].trim().clone()
+        scale = 1.0
+    } else if lower.ends_with("px") {
+        number = lower[0u64..lower.len() - 2u64].trim().clone()
+        scale = 0.75
+    } else if lower.ends_with("in") {
+        number = lower[0u64..lower.len() - 2u64].trim().clone()
+        scale = 72.0
+    } else if lower.ends_with("cm") {
+        number = lower[0u64..lower.len() - 2u64].trim().clone()
+        scale = 28.346_457
+    } else if lower.ends_with("mm") {
+        number = lower[0u64..lower.len() - 2u64].trim().clone()
+        scale = 2.834_646
+    }
+    match parse_f32_text(number) {
+        .Some(parsed) => .Some(parsed * scale),
+        .None => .None,
+    }
+}
+
+fn parse_style_length(style: str, key: str) -> Option<f32> {
+    let value = style_value(style, key)?
+    parse_css_length(value)
+}
+
+fn parse_drawing_shape(mut p: Parser, dom: Dom, node: u32) -> Option<ShapeBlock> fails { Error } {
     let extent = dom.descendant(node, "extent")?
     let cx = parse_f32_attr(dom, extent, "cx")?
     let cy = parse_f32_attr(dom, extent, "cy")?
-    let blip = dom.descendant(node, "blip")?
-    let embed = dom.attr_qualified(blip, "r:embed")?
-    let rel = find_rel(p.rels, embed)?
-    if rel.external {
+    let width = std.f32.max(cx / 12_700.0, 1.0)
+    let height = std.f32.max(cy / 12_700.0, 1.0)
+    let info = parse_anchor_info(dom, node)
+    let image: u32 = NO_SHAPE_IMAGE
+    let blocks: Vec<Block> = []
+    match dom.descendant(node, "txbxContent") {
+        .Some(content_node) => {
+            parse_blocks(mut p, dom, content_node, mut blocks)?
+        },
+        .None => {
+            match dom.descendant(node, "blip") {
+                .Some(blip) => {
+                    match dom.attr_qualified(blip, "r:embed") {
+                        .Some(embed) => {
+                            match find_rel(p.rels, embed) {
+                                .Some(rel) => {
+                                    if !rel.external {
+                                        match add_media(mut p, rel.target)? {
+                                            .Some(index) => image = index,
+                                            .None => {},
+                                        }
+                                    }
+                                },
+                                .None => {},
+                            }
+                        },
+                        .None => {},
+                    }
+                },
+                .None => {},
+            }
+        },
+    }
+    if image == NO_SHAPE_IMAGE && blocks.len() == 0u64 {
         return .None
     }
-    let index = match add_media(mut p, rel.target)? {
-        .Some(value) => value,
-        .None => return .None,
+    .Some(ShapeBlock {
+        image,
+        width,
+        height,
+        anchored: info.anchored,
+        h_rel: info.h_rel,
+        h_mode: info.h_mode,
+        h_offset: info.h_offset,
+        v_rel: info.v_rel,
+        v_mode: info.v_mode,
+        v_offset: info.v_offset,
+        behind: info.behind,
+        align: .Left,
+        blocks,
+    })
+}
+
+fn parse_vml_shape(mut p: Parser, dom: Dom, node: u32) -> Option<ShapeBlock> fails { Error } {
+    let shape_node = dom.descendant(node, "shape") ?? node
+    let style = dom.attr(shape_node, "style") ?? ""
+    let width = std.f32.max(parse_style_length(style, "width") ?? 144.0, 1.0)
+    let height = std.f32.max(parse_style_length(style, "height") ?? 96.0, 1.0)
+    let position = ascii_lower(style_value(style, "position") ?? "")
+    let anchored = position == "absolute" || position == "fixed"
+    let h_offset = parse_style_length(style, "margin-left")
+        ?? parse_style_length(style, "left")
+        ?? 0.0
+    let v_offset = parse_style_length(style, "margin-top")
+        ?? parse_style_length(style, "top")
+        ?? 0.0
+    let image: u32 = NO_SHAPE_IMAGE
+    let blocks: Vec<Block> = []
+    match dom.descendant(shape_node, "txbxContent") {
+        .Some(content_node) => {
+            parse_blocks(mut p, dom, content_node, mut blocks)?
+        },
+        .None => {
+            match dom.descendant(shape_node, "imagedata") {
+                .Some(imagedata) => {
+                    let rid = dom.attr_qualified(imagedata, "r:id")
+                        ?? dom.attr_qualified(imagedata, "o:relid")
+                        ?? ""
+                    if rid.len() > 0 {
+                        match find_rel(p.rels, rid) {
+                            .Some(rel) => {
+                                if !rel.external {
+                                    match add_media(mut p, rel.target)? {
+                                        .Some(index) => image = index,
+                                        .None => {},
+                                    }
+                                }
+                            },
+                            .None => {},
+                        }
+                    }
+                },
+                .None => {},
+            }
+        },
     }
-    .Some((index, cx / 12_700.0, cy / 12_700.0))
+    if image == NO_SHAPE_IMAGE && blocks.len() == 0u64 {
+        return .None
+    }
+    .Some(ShapeBlock {
+        image,
+        width,
+        height,
+        anchored,
+        h_rel: if anchored { 0u8 } else { 1u8 },
+        h_mode: 0u8,
+        h_offset,
+        v_rel: if anchored { 0u8 } else { 1u8 },
+        v_mode: 0u8,
+        v_offset,
+        behind: false,
+        align: .Left,
+        blocks,
+    })
+}
+
+fn handle_shape_node(
+    mut p: Parser,
+    dom: Dom,
+    node: u32,
+    vml: bool,
+    mut state: ParaState,
+) -> () fails { Error } {
+    let parsed = if vml {
+        parse_vml_shape(mut p, dom, node)?
+    } else {
+        parse_drawing_shape(mut p, dom, node)?
+    }
+    match parsed {
+        .Some(shape) => {
+            flush_para_state(dom, mut state)
+            if !shape.anchored && shape.image != NO_SHAPE_IMAGE && shape.blocks.len() == 0u64 {
+                state.blocks.push(Block.Image {
+                    image: shape.image,
+                    width: shape.width,
+                    height: shape.height,
+                    align: state.para.align,
+                })
+            } else {
+                shape.align = state.para.align
+                state.blocks.push(Block.Shape { shape })
+            }
+        },
+        .None => {},
+    }
 }
 
 fn add_media(mut p: Parser, path: str) -> Option<u32> fails { Error } {
