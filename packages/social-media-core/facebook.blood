@@ -14,6 +14,25 @@ struct UrlParts {
     query: str
 }
 
+fn valid_authority_host(value: str) -> bool {
+    if value.len() == 0 {
+        return false
+    }
+    let i: u64 = 0
+    while i < value.len() {
+        let byte = value.byte(i)
+        if byte <= 0x20u8 || byte == 0x7fu8 {
+            return false
+        }
+        if byte == '<' || byte == '>' || byte == '"' || byte == '`' || byte == '{'
+            || byte == '}' || byte == '|' || byte == '\\' || byte == '^' {
+            return false
+        }
+        i += 1u64
+    }
+    true
+}
+
 fn parse_url_parts(input: str) -> Option<UrlParts> {
     let scheme_at = find_opt(input, "://")?
     let rest_start = scheme_at + 3u64
@@ -35,6 +54,9 @@ fn parse_url_parts(input: str) -> Option<UrlParts> {
         .None => {},
     }
     host = ascii_lower(host)
+    if !valid_authority_host(host) {
+        return .None
+    }
 
     let tail_start = rest_start + authority_end
     let tail = input[tail_start..input.len()]

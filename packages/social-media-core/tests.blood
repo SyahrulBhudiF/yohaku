@@ -33,6 +33,14 @@ test "rejects facebook pages without a public stream" {
     assert json.contains("login wall")
 }
 
+test "ignores bitrate in malformed facebook format urls" {
+    let page = "<script>{\"browser_native_hd_url\":\"https:\\/\\/video.xx.fb>cdn.net\\/hd.mp4?bitrate=2000000\"}</script>"
+    let json = parse_page_json(page, "https://www.facebook.com/watch/?v=123456")
+
+    assert json.contains("https://video.xx.fb>cdn.net/hd.mp4?bitrate=2000000")
+    assert !json.contains("\"bitrate\":2000000")
+}
+
 test "merges facebook embed formats with page metadata" {
     let json = parse_page_with_metadata_json(
         FACEBOOK_EMBED,
