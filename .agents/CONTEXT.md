@@ -79,7 +79,8 @@ Markdown, and downloads public YouTube, Instagram, or Facebook videos.
    carries the `architecture: external synchronization` marker.
 9. **Six image formats.** PNG, JPEG, WebP and AVIF use `@jsquash`; GIF uses the
    Blood `packages/gif-core` encoder and decoder; animated WebP uses
-   `wasm-webp`; TIFF uses `utif`. `gifenc`/`gifuct-js` are test oracles only.
+   `wasm-webp`; TIFF uses the Blood `packages/tiff-core` codec.
+   `gifenc`/`gifuct-js` are test oracles only.
    Animated GIFs and WebPs keep their frames when converting to GIF or WebP;
    still formats use the first frame. PNG and TIFF are lossless. HEIC/HEIF is
    input-only, decoded in the worker by MIT `@stacksjs/ts-heic` with MIT
@@ -119,7 +120,10 @@ Markdown, and downloads public YouTube, Instagram, or Facebook videos.
     `packages/social-media-core` Blood package; GIF encoding and decoding live
     in `packages/gif-core`; CSV/JSON/XLSX table conversion lives in
     `packages/tabular-core`; PDF image stream decoding lives in
-    `packages/pdf-image-core`. Generated packages under `src/libs/wasm/` are
+    `packages/pdf-image-core`; image tracing lives in
+    `packages/vectorizer-core`; TIFF encoding and decoding live in
+    `packages/tiff-core`; Word→Markdown extraction lives in
+    `packages/document-core`. Generated packages under `src/libs/wasm/` are
     committed so the app build does not need Blood. CI runs the Blood package
     tests. Run `pnpm wasm:build` after changing any core source and
     `pnpm wasm:test` for the native tests.

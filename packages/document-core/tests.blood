@@ -1,0 +1,30 @@
+namespace document_core;
+
+priv fn text(bytes: [u8]) -> str {
+    std.text.from_utf8_slice(bytes) ?? ""
+}
+
+test "extracts headings, emphasis, lists, and tables from docx xml" {
+    let xml = b"<w:document><w:body><w:p><w:pPr><w:pStyle w:val=\"Heading1\"/></w:pPr><w:r><w:t>Conversion notes</w:t></w:r></w:p><w:p><w:r><w:t>Keep </w:t></w:r><w:r><w:rPr><w:b/></w:rPr><w:t>important</w:t></w:r><w:r><w:t> and </w:t></w:r><w:r><w:rPr><w:i/></w:rPr><w:t>small</w:t></w:r><w:r><w:t> notes.</w:t></w:r></w:p><w:p><w:pPr><w:numPr/></w:pPr><w:r><w:t>first item</w:t></w:r></w:p><w:tbl><w:tr><w:tc><w:p><w:r><w:t>Format</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Result</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tc><w:p><w:r><w:t>Markdown</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>DOCX</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:body></w:document>"
+    let dom = Dom.parse(xml)?
+    let body = dom.child(dom.root(), "body") ?? 0u32
+    let p1 = dom.children(body, "p")[0]
+    let p2 = dom.children(body, "p")[1]
+    let p3 = dom.children(body, "p")[2]
+    let table = dom.children(body, "tbl")[0]
+
+    assert text(markdown_for_paragraph(dom, p1).view_of()) == "# Conversion notes"
+    assert text(markdown_for_paragraph(dom, p2).view_of()) == "Keep **important** and *small* notes."
+    assert text(markdown_for_paragraph(dom, p3).view_of()) == "- first item"
+    assert text(markdown_for_table(dom, table).view_of()) == "| Format | Result |\n| --- | --- |\n| Markdown | DOCX |"
+}
+
+test "escapes markdown control characters and leading list markers" {
+    let out: Vec<u8> = Vec.new()
+    escape_markdown(mut out, b"a *b* _c_ [d]\n- item")
+    assert text(out.view_of()) == "a \\*b\\* \\_c\\_ \\[d\\]\n\\- item"
+}
+
+test "rejects invalid docx archives" {
+    assert (try extract_markdown(b"not a zip")).err() is .Some(Error.InvalidDocx)
+}

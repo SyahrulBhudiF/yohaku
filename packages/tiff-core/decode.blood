@@ -1,0 +1,369 @@
+namespace tiff_core;
+
+fn packbits_decode(data: [u8], mut out: Vec<u8>) -> bool {
+    let i: u64 = 0u64
+    while i < data.len {
+        let n: i8 = data[i].to_i8()
+        i += 1u64
+        if n >= 0i8 {
+            let count: u64 = (n.to_i64() + 1i64).to_u64()
+            if count > data.len - i {
+                return false
+            }
+            out.push_bytes(data[i..i + count])
+            i += count
+        } else if n != -128i8 {
+            let count: u64 = (1i64 - n.to_i64()).to_u64()
+            if i >= data.len {
+                return false
+            }
+            let value: u8 = data[i]
+            i += 1u64
+            let k: u64 = 0u64
+            while k < count {
+                out.push(value)
+                k += 1u64
+            }
+        }
+    }
+    true
+}
+
+fn lzw_decode(data: [u8], mut out: Vec<u8>) -> bool {
+    let prefix: [u16; 4096] = [0u16; 4096]
+    let suffix: [u8; 4096] = [0u8; 4096]
+    let stack: [u8; 4096] = [0u8; 4096]
+    let i: u32 = 0u32
+    while i < 256u32 {
+        suffix[i.to_u64()] = i.to_u8()
+        i += 1u32
+    }
+    let clear: u32 = 256u32
+    let eoi: u32 = 257u32
+    let next: u32 = 258u32
+    let width: u32 = 9u32
+    let bitbuf: u32 = 0u32
+    let bits: u32 = 0u32
+    let pos: u64 = 0u64
+    let old: i32 = -1i32
+    let first: u8 = 0u8
+
+    loop {
+        while bits < width {
+            if pos >= data.len {
+                return true
+            }
+            bitbuf = (bitbuf << 8u32) | data[pos].to_u32()
+            bits += 8u32
+            pos += 1u64
+        }
+        let code: u32 = (bitbuf >> (bits - width)) & ((1u32 << width) - 1u32)
+        bits -= width
+        if bits == 0u32 {
+            bitbuf = 0u32
+        } else {
+            bitbuf &= (1u32 << bits) - 1u32
+        }
+
+        if code == clear {
+            width = 9u32
+            next = 258u32
+            old = -1i32
+            continue
+        }
+        if code == eoi {
+            break
+        }
+        if old < 0i32 {
+            if code >= 256u32 {
+                break
+            }
+            out.push(code.to_u8())
+            old = code.to_i32()
+            first = code.to_u8()
+            continue
+        }
+
+        let in_code: u32 = code
+        let c: u32 = code
+        let top: u32 = 0u32
+        if c == next {
+            stack[top.to_u64()] = first
+            top += 1u32
+            c = old.to_u32()
+        } else if c > next {
+            break
+        }
+
+        let guard: u32 = 0u32
+        while c >= 258u32 && guard < 4096u32 {
+            stack[top.to_u64()] = suffix[c.to_u64()]
+            top += 1u32
+            c = prefix[c.to_u64()].to_u32()
+            guard += 1u32
+        }
+        if c >= 256u32 {
+            break
+        }
+        first = suffix[c.to_u64()]
+        stack[top.to_u64()] = first
+        top += 1u32
+        while top > 0u32 {
+            top -= 1u32
+            out.push(stack[top.to_u64()])
+        }
+        if next < 4096u32 {
+            prefix[next.to_u64()] = old.to_u16()
+            suffix[next.to_u64()] = first
+            next += 1u32
+            if next == (1u32 << width) - 1u32 && width < 12u32 {
+                width += 1u32
+            }
+        }
+        old = in_code.to_i32()
+    }
+    true
+}
+
+fn inflate_strip(data: [u8], expected: u64) -> Vec<u8> fails { Error } {
+    let limit: u64 = expected + 65_536u64
+    let options = std.compress.deflate.Options {
+        max_out: limit,
+        max_blocks: std.compress.deflate.DEFAULT_MAX_BLOCKS,
+        size_hint: expected,
+    }
+    std.compress.deflate.inflate_zlib(data, options) catch {
+        _ => std.compress.deflate.inflate(data, options) catch {
+            _ => fail .InflateFailed,
+        },
+    }
+}
+
+@overflow(wrap)
+pub fn decode_tiff(data: [u8], mut output: [u8]) -> u64 fails { Error } {
+    let tags = parse_tags(data)?
+    if tags.planar != 1u16 {
+        fail .Unsupported
+    }
+    if tags.bits.len() == 0u64 {
+        fail .Unsupported
+    }
+    let bits: u64 = tags.bits[0].to_u64()
+    if bits != 1u64 && bits != 2u64 && bits != 4u64 && bits != 8u64 && bits != 16u64 {
+        fail .Unsupported
+    }
+    let samples: u64 = tags.samples
+    if samples == 0u64 || samples > 4u64 {
+        fail .Unsupported
+    }
+    let mut_bits_ok: bool = true
+    let bi: u64 = 0u64
+    while bi < tags.bits.len() {
+        if tags.bits[bi].to_u64() != bits {
+            mut_bits_ok = false
+        }
+        bi += 1u64
+    }
+    if !mut_bits_ok {
+        fail .Unsupported
+    }
+    if bits < 8u64 && samples != 1u64 {
+        fail .Unsupported
+    }
+    if tags.photometric == 2u16 && bits < 8u64 {
+        fail .Unsupported
+    }
+
+    let width: u64 = tags.width
+    let height: u64 = tags.height
+    let pixels: u64 = width * height
+    let rgba_needed: u64 = pixels * 4u64
+    if output.len() < rgba_needed {
+        fail .Truncated
+    }
+    let bytes_per_sample: u64 = if bits < 8u64 { 1u64 } else { bits / 8u64 }
+    let row_bytes: u64 = (width * samples * bits + 7u64) / 8u64
+    let expected: u64 = row_bytes * height
+    if expected > 256u64 * 1024u64 * 1024u64 {
+        fail .TooLarge
+    }
+
+    let raw: Vec<u8> = Vec.with_capacity(expected)
+    let strip_count: u64 = tags.strip_offsets.len()
+    let si: u64 = 0u64
+    while si < strip_count {
+        let offset: u64 = tags.strip_offsets[si]
+        let length: u64 = tags.strip_counts[si]
+        if offset > data.len || length > data.len - offset {
+            fail .Truncated
+        }
+        let slice: [u8] = data[offset..offset + length]
+        let remaining: u64 = if raw.len() < expected { expected - raw.len() } else { 0u64 }
+        if tags.compression == 1u16 {
+            raw.push_bytes(slice)
+        } else if tags.compression == 8u16 || tags.compression == 32946u16 {
+            let inflated = inflate_strip(slice, remaining)?
+            raw.push_bytes(inflated.view_of())
+        } else if tags.compression == 32773u16 {
+            if !packbits_decode(slice, mut raw) {
+                fail .Truncated
+            }
+        } else if tags.compression == 5u16 {
+            if !lzw_decode(slice, mut raw) {
+                fail .Truncated
+            }
+        } else {
+            fail .Unsupported
+        }
+        si += 1u64
+    }
+    if raw.len() < expected {
+        fail .Truncated
+    }
+
+    let raw_slice = raw.slice_mut(0u64, expected)
+    if tags.predictor == 2u16 {
+        if bits < 8u64 {
+            fail .Unsupported
+        }
+        if bytes_per_sample == 1u64 {
+            let stride: u64 = samples
+            let y: u64 = 0u64
+            while y < height {
+                let row_start: u64 = y * row_bytes
+                let x: u64 = stride
+                while x < row_bytes {
+                    raw_slice[row_start + x] = raw_slice[row_start + x] + raw_slice[row_start + x - stride]
+                    x += 1u64
+                }
+                y += 1u64
+            }
+        } else {
+            let stride: u64 = samples * 2u64
+            let y: u64 = 0u64
+            while y < height {
+                let row_start: u64 = y * row_bytes
+                let x: u64 = stride
+                while x < row_bytes {
+                    let left: u16 = read_u16(raw_slice, row_start + x - stride, tags.little)
+                    let current: u16 = read_u16(raw_slice, row_start + x, tags.little)
+                    let sum: u16 = current + left
+                    if tags.little {
+                        raw_slice[row_start + x] = (sum & 0xffu16).to_u8()
+                        raw_slice[row_start + x + 1u64] = (sum >> 8u16).to_u8()
+                    } else {
+                        raw_slice[row_start + x] = (sum >> 8u16).to_u8()
+                        raw_slice[row_start + x + 1u64] = (sum & 0xffu16).to_u8()
+                    }
+                    x += 2u64
+                }
+                y += 1u64
+            }
+        }
+    } else if tags.predictor != 1u16 {
+        fail .Unsupported
+    }
+
+    let photometric: u16 = tags.photometric
+    let cmap: [u16] = tags.color_map.view_of()
+    let cmap_len: u64 = cmap.len()
+    let pixel: u64 = 0u64
+    let src: u64 = 0u64
+    let dst: u64 = 0u64
+    if photometric == 3u16 {
+        if bits > 8u64 || samples != 1u64 {
+            fail .Unsupported
+        }
+        let entries: u64 = 1u64 << bits
+        if cmap_len < entries * 3u64 {
+            fail .Unsupported
+        }
+        while pixel < pixels {
+            let index: u64 = if bits == 8u64 {
+                raw_slice[src].to_u64()
+            } else {
+                let row: u64 = pixel / width
+                let col: u64 = pixel % width
+                let bit_offset: u64 = col * bits
+                let byte: u8 = raw_slice[row * row_bytes + bit_offset / 8u64]
+                let shift: u8 = (8u64 - bits - (bit_offset % 8u64)).to_u8()
+                ((byte >> shift) & ((1u8 << bits.to_u8()) - 1u8)).to_u64()
+            }
+            output[dst] = ((cmap[index].to_u64() * 255u64 + 32_767u64) / 65_535u64).to_u8()
+            output[dst + 1u64] = ((cmap[entries + index].to_u64() * 255u64 + 32_767u64) / 65_535u64).to_u8()
+            output[dst + 2u64] = ((cmap[entries * 2u64 + index].to_u64() * 255u64 + 32_767u64) / 65_535u64).to_u8()
+            output[dst + 3u64] = 255u8
+            src += if bits == 8u64 { 1u64 } else { 0u64 }
+            dst += 4u64
+            pixel += 1u64
+        }
+    } else if photometric == 2u16 {
+        if samples != 3u64 && samples != 4u64 {
+            fail .Unsupported
+        }
+        while pixel < pixels {
+            if bits == 8u64 {
+                output[dst] = raw_slice[src]
+                output[dst + 1u64] = raw_slice[src + 1u64]
+                output[dst + 2u64] = raw_slice[src + 2u64]
+                output[dst + 3u64] = if samples == 4u64 { raw_slice[src + 3u64] } else { 255u8 }
+            } else {
+                let r: u16 = read_u16(raw_slice, src, tags.little)
+                let g: u16 = read_u16(raw_slice, src + 2u64, tags.little)
+                let b: u16 = read_u16(raw_slice, src + 4u64, tags.little)
+                let a: u16 = if samples == 4u64 { read_u16(raw_slice, src + 6u64, tags.little) } else { 65535u16 }
+                output[dst] = (r >> 8u16).to_u8()
+                output[dst + 1u64] = (g >> 8u16).to_u8()
+                output[dst + 2u64] = (b >> 8u16).to_u8()
+                output[dst + 3u64] = (a >> 8u16).to_u8()
+            }
+            src += samples * bytes_per_sample
+            dst += 4u64
+            pixel += 1u64
+        }
+    } else if photometric == 0u16 || photometric == 1u16 {
+        if samples != 1u64 && samples != 2u64 {
+            fail .Unsupported
+        }
+        if bits < 8u64 && samples != 1u64 {
+            fail .Unsupported
+        }
+        let invert: bool = photometric == 0u16
+        while pixel < pixels {
+            let value: u8 = if bits == 8u64 {
+                raw_slice[src]
+            } else if bits < 8u64 {
+                let row: u64 = pixel / width
+                let col: u64 = pixel % width
+                let bit_offset: u64 = col * bits
+                let byte: u8 = raw_slice[row * row_bytes + bit_offset / 8u64]
+                let shift: u8 = (8u64 - bits - (bit_offset % 8u64)).to_u8()
+                let sample: u64 = ((byte >> shift) & ((1u8 << bits.to_u8()) - 1u8)).to_u64()
+                (sample * 255u64 / ((1u64 << bits) - 1u64)).to_u8()
+            } else {
+                (read_u16(raw_slice, src, tags.little) >> 8u16).to_u8()
+            }
+            let color: u8 = if invert { 255u8 - value } else { value }
+            let alpha: u8 = if samples == 2u64 {
+                if bits == 8u64 {
+                    raw_slice[src + 1u64]
+                } else {
+                    (read_u16(raw_slice, src + 2u64, tags.little) >> 8u16).to_u8()
+                }
+            } else {
+                255u8
+            }
+            output[dst] = color
+            output[dst + 1u64] = color
+            output[dst + 2u64] = color
+            output[dst + 3u64] = alpha
+            src += if bits < 8u64 { 0u64 } else { samples * bytes_per_sample }
+            dst += 4u64
+            pixel += 1u64
+        }
+    } else {
+        fail .Unsupported
+    }
+
+    rgba_needed
+}

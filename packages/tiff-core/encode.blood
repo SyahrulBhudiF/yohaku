@@ -1,0 +1,96 @@
+namespace tiff_core;
+
+@overflow(wrap)
+pub fn encode_tiff(rgba: [u8], width: u32, height: u32) -> Vec<u8> fails { Error } {
+    let w: u64 = width.to_u64()
+    let h: u64 = height.to_u64()
+    if w == 0u64 || h == 0u64 || w > 65_535u64 || h > 65_535u64 {
+        fail .InvalidDimensions
+    }
+    if w > std.u64.MAX / h {
+        fail .TooLarge
+    }
+    let pixels: u64 = w * h
+    if pixels > MAX_TIFF_PIXELS {
+        fail .TooLarge
+    }
+    let expected: u64 = pixels * 4u64
+    if rgba.len() < expected {
+        fail .InvalidPixelCount
+    }
+    let entry_count: u64 = 12u64
+    let ifd_offset: u64 = 8u64
+    let ifd_size: u64 = 2u64 + entry_count * 12u64 + 4u64
+    let bits_offset: u64 = ifd_offset + ifd_size
+    let data_offset: u64 = bits_offset + 8u64
+    let needed: u64 = data_offset + expected
+
+    let out: Vec<u8> = Vec.with_capacity(needed)
+    out.push(0x49u8)
+    out.push(0x49u8)
+    write_u16(mut out, 42u16)
+    write_u32(mut out, ifd_offset.to_u32())
+    write_u16(mut out, entry_count.to_u16())
+
+    write_u16(mut out, 256u16)
+    write_u16(mut out, 4u16)
+    write_u32(mut out, 1u32)
+    write_u32(mut out, width)
+    write_u16(mut out, 257u16)
+    write_u16(mut out, 4u16)
+    write_u32(mut out, 1u32)
+    write_u32(mut out, height)
+    write_u16(mut out, 258u16)
+    write_u16(mut out, 3u16)
+    write_u32(mut out, 4u32)
+    write_u32(mut out, bits_offset.to_u32())
+    write_u16(mut out, 259u16)
+    write_u16(mut out, 3u16)
+    write_u32(mut out, 1u32)
+    write_u16(mut out, 1u16)
+    write_u16(mut out, 0u16)
+    write_u16(mut out, 262u16)
+    write_u16(mut out, 3u16)
+    write_u32(mut out, 1u32)
+    write_u16(mut out, 2u16)
+    write_u16(mut out, 0u16)
+    write_u16(mut out, 273u16)
+    write_u16(mut out, 4u16)
+    write_u32(mut out, 1u32)
+    write_u32(mut out, data_offset.to_u32())
+    write_u16(mut out, 277u16)
+    write_u16(mut out, 3u16)
+    write_u32(mut out, 1u32)
+    write_u16(mut out, 4u16)
+    write_u16(mut out, 0u16)
+    write_u16(mut out, 278u16)
+    write_u16(mut out, 4u16)
+    write_u32(mut out, 1u32)
+    write_u32(mut out, height)
+    write_u16(mut out, 279u16)
+    write_u16(mut out, 4u16)
+    write_u32(mut out, 1u32)
+    write_u32(mut out, expected.to_u32())
+    write_u16(mut out, 284u16)
+    write_u16(mut out, 3u16)
+    write_u32(mut out, 1u32)
+    write_u16(mut out, 1u16)
+    write_u16(mut out, 0u16)
+    write_u16(mut out, 296u16)
+    write_u16(mut out, 3u16)
+    write_u32(mut out, 1u32)
+    write_u16(mut out, 2u16)
+    write_u16(mut out, 0u16)
+    write_u16(mut out, 338u16)
+    write_u16(mut out, 3u16)
+    write_u32(mut out, 1u32)
+    write_u16(mut out, 2u16)
+    write_u16(mut out, 0u16)
+    write_u32(mut out, 0u32)
+    write_u16(mut out, 8u16)
+    write_u16(mut out, 8u16)
+    write_u16(mut out, 8u16)
+    write_u16(mut out, 8u16)
+    out.push_bytes(rgba[0..expected])
+    out
+}

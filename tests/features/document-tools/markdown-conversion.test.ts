@@ -1,5 +1,5 @@
 import { zipSync, strToU8, strFromU8, unzipSync } from "fflate"
-import { describe, expect, it } from "vitest"
+import { beforeAll, describe, expect, it } from "vitest"
 
 import { convertMarkdownToWord } from "@/features/markdown-to-word/process"
 import { extractMarkdownFromDocx } from "@/features/word-to-markdown/document"
@@ -8,6 +8,9 @@ import {
   convertWordToMarkdownBatch,
 } from "@/features/word-to-markdown/process"
 import { markdownToPlainText, parseMarkdown } from "@/libs/utils/markdown"
+import { initDocumentCore } from "../../support/document"
+
+beforeAll(initDocumentCore)
 
 describe("Markdown document conversion", () => {
   it("parses common Markdown blocks and inline formatting", () => {
@@ -115,7 +118,7 @@ describe("Markdown document conversion", () => {
     expect(strFromU8(entries["NOTES-2.md"]!)).toBe("# Second document")
   })
 
-  it("extracts the document XML without expanding unrelated package entries", () => {
+  it("extracts the document XML without expanding unrelated package entries", async () => {
     const documentXml = strToU8(
       "<w:document><w:body><w:p><w:r><w:t>Readable text</w:t></w:r></w:p></w:body></w:document>",
     )
@@ -124,6 +127,6 @@ describe("Markdown document conversion", () => {
       "word/media/image1.png": new Uint8Array(1024),
     })
 
-    expect(extractMarkdownFromDocx(archive)).toBe("Readable text")
+    expect(await extractMarkdownFromDocx(archive)).toBe("Readable text")
   })
 })

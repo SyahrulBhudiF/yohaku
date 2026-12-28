@@ -1,0 +1,230 @@
+namespace tiff_core;
+
+pub struct Tags {
+    little: bool
+    width: u64
+    height: u64
+    bits: Vec<u16>
+    samples: u64
+    photometric: u16
+    compression: u16
+    predictor: u16
+    planar: u16
+    rows_per_strip: u64
+    strip_offsets: Vec<u64>
+    strip_counts: Vec<u64>
+    color_map: Vec<u16>
+}
+
+fn read_u16(bytes: [u8], at: u64, little: bool) -> u16 {
+    if little {
+        bytes[at].to_u16() | (bytes[at + 1u64].to_u16() << 8u16)
+    } else {
+        (bytes[at].to_u16() << 8u16) | bytes[at + 1u64].to_u16()
+    }
+}
+
+fn read_u32(bytes: [u8], at: u64, little: bool) -> u32 {
+    if little {
+        bytes[at].to_u32()
+            | (bytes[at + 1u64].to_u32() << 8u32)
+            | (bytes[at + 2u64].to_u32() << 16u32)
+            | (bytes[at + 3u64].to_u32() << 24u32)
+    } else {
+        (bytes[at].to_u32() << 24u32)
+            | (bytes[at + 1u64].to_u32() << 16u32)
+            | (bytes[at + 2u64].to_u32() << 8u32)
+            | bytes[at + 3u64].to_u32()
+    }
+}
+
+fn write_u16(mut out: Vec<u8>, value: u16) {
+    out.push((value & 0xffu16).to_u8())
+    out.push((value >> 8u16).to_u8())
+}
+
+fn write_u32(mut out: Vec<u8>, value: u32) {
+    out.push((value & 0xffu32).to_u8())
+    out.push(((value >> 8u32) & 0xffu32).to_u8())
+    out.push(((value >> 16u32) & 0xffu32).to_u8())
+    out.push(((value >> 24u32) & 0xffu32).to_u8())
+}
+
+fn type_size(typ: u16) -> u64 {
+    if typ == 1u16 || typ == 2u16 || typ == 6u16 || typ == 7u16 {
+        1u64
+    } else if typ == 3u16 || typ == 8u16 {
+        2u64
+    } else if typ == 4u16 || typ == 9u16 || typ == 11u16 {
+        4u64
+    } else if typ == 5u16 || typ == 10u16 || typ == 12u16 {
+        8u64
+    } else {
+        0u64
+    }
+}
+
+fn value_start(bytes: [u8], entry: u64, typ: u16, count: u64, little: bool) -> u64 fails { Error } {
+    let size: u64 = type_size(typ)
+    if size == 0u64 {
+        fail .Unsupported
+    }
+    if count > std.u64.MAX / size {
+        fail .TooLarge
+    }
+    let total: u64 = count * size
+    if total <= 4u64 {
+        entry + 8u64
+    } else {
+        let offset: u64 = read_u32(bytes, entry + 8u64, little).to_u64()
+        if offset > bytes.len() || total > bytes.len() - offset {
+            fail .Truncated
+        }
+        offset
+    }
+}
+
+fn read_short_list(bytes: [u8], entry: u64, typ: u16, count: u64, little: bool) -> Vec<u16> fails { Error } {
+    if typ != 3u16 && typ != 1u16 {
+        fail .Unsupported
+    }
+    let start = value_start(bytes, entry, typ, count, little)?
+    let out: Vec<u16> = Vec.with_capacity(count)
+    let i: u64 = 0u64
+    while i < count {
+        if typ == 1u16 {
+            out.push(bytes[start + i].to_u16())
+        } else {
+            out.push(read_u16(bytes, start + i * 2u64, little))
+        }
+        i += 1u64
+    }
+    out
+}
+
+fn read_long_list(bytes: [u8], entry: u64, typ: u16, count: u64, little: bool) -> Vec<u64> fails { Error } {
+    if typ != 4u16 && typ != 3u16 && typ != 1u16 {
+        fail .Unsupported
+    }
+    let start = value_start(bytes, entry, typ, count, little)?
+    let out: Vec<u64> = Vec.with_capacity(count)
+    let i: u64 = 0u64
+    while i < count {
+        if typ == 4u16 {
+            out.push(read_u32(bytes, start + i * 4u64, little).to_u64())
+        } else if typ == 3u16 {
+            out.push(read_u16(bytes, start + i * 2u64, little).to_u64())
+        } else {
+            out.push(bytes[start + i].to_u64())
+        }
+        i += 1u64
+    }
+    out
+}
+
+@overflow(wrap)
+pub fn parse_tags(data: [u8]) -> Tags fails { Error } {
+    if data.len < 8u64 {
+        fail .Truncated
+    }
+    let little: bool = if data[0] == 0x49u8 && data[1] == 0x49u8 {
+        true
+    } else if data[0] == 0x4du8 && data[1] == 0x4du8 {
+        false
+    } else {
+        fail .InvalidTiff
+    }
+    if read_u16(data, 2u64, little) != 42u16 {
+        fail .InvalidTiff
+    }
+    let ifd: u64 = read_u32(data, 4u64, little).to_u64()
+    if ifd == 0u64 || ifd + 2u64 > data.len {
+        fail .Truncated
+    }
+    let count: u64 = read_u16(data, ifd, little).to_u64()
+    if count == 0u64 || ifd + 2u64 + count * 12u64 + 4u64 > data.len {
+        fail .Truncated
+    }
+
+    let width: u64 = 0u64
+    let height: u64 = 0u64
+    let bits: Vec<u16> = Vec.new()
+    let samples: u64 = 1u64
+    let photometric: u16 = 0u16
+    let compression: u16 = 1u16
+    let predictor: u16 = 1u16
+    let planar: u16 = 1u16
+    let rows_per_strip: u64 = 0u64
+    let strip_offsets: Vec<u64> = Vec.new()
+    let strip_counts: Vec<u64> = Vec.new()
+    let color_map: Vec<u16> = Vec.new()
+
+    let i: u64 = 0u64
+    while i < count {
+        let entry: u64 = ifd + 2u64 + i * 12u64
+        let tag: u16 = read_u16(data, entry, little)
+        let typ: u16 = read_u16(data, entry + 2u64, little)
+        let value_count: u64 = read_u32(data, entry + 4u64, little).to_u64()
+        if tag == 256u16 {
+            width = read_long_list(data, entry, typ, 1u64, little)?[0]
+        } else if tag == 257u16 {
+            height = read_long_list(data, entry, typ, 1u64, little)?[0]
+        } else if tag == 258u16 {
+            bits = read_short_list(data, entry, typ, value_count, little)?
+        } else if tag == 259u16 {
+            compression = read_long_list(data, entry, typ, 1u64, little)?[0].to_u16()
+        } else if tag == 262u16 {
+            photometric = read_long_list(data, entry, typ, 1u64, little)?[0].to_u16()
+        } else if tag == 273u16 {
+            strip_offsets = read_long_list(data, entry, typ, value_count, little)?
+        } else if tag == 277u16 {
+            samples = read_long_list(data, entry, typ, 1u64, little)?[0]
+        } else if tag == 278u16 {
+            rows_per_strip = read_long_list(data, entry, typ, 1u64, little)?[0]
+        } else if tag == 279u16 {
+            strip_counts = read_long_list(data, entry, typ, value_count, little)?
+        } else if tag == 284u16 {
+            planar = read_long_list(data, entry, typ, 1u64, little)?[0].to_u16()
+        } else if tag == 317u16 {
+            predictor = read_long_list(data, entry, typ, 1u64, little)?[0].to_u16()
+        } else if tag == 320u16 {
+            color_map = read_short_list(data, entry, typ, value_count, little)?
+        }
+        i += 1u64
+    }
+
+    if width == 0u64 || height == 0u64 {
+        fail .InvalidDimensions
+    }
+    if width > std.u64.MAX / height {
+        fail .TooLarge
+    }
+    if width * height > MAX_TIFF_PIXELS {
+        fail .TooLarge
+    }
+    if bits.len() == 0u64 {
+        bits.push(1u16)
+    }
+    if rows_per_strip == 0u64 {
+        rows_per_strip = height
+    }
+    if strip_offsets.len() == 0u64 || strip_offsets.len() != strip_counts.len() {
+        fail .InvalidTiff
+    }
+
+    Tags {
+        little,
+        width,
+        height,
+        bits,
+        samples,
+        photometric,
+        compression,
+        predictor,
+        planar,
+        rows_per_strip,
+        strip_offsets,
+        strip_counts,
+        color_map,
+    }
+}

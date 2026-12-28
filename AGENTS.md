@@ -167,8 +167,8 @@ export class MyService extends Context.Service<
   encoder can run there. Images are decoded and encoded in the browser behind
   the `ImageProcessor` service: `@jsquash` WebAssembly for PNG, JPEG, WebP and
   AVIF, `packages/gif-core` (Blood/WASM) for GIF encoding and decoding,
-  `wasm-webp` for animated WebP, and `utif` for TIFF. `gifenc` and `gifuct-js`
-  remain test oracles only.
+  `wasm-webp` for animated WebP, and `packages/tiff-core` (Blood/WASM) for
+  TIFF encoding and decoding. `gifenc` and `gifuct-js` remain test oracles only.
 - Supported formats are PNG, JPEG, WebP, AVIF, GIF and TIFF. Animated GIFs and
   WebPs keep their frames when the output is GIF or WebP; still outputs use the
   first frame. PNG and TIFF are lossless; quality drives JPEG, WebP, AVIF
@@ -194,10 +194,10 @@ export class MyService extends Context.Service<
   the main thread. It targets uniform studio backgrounds; no model or JS matte
   fallback exists.
 - Image to SVG is an output option in the existing image converter, not a
-  separate tool. It uses `imagetracerjs` on a canvas-decoded image capped at
-  `MAX_VECTOR_SIDE` (1024 px); presets are high, balanced, and line. The earlier
-  `vtracer` experiment was evaluated but reverted because its photographic
-  output was too posterized.
+  separate tool. It uses `packages/vectorizer-core` (Blood/WASM) on a
+  canvas-decoded image capped at `MAX_VECTOR_SIDE` (1024 px); presets are high,
+  balanced, and line. The earlier `vtracer` experiment was evaluated but
+  reverted because its photographic output was too posterized.
 - Image to PDF uses `packages/image-pdf-core` (Blood/WASM): PNG is decoded with
   Blood's `image` package and Flate-compressed with `std.compress.deflate`, JPEG
   stays DCT-encoded, and page geometry supports `fit` and A4. The browser path
@@ -245,6 +245,10 @@ export class MyService extends Context.Service<
   `packages/tabular-core` (Blood `zip` + `xml`) through
   `src/libs/wasm/tabular-core/`. Legacy `.xls` input still falls back to
   SheetJS.
+- Word→Markdown extracts headings, emphasis, lists, and tables through
+  `packages/document-core` (Blood `zip` + `xml`), using the flat XML DOM arena
+  shared with `word-pdf-core`. Markdown→DOCX/PDF still uses the JS `docx`
+  builder and the Word PDF worker.
 - Keep the core data-oriented: one UTF-8 text arena and flat `Span` records per
   sheet, flat `u16` widths, and separate contiguous width/x-offset arrays.
   Avoid nested per-cell allocations in hot loops.

@@ -35,6 +35,9 @@ BLOOD_PACKAGES=(
   "social-media-core social_media_core.root social_media_core_bg.wasm"
   "tabular-core tabular_core.root tabular_core_bg.wasm"
   "pdf-image-core pdf_image_core.root pdf_image_core_bg.wasm"
+  "vectorizer-core vectorizer_core.root vectorizer_core_bg.wasm"
+  "tiff-core tiff_core.root tiff_core_bg.wasm"
+  "document-core document_core.root document_core_bg.wasm"
 )
 
 prepare_blood() {
