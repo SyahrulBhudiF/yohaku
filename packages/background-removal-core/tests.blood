@@ -2,16 +2,17 @@ namespace background_removal_core;
 
 priv fn remove_background(data: [u8], width: u32, height: u32) -> Vec<u8> fails { InvalidInput } {
     let output: Vec<u8> = Vec.filled(data.len(), 0u8)
+    output.copy_from_slice(0, data, 0, data.len())
     let pixels = output.slice_mut(0, data.len())
-    let _ = remove_background_into(data, width, height, mut pixels)?
+    let _ = remove_background_in_place(mut pixels, width, height)?
     output
 }
 
-test "rejects a short output buffer without writing pixels" {
-    let data: [u8; 4] = [255u8; 4]
-    let output: [u8; 3] = [42u8; 3]
-    assert remove_background_export(data, 1, 1, mut output) == 0
-    assert output[0] == 42
+test "changes only pixels inside the image" {
+    let data: [u8; 8] = [255u8, 255, 255, 255, 12, 34, 56, 78]
+    assert remove_background_export(mut data, 1, 1) == 4
+    assert data[3] == 0
+    assert data[4] == 12 && data[7] == 78
 }
 
 priv fn rgba(width: u64, height: u64, colour: [u8; 3], centre: [u8; 3]) -> Vec<u8> {

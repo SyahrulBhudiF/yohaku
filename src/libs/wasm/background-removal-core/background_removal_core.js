@@ -71,27 +71,12 @@ export function remove_background(data, width, height) {
 
   const inputPtr = wasm.blood_alloc(input.length, 1) >>> 0
   if (inputPtr === 0) throw new Error("background removal wasm allocation failed")
-  const outputPtr = wasm.blood_alloc(input.length, 1) >>> 0
-  if (outputPtr === 0) {
-    wasm.blood_free(inputPtr, input.length)
-    throw new Error("background removal wasm allocation failed")
-  }
 
   try {
     new Uint8Array(wasm.memory.buffer, inputPtr, input.length).set(input)
-    const length =
-      wasm.remove_background(
-        inputPtr,
-        input.length,
-        width,
-        height,
-        outputPtr,
-        input.length,
-      ) >>> 0
-    if (length === 0) return new Uint8ClampedArray(0)
-    return new Uint8ClampedArray(wasm.memory.buffer, outputPtr, length).slice()
+    const length = wasm.remove_background(inputPtr, input.length, width, height) >>> 0
+    return new Uint8ClampedArray(wasm.memory.buffer, inputPtr, length).slice()
   } finally {
     wasm.blood_free(inputPtr, input.length)
-    wasm.blood_free(outputPtr, input.length)
   }
 }

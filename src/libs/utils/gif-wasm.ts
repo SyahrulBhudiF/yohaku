@@ -40,14 +40,7 @@ export const createGifEncoder = async (
 
       encoder.write_frame(bytes, Math.max(2, Math.round(delayMs / 10)))
     },
-    finish: () => {
-      const output = encoder.finish()
-      const copy = new Uint8Array(new ArrayBuffer(output.byteLength))
-
-      copy.set(output)
-
-      return copy
-    },
+    finish: () => encoder.finish(),
     free: () => {
       if (!freed) {
         freed = true

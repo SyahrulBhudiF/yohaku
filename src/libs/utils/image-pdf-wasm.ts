@@ -21,32 +21,19 @@ export const imagesToPdfWasm = async (
   pageSize: ImagePdfPageSize,
 ): Promise<ImagePdfWasmResult> => {
   try {
-    const total = images.reduce((sum, image) => sum + image.data.byteLength, 0)
-    const data = new Uint8Array(total)
-    const lengths = new Uint32Array(images.length)
-    const formats = new Uint8Array(images.length)
-    let offset = 0
-
-    for (const [index, image] of images.entries()) {
-      data.set(image.data, offset)
-      lengths[index] = image.data.byteLength
-      formats[index] = image.format === "png" ? 0 : 1
-      offset += image.data.byteLength
-    }
-
     ready ??= init().catch((cause: unknown) => {
       ready = null
       throw cause
     })
     await ready
 
-    const output = build_pdf(data, lengths, formats, pageSize)
+    const output = build_pdf(images, pageSize)
 
     if (output.length === 0) {
       return { ok: false, message: "Could not create the PDF." }
     }
 
-    return { ok: true, bytes: output as Uint8Array<ArrayBuffer> }
+    return { ok: true, bytes: output }
   } catch (cause) {
     return {
       ok: false,

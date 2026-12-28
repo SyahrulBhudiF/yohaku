@@ -1,12 +1,12 @@
 /// WebAssembly C-ABI exports. `[u8]` crosses the boundary as `(ptr, len)`.
 namespace background_removal_core;
 
-/// Writes the matte RGBA result into `output` and returns its length, or 0 when the input is
+/// Updates the Wasm copy of the pixels and returns its length, or 0 when the input is
 /// invalid or has no border-connected background.
 @export("remove_background")
-pub fn remove_background_export(data: [u8], width: u32, height: u32, mut output: [u8]) -> u32 {
+pub fn remove_background_export(mut data: [u8], width: u32, height: u32) -> u32 {
     let result = try {
-        remove_background_into(data, width, height, mut output)?
+        remove_background_in_place(mut data, width, height)?
     } catch {
         InvalidInput.EmptyImage => return 0,
         InvalidInput.TooLarge => return 0,
@@ -23,8 +23,7 @@ pub fn remove_background_export(data: [u8], width: u32, height: u32, mut output:
 pub fn root(flag: u32) -> u32 {
     if flag == 0x4247_524d {
         let one: [u8; 4] = [0u8, 0, 0, 255]
-        let out: [u8; 4] = [0u8, 0, 0, 0]
-        let _ = remove_background_export(one, 1u32, 1u32, mut out)
+        let _ = remove_background_export(mut one, 1u32, 1u32)
     }
 
     0x4247_524d

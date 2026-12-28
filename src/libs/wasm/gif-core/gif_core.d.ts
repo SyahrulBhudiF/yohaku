@@ -4,7 +4,7 @@
 export class WasmGifEncoder {
   free(): void
   [Symbol.dispose](): void
-  finish(): Uint8Array
+  finish(): Uint8Array<ArrayBuffer>
   constructor(width: number, height: number, max_colors: number)
   write_frame(rgba: Uint8Array | number[], delay_cs: number): void
 }

@@ -209,21 +209,21 @@ priv fn row_counts(
 
 @inline(always)
 @overflow(wrap)
-priv fn feather_pixel(src_row: [u8], mut out_row: [u8], x: u64, count: u8, color: Rgb) {
+priv fn feather_pixel(mut out_row: [u8], x: u64, count: u8, color: Rgb) {
     if count == 0 {
         out_row[x * 4 + 3] = 0
     } else if count < 9 {
         let base: u64 = x * 4
         let matte: u32 = MATTE_LUT[count.to_u64()].to_u32()
-        let original_alpha: u32 = src_row[base + 3].to_u32()
+        let original_alpha: u32 = out_row[base + 3].to_u32()
 
         out_row[base + 3] = ((matte * original_alpha + 127) / 255).to_u8()
 
         let normalized: f32 = matte.to_f32() / 255.0
 
-        out_row[base] = despill(src_row[base], color.r, normalized)
-        out_row[base + 1] = despill(src_row[base + 1], color.g, normalized)
-        out_row[base + 2] = despill(src_row[base + 2], color.b, normalized)
+        out_row[base] = despill(out_row[base], color.r, normalized)
+        out_row[base + 1] = despill(out_row[base + 1], color.g, normalized)
+        out_row[base + 2] = despill(out_row[base + 2], color.b, normalized)
     }
 }
 
@@ -232,7 +232,6 @@ priv fn feather_row(
     top: [u8],
     mid: [u8],
     bot: [u8],
-    src_row: [u8],
     mut out_row: [u8],
     mut counts: [u8],
     width: u64,
@@ -240,7 +239,6 @@ priv fn feather_row(
 ) requires top.len == width
     && mid.len == width
     && bot.len == width
-    && src_row.len == width * 4
     && out_row.len == width * 4
     && counts.len == width + 2 {
     row_counts(top, mid, bot, mut counts, width)
@@ -286,13 +284,13 @@ priv fn feather_row(
         let end: u64 = x + 16
 
         while x < end {
-            feather_pixel(src_row, mut out_row, x, counts[x] + counts[x + 1] + counts[x + 2], color)
+            feather_pixel(mut out_row, x, counts[x] + counts[x + 1] + counts[x + 2], color)
             x += 1
         }
     }
 
     while x < width {
-        feather_pixel(src_row, mut out_row, x, counts[x] + counts[x + 1] + counts[x + 2], color)
+        feather_pixel(mut out_row, x, counts[x] + counts[x + 1] + counts[x + 2], color)
         x += 1
     }
 }
@@ -302,11 +300,10 @@ priv fn feather_row(
 /// that colour, become transparent; a one-pixel box blur feathers the matte and
 /// edge pixels are de-spilled against the sampled colour.
 @overflow(wrap)
-pub fn remove_background_into(
-    data: [u8],
+pub fn remove_background_in_place(
+    mut data: [u8],
     width: u32,
     height: u32,
-    mut output: [u8],
 ) -> u64 fails { InvalidInput } {
     let w: u64 = width.to_u64()
     let h: u64 = height.to_u64()
@@ -327,7 +324,7 @@ pub fn remove_background_into(
 
     let expected: u64 = pixels * 4
 
-    if data.len() < expected || output.len() < expected {
+    if data.len() < expected {
         fail .ShortBuffer
     }
 
@@ -388,8 +385,7 @@ pub fn remove_background_into(
         }
     }
 
-    let _ = std.slice.copy_bytes(mut output, data[0..expected])
-
+    // Neighbourhood reads use only the finished mask, so each pixel can overwrite itself.
     let mask_view: [u8] = mask_slice
     let counts: Vec<u8> = Vec.filled(w + 2, 0u8)
     let counts_view: [u8] = counts.slice_mut(0, w + 2)
@@ -401,11 +397,10 @@ pub fn remove_background_into(
         let top: [u8] = mask_view[top_row..top_row + w]
         let mid: [u8] = mask_view[mid_row..mid_row + w]
         let bot: [u8] = mask_view[bot_row..bot_row + w]
-        let src_row: [u8] = data[mid_row * 4..(mid_row + w) * 4]
 
         feather_row(
-            top, mid, bot, src_row,
-            mut output[mid_row * 4..(mid_row + w) * 4],
+            top, mid, bot,
+            mut data[mid_row * 4..(mid_row + w) * 4],
             mut counts_view, w, background.color,
         )
     }

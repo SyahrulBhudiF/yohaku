@@ -365,10 +365,15 @@ describe("PdfProcessor", () => {
       Effect.gen(function* () {
         const processor = yield* PdfProcessor
         const png = yield* Effect.promise(() => makePng(120, 80))
+        const portrait = yield* Effect.promise(() => makePng(50, 100))
+        const padded = new Uint8Array(portrait.length + 7)
+
+        padded.set(portrait, 3)
+
         const output = yield* processor.imagesToPdf(
           [
             { data: png, format: "png" },
-            { data: png, format: "png" },
+            { data: padded.subarray(3, 3 + portrait.length), format: "png" },
           ],
           "fit",
         )
@@ -379,6 +384,8 @@ describe("PdfProcessor", () => {
         assert.strictEqual(document.getPageCount(), 2)
         assert.closeTo(page.getWidth(), 842, 0.5)
         assert.closeTo(page.getHeight(), 561.33, 0.5)
+        assert.closeTo(document.getPage(1).getWidth(), 421, 0.5)
+        assert.closeTo(document.getPage(1).getHeight(), 842, 0.5)
       }),
     ),
   )

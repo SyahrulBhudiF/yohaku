@@ -69,90 +69,69 @@ async function initOnce(module_or_path) {
   return finalize(instance)
 }
 
-function allocate(bytes) {
+function allocate(bytes, alignment = 1) {
   const size = bytes === 0 ? 1 : bytes
-  const ptr = wasm.blood_alloc(size, 1) >>> 0
+  const ptr = wasm.blood_alloc(size, alignment) >>> 0
   if (ptr === 0) throw new Error("image PDF wasm allocation failed")
   return { ptr, size }
 }
 
-export function build_pdf(data, lengths, formats, page_size) {
+export function build_pdf(images, page_size) {
   if (wasm === null) throw new Error("image PDF wasm is not initialized")
 
-  const input = data instanceof Uint8Array ? data : Uint8Array.from(data)
-  const lengthValues = lengths instanceof Uint32Array ? lengths : Uint32Array.from(lengths)
-  const formatValues = formats instanceof Uint8Array ? formats : Uint8Array.from(formats)
+  const count = images.length
+  const total = images.reduce((sum, image) => sum + image.data.byteLength, 0)
   const pageSize = new TextEncoder().encode(page_size)
-
-  const dataBuf = allocate(input.length)
-  const lengthsBuf = allocate(lengthValues.length * 4)
-  const formatsBuf = allocate(formatValues.length)
-  const pageSizeBuf = allocate(pageSize.length)
-
-  const free = (buf) => wasm.blood_free(buf.ptr, buf.size)
+  // Put aligned u32 lengths first, then format bytes, page size and image bytes.
+  const input = allocate(count * 5 + pageSize.length + total, 4)
+  const formatsPtr = input.ptr + count * 4
+  const pageSizePtr = formatsPtr + count
+  const dataPtr = pageSizePtr + pageSize.length
 
   try {
-    new Uint8Array(wasm.memory.buffer, dataBuf.ptr, input.length).set(input)
-    new Uint32Array(wasm.memory.buffer, lengthsBuf.ptr, lengthValues.length).set(lengthValues)
-    new Uint8Array(wasm.memory.buffer, formatsBuf.ptr, formatValues.length).set(formatValues)
-    new Uint8Array(wasm.memory.buffer, pageSizeBuf.ptr, pageSize.length).set(pageSize)
+    const lengths = new Uint32Array(wasm.memory.buffer, input.ptr, count)
+    const formats = new Uint8Array(wasm.memory.buffer, formatsPtr, count)
+    const data = new Uint8Array(wasm.memory.buffer, dataPtr, total)
+    new Uint8Array(wasm.memory.buffer, pageSizePtr, pageSize.length).set(pageSize)
+    let offset = 0
+    let capacity = total + count * 1024 + 65536
+    for (const [index, image] of images.entries()) {
+      lengths[index] = image.data.byteLength
+      formats[index] = image.format === "png" ? 0 : 1
+      data.set(image.data, offset)
+      offset += image.data.byteLength
+      // JPEG streams are embedded verbatim. Only PNG re-encoding can expand them.
+      if (image.format === "png") capacity += image.data.byteLength
+    }
 
-    const run = (capacity) => {
+    for (;;) {
       const outputBuf = allocate(capacity)
-      let packed
 
       try {
-        packed = wasm.build_pdf(
-          dataBuf.ptr,
-          input.length,
-          lengthsBuf.ptr,
-          lengthValues.length,
-          formatsBuf.ptr,
-          formatValues.length,
-          pageSizeBuf.ptr,
+        const packed = wasm.build_pdf(
+          dataPtr,
+          total,
+          input.ptr,
+          count,
+          formatsPtr,
+          count,
+          pageSizePtr,
           pageSize.length,
           outputBuf.ptr,
           capacity,
         )
-      } catch (cause) {
-        free(outputBuf)
-        throw cause
+        const status = Number(packed >> 32n)
+        const amount = Number(packed & 0xffffffffn)
+        if (status === 0) return new Uint8Array(wasm.memory.buffer, outputBuf.ptr, amount).slice()
+        if (status !== 1 || amount <= capacity) {
+          throw new Error(ERROR_MESSAGES[status] ?? "Could not create the PDF.")
+        }
+        capacity = amount
+      } finally {
+        wasm.blood_free(outputBuf.ptr, outputBuf.size)
       }
-
-      const value = typeof packed === "bigint" ? packed : BigInt(packed)
-      const status = Number(value >> 32n)
-      const amount = Number(value & 0xffffffffn)
-
-      if (status === 0) {
-        const result = new Uint8Array(wasm.memory.buffer, outputBuf.ptr, amount).slice()
-        free(outputBuf)
-        return { result }
-      }
-
-      free(outputBuf)
-
-      if (status === 1) return { needed: amount }
-
-      throw new Error(ERROR_MESSAGES[status] ?? "Could not create the PDF.")
     }
-
-    let capacity = Math.max(65536, input.length * 2 + 65536)
-    let outcome = run(capacity)
-
-    if (outcome.needed !== undefined) {
-      capacity = outcome.needed
-      outcome = run(capacity)
-    }
-
-    if (outcome.result === undefined) {
-      throw new Error("Could not create the PDF.")
-    }
-
-    return outcome.result
   } finally {
-    free(dataBuf)
-    free(lengthsBuf)
-    free(formatsBuf)
-    free(pageSizeBuf)
+    wasm.blood_free(input.ptr, input.size)
   }
 }

@@ -2,11 +2,9 @@
 /* eslint-disable */
 
 export function build_pdf(
-  data: Uint8Array | number[],
-  lengths: Uint32Array | number[],
-  formats: Uint8Array | number[],
+  images: ReadonlyArray<{ readonly data: Uint8Array; readonly format: "png" | "jpeg" }>,
   page_size: string,
-): Uint8Array
+): Uint8Array<ArrayBuffer>
 
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module
 
