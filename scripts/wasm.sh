@@ -33,6 +33,8 @@ BLOOD_PACKAGES=(
   "pptx-pdf-core pptx_pdf_core.root pptx_pdf_core_bg.wasm"
   "gif-core gif_core.root gif_core_bg.wasm"
   "social-media-core social_media_core.root social_media_core_bg.wasm"
+  "tabular-core tabular_core.root tabular_core_bg.wasm"
+  "pdf-image-core pdf_image_core.root pdf_image_core_bg.wasm"
 )
 
 prepare_blood() {

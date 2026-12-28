@@ -1,0 +1,18 @@
+{
+  "name": "pdf-image-core",
+  "type": "module",
+  "description": "Decodes PDF image XObject streams into RGBA pixels in Blood/WASM.",
+  "version": "0.1.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/SyahrulBhudiF/yohaku"
+  },
+  "files": [
+    "pdf_image_core_bg.wasm",
+    "pdf_image_core.js",
+    "pdf_image_core.d.ts"
+  ],
+  "main": "pdf_image_core.js",
+  "types": "pdf_image_core.d.ts",
+  "sideEffects": ["./snippets/*"]
+}

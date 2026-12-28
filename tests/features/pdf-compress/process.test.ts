@@ -13,9 +13,13 @@ import { beforeAll, describe, expect, it } from "vitest"
 import { compressPdfBatch, compressPdfFile } from "@/features/pdf-compress/process"
 import { MAX_PDF_BYTES } from "@/libs/schemas/pdf"
 import { initImageCodecs } from "../../support/image-codecs"
+import { initPdfImage } from "../../support/pdf-image"
 import { extractPdfText, fixtureFile } from "../../support/pdf"
 
-beforeAll(initImageCodecs, 60_000)
+beforeAll(async () => {
+  initPdfImage()
+  await initImageCodecs()
+}, 60_000)
 
 const noisyImage = (width: number, height: number) => {
   const data = new Uint8ClampedArray(width * height * 4)

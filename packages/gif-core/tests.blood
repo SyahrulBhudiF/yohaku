@@ -71,3 +71,63 @@ test "encodes a noisy frame that resets the lzw dictionary" {
     assert bytes[bytes.len - 1] == 0x3b
     assert bytes.len > 4096
 }
+
+test "encodes a static image and decodes it back" {
+    let width: u64 = 8
+    let height: u64 = 8
+    let rgba: Vec<u8> = Vec.with_capacity(width * height * 4)
+    let i: u64 = 0
+    while i < width * height {
+        rgba.push(20u8)
+        rgba.push(180u8)
+        rgba.push(60u8)
+        rgba.push(255u8)
+        i += 1
+    }
+
+    let gif = encode_static_gif(8u32, 8u32, 16u32, rgba.view_of())?
+    assert std.bytes.eq(gif.view_of()[0..6], b"GIF89a")
+
+    let decoder = GifDecoder.new(gif.view_of(), 1u32, 1_000_000u64)?
+    assert decoder.width() == 8u32
+    assert decoder.height() == 8u32
+    assert decoder.frame_count() == 1u32
+
+    let frame: Vec<u8> = Vec.filled(8 * 8 * 4, 0u8)
+    let pixels = frame.slice_mut(0, 8 * 8 * 4)
+    assert decoder.next(mut pixels) == 1i32
+    assert pixels[0] == 20u8
+    assert pixels[1] == 180u8
+    assert pixels[2] == 60u8
+    assert pixels[3] == 255u8
+    assert decoder.next(mut pixels) == 0i32
+}
+
+test "decodes an animated stream with diff frames" {
+    let stream = GifStream.new(32u32, 16u32, 16u32)?
+    let first = solid_rgba(32, 16, 12u8, 34u8, 240u8)
+    let second = solid_rgba(32, 16, 250u8, 210u8, 15u8)
+    stream.write_frame(first.view_of(), 13u32)?
+    stream.write_frame(second.view_of(), 13u32)?
+    stream.finalize()
+
+    let decoder = GifDecoder.new(stream.output.view_of(), 10u32, 1_000_000u64)?
+    assert decoder.frame_count() == 2u32
+    let frame: Vec<u8> = Vec.filled(32 * 16 * 4, 0u8)
+    let pixels = frame.slice_mut(0, 32 * 16 * 4)
+    assert decoder.next(mut pixels) == 1i32
+    assert pixels[0] == 12u8
+    assert decoder.last_delay_cs() == 13u32
+    assert decoder.next(mut pixels) == 1i32
+    assert pixels[0] == 250u8
+    assert decoder.next(mut pixels) == 0i32
+}
+
+test "rejects malformed gif input" {
+    let bad: [u8; 14] = [0u8; 14]
+    assert (try GifDecoder.new(bad, 10u32, 1_000_000u64)).err() is .Some(Error.InvalidGif)
+    assert (try encode_static_gif(8u32, 8u32, 16u32, [0u8, 0, 0])).err()
+        is .Some(Error.FrameSize)
+    assert (try encode_static_gif(8193u32, 8u32, 16u32, [0u8, 0, 0])).err()
+        is .Some(Error.InvalidDimensions)
+}

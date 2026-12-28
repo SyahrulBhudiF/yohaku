@@ -76,9 +76,11 @@ function allocate(bytes) {
 }
 
 export class WasmGifEncoder {
-  constructor(width, height, max_colors) {
+  constructor(width, height, max_colors, large = false) {
     if (wasm === null) throw new Error("GIF wasm is not initialized")
-    const handle = wasm.gif_encoder_new(width, height, max_colors)
+    const handle = large
+      ? wasm.gif_encoder_new_large(width, height, max_colors)
+      : wasm.gif_encoder_new(width, height, max_colors)
     if (handle === 0n) throw new Error("GIF dimensions exceed the allowed size.")
     this.__handle = handle
     this.__width = width
@@ -160,3 +162,118 @@ export class WasmGifEncoder {
 }
 
 if (Symbol.dispose) WasmGifEncoder.prototype[Symbol.dispose] = WasmGifEncoder.prototype.free
+
+export function encode_gif_image(rgba, width, height, max_colors) {
+  if (wasm === null) throw new Error("GIF wasm is not initialized")
+  const input = rgba instanceof Uint8Array ? rgba : Uint8Array.from(rgba)
+  const inputBuf = allocate(input.length)
+
+  try {
+    new Uint8Array(wasm.memory.buffer, inputBuf.ptr, input.length).set(input)
+
+    const run = (capacity) => {
+      const out = allocate(capacity)
+
+      try {
+        const packed = wasm.gif_encode_image(
+          inputBuf.ptr,
+          input.length,
+          width,
+          height,
+          max_colors,
+          out.ptr,
+          capacity,
+        )
+        const value = typeof packed === "bigint" ? packed : BigInt(packed)
+        const status = Number(value >> 32n)
+        const amount = Number(value & 0xffffffffn)
+
+        if (status === 0) {
+          return { result: new Uint8Array(wasm.memory.buffer, out.ptr, amount).slice() }
+        }
+
+        if (status === 1) return { needed: amount }
+        if (status === 2) throw new Error("GIF dimensions exceed the allowed size.")
+        if (status === 3) throw new Error("GIF image has too many pixels.")
+        if (status === 4) throw new Error("Frame RGBA byte length does not match GIF dimensions.")
+
+        throw new Error("Could not encode the image as GIF.")
+      } finally {
+        wasm.blood_free(out.ptr, out.size)
+      }
+    }
+
+    let capacity = Math.max(65536, width * height + 1024)
+    let outcome = run(capacity)
+
+    if (outcome.needed !== undefined) outcome = run(outcome.needed)
+    if (outcome.result === undefined) throw new Error("Could not encode the image as GIF.")
+
+    return outcome.result
+  } finally {
+    wasm.blood_free(inputBuf.ptr, inputBuf.size)
+  }
+}
+
+export class WasmGifDecoder {
+  constructor(bytes, max_frames, max_pixels) {
+    if (wasm === null) throw new Error("GIF wasm is not initialized")
+    const input = bytes instanceof Uint8Array ? bytes : Uint8Array.from(bytes)
+    const inputBuf = allocate(input.length)
+    let handle = 0n
+
+    try {
+      new Uint8Array(wasm.memory.buffer, inputBuf.ptr, input.length).set(input)
+      handle = wasm.gif_decoder_new(
+        inputBuf.ptr,
+        input.length,
+        max_frames,
+        typeof max_pixels === "bigint" ? max_pixels : BigInt(max_pixels),
+      )
+    } finally {
+      wasm.blood_free(inputBuf.ptr, inputBuf.size)
+    }
+
+    if (handle === 0n) throw new Error("Could not read this GIF.")
+
+    this.__handle = handle
+    const size = wasm.gif_decoder_size(handle)
+    this.width = Number(size >> 32n)
+    this.height = Number(size & 0xffffffffn)
+    this.frameCount = wasm.gif_decoder_frames(handle) >>> 0
+    this.__frame = allocate(this.width * this.height * 4)
+  }
+
+  next() {
+    if (this.__handle === 0n) throw new Error("GIF decoder has been freed.")
+    const status = wasm.gif_decoder_next(this.__handle, this.__frame.ptr, this.__frame.size)
+
+    if (status === 0) return null
+
+    if (status === 1) {
+      const delay_cs = wasm.gif_decoder_delay(this.__handle) >>> 0
+      const rgba = new Uint8ClampedArray(
+        wasm.memory.buffer,
+        this.__frame.ptr,
+        this.__frame.size,
+      ).slice()
+
+      return { rgba, delay_cs }
+    }
+
+    if (status === -1) throw new Error("GIF decoder handle is invalid.")
+    if (status === -2) throw new Error("GIF frame buffer is too small.")
+
+    throw new Error("Could not decode this GIF frame.")
+  }
+
+  free() {
+    if (this.__handle !== 0n) {
+      wasm.gif_decoder_free(this.__handle)
+      this.__handle = 0n
+      wasm.blood_free(this.__frame.ptr, this.__frame.size)
+    }
+  }
+}
+
+if (Symbol.dispose) WasmGifDecoder.prototype[Symbol.dispose] = WasmGifDecoder.prototype.free

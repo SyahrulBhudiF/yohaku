@@ -208,12 +208,6 @@ importers:
       fflate:
         specifier: 0.8.3
         version: 0.8.3
-      gifenc:
-        specifier: ^1.0.3
-        version: 1.0.3
-      gifuct-js:
-        specifier: ^2.1.2
-        version: 2.1.2
       heif-js:
         specifier: 0.1.0
         version: 0.1.0
@@ -308,6 +302,12 @@ importers:
       '@vitejs/plugin-react':
         specifier: ^6.3.0
         version: 6.3.0(vite@8.3.8(@types/node@26.6.6)(jiti@2.7.0))
+      gifenc:
+        specifier: ^1.0.3
+        version: 1.0.3
+      gifuct-js:
+        specifier: ^2.1.2
+        version: 2.1.2
       husky:
         specifier: ^9.1.7
         version: 9.1.7

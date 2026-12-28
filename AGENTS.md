@@ -166,8 +166,9 @@ export class MyService extends Context.Service<
 - Cloudflare Workers Free allows 10 ms of CPU per request, so no server-side
   encoder can run there. Images are decoded and encoded in the browser behind
   the `ImageProcessor` service: `@jsquash` WebAssembly for PNG, JPEG, WebP and
-  AVIF, `gifenc`/`gifuct-js` for GIF, `wasm-webp` for animated WebP, and `utif`
-  for TIFF.
+  AVIF, `packages/gif-core` (Blood/WASM) for GIF encoding and decoding,
+  `wasm-webp` for animated WebP, and `utif` for TIFF. `gifenc` and `gifuct-js`
+  remain test oracles only.
 - Supported formats are PNG, JPEG, WebP, AVIF, GIF and TIFF. Animated GIFs and
   WebPs keep their frames when the output is GIF or WebP; still outputs use the
   first frame. PNG and TIFF are lossless; quality drives JPEG, WebP, AVIF
@@ -218,7 +219,9 @@ export class MyService extends Context.Service<
   at the selected quality in a worker, preserving text, vectors, and masks, then
   runs the qpdf lossless pass. Quality 100 keeps images untouched. Unsupported
   or larger re-encodes are skipped, and encrypted PDFs stay on the lossless path
-  so their protection and permissions remain intact.
+  so their protection and permissions remain intact. `packages/pdf-image-core`
+  (Blood/WASM) inflates FlateDecode streams, undoes TIFF/PNG predictors, and
+  expands grayscale, RGB, and indexed palettes into RGBA before JPEG encoding.
 - PDF to image renders selected pages (empty means all; ranges like `1-3, 5`)
   with pdf.js at 72/150/300 DPI. PNG and JPEG use the browser's native canvas
   encoder; WebP/AVIF/GIF/TIFF encode through a bounded `ImageProcessor` worker
@@ -238,6 +241,10 @@ export class MyService extends Context.Service<
 - Excel→PDF lives in `packages/xlsx-pdf-core` (Blood `zip` + `xml`) and is
   called from the browser through the generated package in
   `src/libs/wasm/xlsx-pdf-core/`.
+- CSV/JSON conversion, CSV/Excel conversion, and PDF→Excel workbooks use
+  `packages/tabular-core` (Blood `zip` + `xml`) through
+  `src/libs/wasm/tabular-core/`. Legacy `.xls` input still falls back to
+  SheetJS.
 - Keep the core data-oriented: one UTF-8 text arena and flat `Span` records per
   sheet, flat `u16` widths, and separate contiguous width/x-offset arrays.
   Avoid nested per-cell allocations in hot loops.
@@ -260,8 +267,10 @@ export class MyService extends Context.Service<
   script shaping are not rendered; continuous section breaks start a new page,
   long footnotes do not split across pages, endnotes render after the body,
   and tracked changes render final-state insertions and skip deletions.
-- Video to GIF encoding lives in `packages/gif-core` (Blood): a streaming GIF89a
-  encoder with Wu quantization, frame diffing, and reused allocations.
+- GIF encoding and decoding live in `packages/gif-core` (Blood): a streaming
+  GIF89a encoder with Wu quantization, frame diffing, and reused allocations,
+  a static-image encoder, and a streaming decoder with LZW, disposal modes,
+  transparency, local palettes, and interlacing.
 - Rebuild with `pnpm wasm:build` and test with `pnpm wasm:test`; commit the
   generated package so the app build does not need Blood. CI runs the Blood
   package tests.

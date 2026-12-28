@@ -7,4 +7,6 @@ pub enum Error {
     FrameSize
     Finished
     TooLarge
+    InvalidGif
+    TooManyFrames
 }

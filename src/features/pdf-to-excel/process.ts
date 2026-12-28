@@ -36,7 +36,7 @@ const program = Effect.fn("PdfToExcel.process")(function* (file: File) {
     try: async () => {
       const { createExcelBlob } = await import("./workbook")
 
-      return createExcelBlob(extracted)
+      return await createExcelBlob(extracted)
     },
     catch: (cause) =>
       new PdfToExcelError({

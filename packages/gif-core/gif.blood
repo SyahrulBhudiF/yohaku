@@ -202,20 +202,36 @@ pub struct GifStream {
     indexed: Vec<u8>
     palette: Vec<u8>
     output: Vec<u8>
+    max_output_bytes: u64
     finished: bool
 }
 
 @overflow(wrap)
 pub fn GifStream.new(width: u32, height: u32, max_colors: u32) -> GifStream fails { Error } {
+    GifStream.new_with_limits(
+        width, height, max_colors,
+        MAX_GIF_SIDE, MAX_GIF_PIXELS, MAX_GIF_OUTPUT_BYTES,
+    )?
+}
+
+@overflow(wrap)
+pub fn GifStream.new_with_limits(
+    width: u32,
+    height: u32,
+    max_colors: u32,
+    max_side: u64,
+    max_pixels: u64,
+    max_output_bytes: u64,
+) -> GifStream fails { Error } {
     let w: u64 = width.to_u64()
     let h: u64 = height.to_u64()
 
-    if w == 0 || h == 0 || w > MAX_GIF_SIDE || h > MAX_GIF_SIDE {
+    if w == 0 || h == 0 || w > max_side || h > max_side {
         fail .InvalidDimensions
     }
 
     let pixels: u64 = w * h
-    if pixels > MAX_GIF_PIXELS {
+    if pixels > max_pixels {
         fail .InvalidPixelCount
     }
 
@@ -259,6 +275,7 @@ pub fn GifStream.new(width: u32, height: u32, max_colors: u32) -> GifStream fail
         indexed: Vec.with_capacity(pixels),
         palette: Vec.with_capacity(colors * 3),
         output,
+        max_output_bytes,
         finished: false,
     }
 }
@@ -268,6 +285,101 @@ pub fn GifStream.finalize(mut s: GifStream) {
         s.output.push(0x3b)
         s.finished = true
     }
+}
+
+@overflow(wrap)
+fn write_gif_header(mut output: Vec<u8>, width: u16, height: u16, looping: bool) {
+    output.push(0x47)
+    output.push(0x49)
+    output.push(0x46)
+    output.push(0x38)
+    output.push(0x39)
+    output.push(0x61)
+    push_le16(mut output, width)
+    push_le16(mut output, height)
+    output.push(0x70)
+    output.push(0)
+    output.push(0)
+
+    if looping {
+        output.push(0x21)
+        output.push(0xff)
+        output.push(0x0b)
+        output.push_str("NETSCAPE2.0")
+        output.push(3)
+        output.push(1)
+        push_le16(mut output, 0)
+        output.push(0)
+    }
+}
+
+/// Encodes one RGBA image as a GIF89a with a Wu-quantized global palette.
+@overflow(wrap)
+pub fn encode_static_gif(width: u32, height: u32, max_colors: u32, rgba: [u8]) -> Vec<u8> fails { Error } {
+    let w: u64 = width.to_u64()
+    let h: u64 = height.to_u64()
+
+    if w == 0 || h == 0 || w > MAX_IMAGE_GIF_SIDE || h > MAX_IMAGE_GIF_SIDE {
+        fail .InvalidDimensions
+    }
+
+    let pixels: u64 = w * h
+    if pixels > MAX_IMAGE_GIF_PIXELS {
+        fail .InvalidPixelCount
+    }
+
+    if rgba.len() != pixels * 4u64 {
+        fail .FrameSize
+    }
+
+    let colors: u64 = if max_colors.to_u64() < MIN_GIF_COLORS {
+        MIN_GIF_COLORS
+    } else if max_colors.to_u64() > MAX_GIF_COLORS {
+        MAX_GIF_COLORS
+    } else {
+        max_colors.to_u64()
+    }
+    let output_cap: u64 = if pixels < 262_144 { pixels } else { 262_144 }
+    let output: Vec<u8> = Vec.with_capacity(output_cap)
+
+    write_gif_header(mut output, width.to_u16(), height.to_u16(), false)
+
+    let quantizer = WuQuantizer.new()
+    let empty: [u8] = []
+    quantizer.collect_histogram(rgba, w, h, 0u64, w - 1u64, 0u64, h - 1u64, false, empty)
+
+    let palette: Vec<u8> = Vec.with_capacity(colors * 3u64)
+    let _ = quantizer.build_palette(colors, mut palette)
+
+    let pal_len: u64 = palette.len()
+    let pal: [u8; 772] = [0u8; 772]
+    std.slice.copy_bytes(mut pal[0u64..pal_len], palette.view_of())
+    let lut = quantizer.lut.slice_mut(0u64, LUT_LEN)
+    let indexed: Vec<u8> = Vec.with_capacity(pixels)
+    let src: u64 = 0
+    let src_end: u64 = pixels * 4u64
+    while src < src_end {
+        let px: u32 = std.bytes.load_u32_le(rgba, src)
+        let r: u8 = (px & 0xffu32).to_u8()
+        let g: u8 = ((px >> 8u32) & 0xffu32).to_u8()
+        let b: u8 = ((px >> 16u32) & 0xffu32).to_u8()
+        indexed.push(lut[rgb555_key(r, g, b)])
+        src += 4u64
+    }
+
+    write_frame_bytes(
+        mut output,
+        width.to_u16(),
+        height.to_u16(),
+        0u16,
+        0u16,
+        pal[0u64..pal_len],
+        .None,
+        0u16,
+        indexed.view_of(),
+    )
+    output.push(0x3b)
+    output
 }
 
 @overflow(wrap)
@@ -292,7 +404,7 @@ pub fn GifStream.write_frame(mut s: GifStream, rgba: [u8], delay_cs: u32) -> () 
 
     s.frame_count += 1
 
-    if s.output.len() > MAX_GIF_OUTPUT_BYTES {
+    if s.output.len() > s.max_output_bytes {
         fail .TooLarge
     }
 }

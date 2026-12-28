@@ -4,6 +4,8 @@ import { fileURLToPath } from "node:url"
 import { simd } from "wasm-feature-detect"
 
 import { initOptimizePng } from "@/libs/utils/image-codec/oxipng"
+import { initGifCore } from "./gif-core"
+import { initPdfImage } from "./pdf-image"
 
 // The codecs expect a browser `ImageData`; Node only has the wasm modules.
 if (typeof globalThis.ImageData === "undefined") {
@@ -28,6 +30,8 @@ const compileWasm = async (specifier: string) =>
  * compiled module before the processor lazily imports it.
  */
 export const initImageCodecs = async () => {
+  initGifCore()
+  initPdfImage()
   const pngModule = await compileWasm("@jsquash/png/codec/pkg/squoosh_png_bg.wasm")
   const webpEncoder = (await simd())
     ? "@jsquash/webp/codec/enc/webp_enc_simd.wasm"

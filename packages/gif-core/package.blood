@@ -7,5 +7,5 @@ Package {
     entry: "gif_core.root"
     caps: []
     test_caps: []
-    ffi: Ffi { symbols: ["gif_encoder_new", "gif_encoder_write_frame", "gif_encoder_finish", "gif_encoder_free", "gif_core_root"] }
+    ffi: Ffi { symbols: ["gif_encoder_new", "gif_encoder_new_large", "gif_encoder_write_frame", "gif_encoder_finish", "gif_encoder_free", "gif_encode_image", "gif_decoder_new", "gif_decoder_size", "gif_decoder_frames", "gif_decoder_delay", "gif_decoder_next", "gif_decoder_free", "gif_core_root"] }
 }

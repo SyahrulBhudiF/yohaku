@@ -1,0 +1,132 @@
+namespace pdf_image_core;
+
+priv fn params(width: u32, height: u32, rgb: bool) -> Params {
+    Params {
+        compressed: false,
+        width,
+        height,
+        rgb,
+        predictor: 1u32,
+        colors: if rgb { 3u32 } else { 1u32 },
+        columns: width,
+        bits: 8u32,
+        has_palette: false,
+        hival: 0u32,
+    }
+}
+
+test "converts raw gray and rgb pixels to rgba" {
+    let out: Vec<u8> = Vec.filled(4u64 * 4u64, 0u8)
+    let dst = out.slice_mut(0u64, 16u64)
+    let result = decode_to_rgba(b"\x10\x20\x30\x40", params(2u32, 2u32, false), b"", mut dst)?
+    assert result == 16u64
+    assert out[0] == 0x10u8
+    assert out[3] == 255u8
+    assert out[12] == 0x40u8
+    assert out[15] == 255u8
+
+    let rgb_out: Vec<u8> = Vec.filled(2u64 * 4u64, 0u8)
+    let rgb_dst = rgb_out.slice_mut(0u64, 8u64)
+    let rgb_result = decode_to_rgba(b"\x01\x02\x03\x04\x05\x06", params(2u32, 1u32, true), b"", mut rgb_dst)?
+    assert rgb_result == 8u64
+    assert rgb_out[0] == 1u8
+    assert rgb_out[1] == 2u8
+    assert rgb_out[2] == 3u8
+    assert rgb_out[3] == 255u8
+    assert rgb_out[4] == 4u8
+    assert rgb_out[7] == 255u8
+}
+
+test "expands indexed palettes" {
+    let p = Params {
+        compressed: false,
+        width: 2u32,
+        height: 1u32,
+        rgb: true,
+        predictor: 1u32,
+        colors: 1u32,
+        columns: 2u32,
+        bits: 8u32,
+        has_palette: true,
+        hival: 1u32,
+    }
+    let out: Vec<u8> = Vec.filled(8u64, 0u8)
+    let dst = out.slice_mut(0u64, 8u64)
+    let result = decode_to_rgba(b"\x01\x05", p, b"\x0a\x0b\x0c\x20\x30\x40", mut dst)?
+    assert result == 8u64
+    assert out[0] == 0x20u8
+    assert out[1] == 0x30u8
+    assert out[2] == 0x40u8
+    assert out[4] == 0x20u8
+}
+
+test "inflates zlib streams and undoes png filters" {
+    let raw = b"\x01\x02\x03\x04\x05\x06"
+    let compressed = std.compress.deflate.deflate_zlib_level(raw, 6u8)
+    let p = Params {
+        compressed: true,
+        width: 2u32,
+        height: 1u32,
+        rgb: true,
+        predictor: 1u32,
+        colors: 3u32,
+        columns: 2u32,
+        bits: 8u32,
+        has_palette: false,
+        hival: 0u32,
+    }
+    let out: Vec<u8> = Vec.filled(8u64, 0u8)
+    let dst = out.slice_mut(0u64, 8u64)
+    let result = decode_to_rgba(compressed.view_of(), p, b"", mut dst)?
+    assert result == 8u64
+    assert out[0] == 1u8
+    assert out[6] == 6u8
+
+    // Two RGB pixels per row, PNG Sub filter: first row raw, second row deltas.
+    let filtered = b"\x00\x01\x02\x03\x04\x05\x06\x01\x02\x03\x04\x03\x03\x03"
+    let png = Params {
+        compressed: false,
+        width: 2u32,
+        height: 2u32,
+        rgb: true,
+        predictor: 12u32,
+        colors: 3u32,
+        columns: 2u32,
+        bits: 8u32,
+        has_palette: false,
+        hival: 0u32,
+    }
+    let out2: Vec<u8> = Vec.filled(16u64, 0u8)
+    let dst2 = out2.slice_mut(0u64, 16u64)
+    let result2 = decode_to_rgba(filtered, png, b"", mut dst2)?
+    assert result2 == 16u64
+    assert out2[0] == 1u8
+    assert out2[4] == 4u8
+    assert out2[8] == 2u8
+    assert out2[12] == 5u8
+}
+
+test "rejects unsupported predictors and truncated input" {
+    let p = Params {
+        compressed: false,
+        width: 2u32,
+        height: 1u32,
+        rgb: true,
+        predictor: 7u32,
+        colors: 3u32,
+        columns: 2u32,
+        bits: 8u32,
+        has_palette: false,
+        hival: 0u32,
+    }
+    let out: Vec<u8> = Vec.filled(8u64, 0u8)
+    let dst = out.slice_mut(0u64, 8u64)
+    assert (try decode_to_rgba(b"\x01\x02\x03\x04\x05\x06", p, b"", mut dst)).err()
+        is .Some(Error.UnsupportedPredictor)
+
+    let ok = params(2u32, 1u32, true)
+    let short: Vec<u8> = Vec.filled(8u64, 0u8)
+    let short_dst = short.slice_mut(0u64, 8u64)
+    assert (try decode_to_rgba(b"\x01\x02", ok, b"", mut short_dst)).err()
+        is .Some(Error.Truncated)
+}

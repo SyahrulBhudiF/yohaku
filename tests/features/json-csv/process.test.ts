@@ -1,6 +1,9 @@
-import { describe, expect, it } from "vitest"
+import { beforeAll, describe, expect, it } from "vitest"
 
 import { convertJsonCsv } from "@/features/json-csv/process"
+import { initTabularCore } from "../../support/tabular"
+
+beforeAll(initTabularCore)
 
 const jsonFile = (content: unknown) =>
   new File([JSON.stringify(content)], "people.json", { type: "application/json" })

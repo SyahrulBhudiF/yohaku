@@ -2,10 +2,13 @@ namespace gif_core;
 
 pub const MAX_GIF_SIDE: u64 = 480
 pub const MAX_GIF_PIXELS: u64 = 230_400
+pub const MAX_IMAGE_GIF_SIDE: u64 = 8_192
+pub const MAX_IMAGE_GIF_PIXELS: u64 = 24_000_000
 pub const MAX_GIF_COLORS: u64 = 256
 pub const MIN_GIF_COLORS: u64 = 2
 pub const DEFAULT_GIF_COLORS: u64 = 128
 pub const MAX_GIF_OUTPUT_BYTES: u64 = 64 * 1024 * 1024
+pub const MAX_IMAGE_GIF_OUTPUT_BYTES: u64 = 128 * 1024 * 1024
 
 priv const SIDE: u64 = 33
 priv const HIST_LEN: u64 = SIDE * SIDE * SIDE
@@ -34,7 +37,7 @@ priv const F_2: u64 = 4
 priv const CLEAR_BOX_LIMIT: u64 = 4096
 
 /// Interleaved histogram cell. Weight and channel sums stay within i32 for the
-/// 230,400-pixel limit; the squared-term sum needs i64.
+/// 24,000,000-pixel image limit; the squared-term sum needs i64.
 @derive(Copy)
 priv struct HistBin {
     v: [i32; 4]
@@ -158,7 +161,7 @@ pub fn WuQuantizer.collect_histogram(
     prev: [u8],
 )
     requires rgba.len() == width * height * 4u64
-    && prev.len() >= width * height * 3u64 + 1u64
+    && (!skip_unchanged || prev.len() >= width * height * 3u64 + 1u64)
     && min_x <= max_x && max_x < width && min_y <= max_y && max_y < height
 {
     let bins = q.bins.slice_mut(0u64, HIST_LEN)

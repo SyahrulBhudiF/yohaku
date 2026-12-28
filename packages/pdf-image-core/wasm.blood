@@ -1,0 +1,78 @@
+namespace pdf_image_core;
+
+@overflow(wrap)
+@export("decode_pdf_image")
+pub fn decode_pdf_image_export(
+    contents: [u8],
+    compressed: u32,
+    width: u32,
+    height: u32,
+    rgb: u32,
+    predictor: u32,
+    colors: u32,
+    columns: u32,
+    bits: u32,
+    has_palette: u32,
+    hival: u32,
+    palette: [u8],
+    mut output: [u8],
+) -> u64 {
+    let w: u64 = width.to_u64()
+    let h: u64 = height.to_u64()
+    if w == 0u64 || h == 0u64 || w > std.u64.MAX / h {
+        return 6u64 << 32u64
+    }
+    let pixels: u64 = w * h
+    if pixels > MAX_PIXELS {
+        return 5u64 << 32u64
+    }
+    let needed: u64 = pixels * 4u64
+    if needed > output.len() {
+        return (1u64 << 32u64) | needed
+    }
+
+    let params = Params {
+        compressed: compressed != 0u32,
+        width,
+        height,
+        rgb: rgb != 0u32,
+        predictor,
+        colors,
+        columns,
+        bits,
+        has_palette: has_palette != 0u32,
+        hival,
+    }
+
+    decode_to_rgba(contents, params, palette, mut output) catch {
+        Error.InvalidDimensions => return 6u64 << 32u64,
+        Error.UnsupportedPredictor => return 2u64 << 32u64,
+        Error.InflateFailed => return 3u64 << 32u64,
+        Error.Truncated => return 4u64 << 32u64,
+        Error.TooLarge => return 5u64 << 32u64,
+        Error.InvalidPalette => return 6u64 << 32u64,
+    }
+}
+
+@export("pdf_image_root")
+pub fn root(flag: u32) -> u32 {
+    if flag == 0x5044_4649 {
+        let out: [u8; 4] = [0u8; 4]
+        let _ = decode_pdf_image_export(
+            b"\x00",
+            0u32,
+            1u32,
+            1u32,
+            0u32,
+            1u32,
+            1u32,
+            1u32,
+            8u32,
+            0u32,
+            0u32,
+            b"",
+            mut out,
+        )
+    }
+    0x5044_4649
+}

@@ -17,6 +17,7 @@ import {
 
 import { MAX_IMAGE_PIXELS } from "@/libs/schemas/image"
 import { encodeJpeg } from "@/libs/utils/image-codec/encode"
+import { decodePdfImage } from "@/libs/utils/pdf-image-wasm"
 
 export interface PdfImageRecompressionResult {
   readonly bytes: Uint8Array<ArrayBuffer>
@@ -388,193 +389,6 @@ const hasIdentityDecode = (dict: PDFDict, colorSpace: ResolvedColorSpace): boole
   return true
 }
 
-const paeth = (left: number, up: number, upLeft: number) => {
-  const estimate = left + up - upLeft
-  const leftDistance = Math.abs(estimate - left)
-  const upDistance = Math.abs(estimate - up)
-  const upLeftDistance = Math.abs(estimate - upLeft)
-
-  if (leftDistance <= upDistance && leftDistance <= upLeftDistance) {
-    return left
-  }
-
-  return upDistance <= upLeftDistance ? up : upLeft
-}
-
-const undoPredictor = (
-  data: Uint8Array,
-  width: number,
-  height: number,
-  components: number,
-  parms: PdfImageDecodeParms | undefined,
-): Uint8Array | null => {
-  const predictor = parms?.predictor ?? 1
-
-  if (predictor === 1) {
-    return data
-  }
-
-  const colors = parms?.colors ?? components
-  const columns = parms?.columns ?? width
-  const bits = parms?.bits ?? 8
-
-  if (bits !== 8 || colors !== components || columns !== width) {
-    return null
-  }
-
-  const rowBytes = width * components
-
-  if (predictor === 2) {
-    if (data.length < rowBytes * height) {
-      return null
-    }
-
-    const output = new Uint8Array(rowBytes * height)
-
-    for (let y = 0; y < height; y++) {
-      const rowStart = y * rowBytes
-
-      for (let x = 0; x < width; x++) {
-        for (let channel = 0; channel < components; channel++) {
-          const index = rowStart + x * components + channel
-          const left = x > 0 ? output[index - components]! : 0
-
-          output[index] = (data[index]! + left) & 0xff
-        }
-      }
-    }
-
-    return output
-  }
-
-  if (predictor >= 10 && predictor <= 15) {
-    const stride = rowBytes + 1
-
-    if (data.length < stride * height) {
-      return null
-    }
-
-    const output = new Uint8Array(rowBytes * height)
-
-    for (let y = 0; y < height; y++) {
-      const filter = data[y * stride]!
-      const source = y * stride + 1
-      const target = y * rowBytes
-      const previous = target - rowBytes
-
-      for (let x = 0; x < rowBytes; x++) {
-        const raw = data[source + x]!
-        const left = x >= components ? output[target + x - components]! : 0
-        const up = y > 0 ? output[previous + x]! : 0
-        const upLeft = y > 0 && x >= components ? output[previous + x - components]! : 0
-        let value: number
-
-        switch (filter) {
-          case 0:
-            value = raw
-            break
-          case 1:
-            value = raw + left
-            break
-          case 2:
-            value = raw + up
-            break
-          case 3:
-            value = raw + ((left + up) >> 1)
-            break
-          case 4:
-            value = raw + paeth(left, up, upLeft)
-            break
-          default:
-            return null
-        }
-
-        output[target + x] = value & 0xff
-      }
-    }
-
-    return output
-  }
-
-  return null
-}
-
-const toImageData = (
-  raw: Uint8Array,
-  width: number,
-  height: number,
-  color: PdfImageColor,
-  palette: PdfImagePalette | undefined,
-): ImageData | null => {
-  const pixels = width * height
-
-  if (palette) {
-    if (raw.length < pixels) {
-      return null
-    }
-
-    const rgba = new Uint8ClampedArray(pixels * 4)
-    const { hival, lookup } = palette
-
-    if (color === "rgb") {
-      for (let index = 0; index < pixels; index++) {
-        const entry = raw[index]! > hival ? hival : raw[index]!
-        const source = entry * 3
-        const target = index * 4
-
-        rgba[target] = lookup[source]!
-        rgba[target + 1] = lookup[source + 1]!
-        rgba[target + 2] = lookup[source + 2]!
-        rgba[target + 3] = 255
-      }
-    } else {
-      for (let index = 0; index < pixels; index++) {
-        const entry = raw[index]! > hival ? hival : raw[index]!
-        const value = lookup[entry]!
-        const target = index * 4
-
-        rgba[target] = value
-        rgba[target + 1] = value
-        rgba[target + 2] = value
-        rgba[target + 3] = 255
-      }
-    }
-
-    return new ImageData(rgba, width, height)
-  }
-
-  const components = color === "rgb" ? 3 : 1
-
-  if (raw.length < pixels * components) {
-    return null
-  }
-
-  const rgba = new Uint8ClampedArray(pixels * 4)
-
-  if (color === "rgb") {
-    for (let index = 0, offset = 0; index < pixels; index++, offset += 3) {
-      const target = index * 4
-
-      rgba[target] = raw[offset]!
-      rgba[target + 1] = raw[offset + 1]!
-      rgba[target + 2] = raw[offset + 2]!
-      rgba[target + 3] = 255
-    }
-  } else {
-    for (let index = 0; index < pixels; index++) {
-      const value = raw[index]!
-      const target = index * 4
-
-      rgba[target] = value
-      rgba[target + 1] = value
-      rgba[target + 2] = value
-      rgba[target + 3] = 255
-    }
-  }
-
-  return new ImageData(rgba, width, height)
-}
-
 const inflateBytes = (contents: Uint8Array): Uint8Array | null => {
   try {
     return unzlibSync(contents)
@@ -651,16 +465,17 @@ const decodeTaskImage = async (task: PdfImageTask): Promise<ImageData | null> =>
   }
 
   if (last === undefined || last === "FlateDecode") {
-    const raw = last === "FlateDecode" ? inflateBytes(contents) : contents
+    const rgba = await decodePdfImage({
+      contents,
+      compressed: last === "FlateDecode",
+      width,
+      height,
+      color,
+      ...(decodeParms === undefined ? {} : { decodeParms }),
+      ...(palette === undefined ? {} : { palette }),
+    })
 
-    if (!raw) {
-      return null
-    }
-
-    const components = palette ? 1 : color === "rgb" ? 3 : 1
-    const pixels = undoPredictor(raw, width, height, components, decodeParms)
-
-    return pixels ? toImageData(pixels, width, height, color, palette) : null
+    return rgba ? new ImageData(rgba, width, height) : null
   }
 
   return null

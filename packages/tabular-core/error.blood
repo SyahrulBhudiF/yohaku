@@ -1,0 +1,26 @@
+namespace tabular_core;
+
+@derive(Copy, Eq, Show)
+pub enum Error {
+    InvalidUtf8
+    CsvUnclosedQuote
+    CsvNoHeader
+    CsvDuplicateHeader
+    CsvRowTooManyColumns
+    JsonInvalid
+    JsonNotArray
+    JsonEmptyArray
+    JsonItemNotObject
+    JsonNoFields
+    JsonBadShape
+    InvalidWorkbook
+    NoSheets
+    SheetNotFound
+    TooLarge
+    ZipFailed
+    TooManyRows
+    TooManyColumns
+}
+
+pub const MAX_ROWS: u64 = 90_000
+pub const MAX_COLUMNS: u64 = 1_024

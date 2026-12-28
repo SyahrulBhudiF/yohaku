@@ -1,0 +1,467 @@
+namespace tabular_core;
+
+pub struct SheetOut {
+    name: str
+    table: Table
+}
+
+fn push_decimal(mut out: Vec<u8>, value: u64) {
+    let temp = std.bytes.Bytes.new()
+    temp.push_u64(value)
+    out.push_bytes(temp.view_of())
+}
+
+pub fn xml_escape(mut out: Vec<u8>, value: [u8]) {
+    let i: u64 = 0u64
+    while i < value.len {
+        let b: u8 = value[i]
+        if b == 0x26u8 {
+            out.push_str("&amp;")
+        } else if b == 0x3cu8 {
+            out.push_str("&lt;")
+        } else if b == 0x3eu8 {
+            out.push_str("&gt;")
+        } else if b == 0x22u8 {
+            out.push_str("&quot;")
+        } else if b == 0x27u8 {
+            out.push_str("&apos;")
+        } else if b < 0x20u8 && b != 0x09u8 && b != 0x0au8 && b != 0x0du8 {
+            out.push(0x20u8)
+        } else {
+            out.push(b)
+        }
+        i += 1u64
+    }
+}
+
+fn is_digit(b: u8) -> bool {
+    b >= 0x30u8 && b <= 0x39u8
+}
+
+pub fn is_numeric_cell(value: [u8]) -> bool {
+    let n: u64 = value.len
+    if n == 0u64 {
+        return false
+    }
+    let i: u64 = 0u64
+    if value[0] == 0x2bu8 || value[0] == 0x2du8 {
+        i = 1u64
+    }
+    let digits_before: u64 = 0u64
+    while i < n && is_digit(value[i]) {
+        digits_before += 1u64
+        i += 1u64
+    }
+    let digits_after: u64 = 0u64
+    if i < n && value[i] == 0x2eu8 {
+        i += 1u64
+        while i < n && is_digit(value[i]) {
+            digits_after += 1u64
+            i += 1u64
+        }
+    }
+    if digits_before == 0u64 && digits_after == 0u64 {
+        return false
+    }
+    if i < n && (value[i] == 0x65u8 || value[i] == 0x45u8) {
+        i += 1u64
+        if i < n && (value[i] == 0x2bu8 || value[i] == 0x2du8) {
+            i += 1u64
+        }
+        let exponent_digits: u64 = 0u64
+        while i < n && is_digit(value[i]) {
+            exponent_digits += 1u64
+            i += 1u64
+        }
+        if exponent_digits == 0u64 {
+            return false
+        }
+    }
+    i == n
+}
+
+fn push_col_letters(mut out: Vec<u8>, col: u64) {
+    let buffer: [u8; 8] = [0u8; 8]
+    let count: u64 = 0u64
+    let value: u64 = col + 1u64
+    let mut_value: u64 = value
+    while mut_value > 0u64 && count < 8u64 {
+        let rem: u64 = (mut_value - 1u64) % 26u64
+        buffer[count] = 0x41u8 + rem.to_u8()
+        count += 1u64
+        mut_value = (mut_value - 1u64) / 26u64
+    }
+    while count > 0u64 {
+        count -= 1u64
+        out.push(buffer[count])
+    }
+}
+
+fn write_inline_string(mut out: Vec<u8>, row: u64, col: u64, value: [u8]) {
+    out.push_str("<c r=\"")
+    push_col_letters(mut out, col)
+    push_decimal(mut out, row + 1u64)
+    out.push(0x22u8)
+    if value.len == 0u64 {
+        out.push_str(" t=\"inlineStr\"><is><t></t></is></c>")
+    } else {
+        out.push_str(" t=\"inlineStr\"><is><t xml:space=\"preserve\">")
+        xml_escape(mut out, value)
+        out.push_str("</t></is></c>")
+    }
+}
+
+fn write_cell(mut out: Vec<u8>, row: u64, col: u64, value: [u8], kind: u8) {
+    if kind == 3u8 {
+        out.push_str("<c r=\"")
+        push_col_letters(mut out, col)
+        push_decimal(mut out, row + 1u64)
+        out.push_str("\" t=\"b\"><v>")
+        out.push_str(if value.len > 0u64 && value[0] == 0x74u8 { "1" } else { "0" })
+        out.push_str("</v></c>")
+        return
+    }
+
+    if kind == 1u8 {
+        write_inline_string(mut out, row, col, value)
+        return
+    }
+
+    if (kind == 2u8 || kind == 0u8) && value.len > 0u64 && is_numeric_cell(value) {
+        out.push_str("<c r=\"")
+        push_col_letters(mut out, col)
+        push_decimal(mut out, row + 1u64)
+        out.push_str("\"><v>")
+        xml_escape(mut out, value)
+        out.push_str("</v></c>")
+        return
+    }
+
+    write_inline_string(mut out, row, col, value)
+}
+
+fn cell_text_len(value: [u8]) -> u64 {
+    let s = std.text.from_utf8_slice(value) catch {
+        std.Malformed { .. } => return value.len,
+    }
+    std.text.char_count(s)
+}
+
+fn write_cols_xml(mut out: Vec<u8>, table: Table) {
+    let cols_count: u64 = 0u64
+    let r: u64 = 0u64
+    while r < table.row_count() {
+        let count: u64 = table.cell_count(r)
+        if count > cols_count {
+            cols_count = count
+        }
+        r += 1u64
+    }
+    if cols_count == 0u64 {
+        return
+    }
+    let widths: Vec<u64> = Vec.filled(cols_count, 12u64)
+    r = 0u64
+    while r < table.row_count() {
+        let c: u64 = 0u64
+        let count: u64 = table.cell_count(r)
+        while c < count {
+            let width: u64 = cell_text_len(table.cell(r, c)) + 2u64
+            if width > widths[c] {
+                widths[c] = if width > 48u64 { 48u64 } else { width }
+            }
+            c += 1u64
+        }
+        r += 1u64
+    }
+    out.push_str("<cols>")
+    let c: u64 = 0u64
+    while c < cols_count {
+        out.push_str("<col min=\"")
+        push_decimal(mut out, c + 1u64)
+        out.push_str("\" max=\"")
+        push_decimal(mut out, c + 1u64)
+        out.push_str("\" width=\"")
+        push_decimal(mut out, widths[c])
+        out.push_str(".832031")
+        out.push_str("\" customWidth=\"1\"/>")
+        c += 1u64
+    }
+    out.push_str("</cols>")
+}
+
+fn write_sheet_xml(table: Table) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(table.arena.len() + table.cells.len() * 32u64 + 256u64)
+    out.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>")
+    out.push_str("<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">")
+    write_cols_xml(mut out, table)
+    out.push_str("<sheetData>")
+
+    let row: u64 = 0u64
+    while row < table.row_count() {
+        out.push_str("<row r=\"")
+        push_decimal(mut out, row + 1u64)
+        out.push_str("\">")
+        let cols: u64 = table.cell_count(row)
+        let col: u64 = 0u64
+        while col < cols {
+            write_cell(mut out, row, col, table.cell(row, col), table.cell_kind(row, col))
+            col += 1u64
+        }
+        out.push_str("</row>")
+        row += 1u64
+    }
+
+    out.push_str("</sheetData></worksheet>")
+    out
+}
+
+fn put_part(mut archive: zip.Archive, path: str, bytes: [u8]) fails { Error } {
+    try {
+        archive.put(path, bytes, .Deflated)?
+    } catch {
+        _ => fail .ZipFailed,
+    }
+}
+
+@overflow(wrap)
+pub fn write_xlsx(sheets: Vec<SheetOut>) -> Vec<u8> fails { Error } {
+    if sheets.len() == 0u64 {
+        fail .NoSheets
+    }
+
+    let archive = zip.Archive.new()
+    let content_types: Vec<u8> = Vec.new()
+    content_types.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>")
+    content_types.push_str("<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">")
+    content_types.push_str("<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>")
+    content_types.push_str("<Default Extension=\"xml\" ContentType=\"application/xml\"/>")
+    content_types.push_str("<Override PartName=\"/xl/workbook.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml\"/>")
+    content_types.push_str("<Override PartName=\"/xl/styles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml\"/>")
+
+    let workbook: Vec<u8> = Vec.new()
+    workbook.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>")
+    workbook.push_str("<workbook xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><sheets>")
+
+    let rels: Vec<u8> = Vec.new()
+    rels.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>")
+    rels.push_str("<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">")
+
+    let i: u64 = 0u64
+    let sheet_count: u64 = sheets.len()
+    for sheet in sheets {
+        let index: u64 = i + 1u64
+        let path = std.bytes.Bytes.new()
+        path.push_str("xl/worksheets/sheet")
+        path.push_u64(index)
+        path.push_str(".xml")
+        let path_str = std.text.from_utf8_slice(path.view_of()) catch {
+            std.Malformed { .. } => fail .InvalidUtf8,
+        }
+        let sheet_xml = write_sheet_xml(sheet.table)
+        put_part(mut archive, path_str, sheet_xml.view_of())?
+
+        content_types.push_str("<Override PartName=\"/xl/worksheets/sheet")
+        push_decimal(mut content_types, index)
+        content_types.push_str(".xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/>")
+
+        workbook.push_str("<sheet name=\"")
+        xml_escape(mut workbook, sheet.name)
+        workbook.push_str("\" sheetId=\"")
+        push_decimal(mut workbook, index)
+        workbook.push_str("\" r:id=\"rId")
+        push_decimal(mut workbook, index)
+        workbook.push_str("\"/>")
+
+        rels.push_str("<Relationship Id=\"rId")
+        push_decimal(mut rels, index)
+        rels.push_str("\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/sheet")
+        push_decimal(mut rels, index)
+        rels.push_str(".xml\"/>")
+        i += 1u64
+    }
+
+    let styles_id: u64 = sheet_count + 1u64
+    rels.push_str("<Relationship Id=\"rId")
+    push_decimal(mut rels, styles_id)
+    rels.push_str("\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles\" Target=\"styles.xml\"/>")
+    rels.push_str("</Relationships>")
+    workbook.push_str("</sheets></workbook>")
+    content_types.push_str("</Types>")
+
+    let root_rels = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"xl/workbook.xml\"/></Relationships>"
+    let styles = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><styleSheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><fonts count=\"1\"><font><sz val=\"11\"/><name val=\"Calibri\"/></font></fonts><fills count=\"2\"><fill><patternFill patternType=\"none\"/></fill><fill><patternFill patternType=\"gray125\"/></fill></fills><borders count=\"1\"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/></cellStyleXfs><cellXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/></cellXfs><cellStyles count=\"1\"><cellStyle name=\"Normal\" xfId=\"0\" builtinId=\"0\"/></cellStyles></styleSheet>"
+
+    put_part(mut archive, "[Content_Types].xml", content_types.view_of())?
+    put_part(mut archive, "_rels/.rels", root_rels)?
+    put_part(mut archive, "xl/workbook.xml", workbook.view_of())?
+    put_part(mut archive, "xl/_rels/workbook.xml.rels", rels.view_of())?
+    put_part(mut archive, "xl/styles.xml", styles)?
+    zip.Archive.to_bytes(archive)
+}
+
+@overflow(wrap)
+pub fn csv_to_xlsx(input: [u8], sheet_name: [u8]) -> Vec<u8> fails { Error } {
+    let table = parse_csv(input)?
+    std.bytes.validate_utf8(sheet_name) catch {
+        std.Malformed { .. } => fail .InvalidUtf8,
+    }
+    let name: str = if sheet_name.len == 0u64 {
+        "Sheet1"
+    } else {
+        std.text.from_utf8_slice(sheet_name) catch {
+            std.Malformed { .. } => fail .InvalidUtf8,
+        }
+    }
+    let sheets: Vec<SheetOut> = Vec.with_capacity(1u64)
+    sheets.push(SheetOut { name, table })
+    write_xlsx(sheets)?
+}
+
+fn write_cursor_cell(mut out: Vec<u8>, cursor: std.json.Cursor) -> u8 {
+    let kind = cursor.kind() catch {
+        std.json.Bad { .. } => return 0u8,
+    }
+    match kind {
+        .Null => return 1u8,
+        .Bool => {
+            let value = cursor.as_bool() catch {
+                std.json.Bad { .. } => return 0u8,
+            }
+            out.push_str(if value { "true" } else { "false" })
+            return 3u8
+        },
+        .Number => {
+            let raw = cursor.raw() catch {
+                std.json.Bad { .. } => return 0u8,
+            }
+            out.push_bytes(raw)
+            return 2u8
+        },
+        .Str => {
+            let value = cursor.as_str() catch {
+                std.json.Bad { .. } => return 0u8,
+            }
+            out.push_str(value)
+            return 1u8
+        },
+        _ => {
+            if !write_compact_json(mut out, cursor) {
+                return 0u8
+            }
+        },
+    }
+    1u8
+}
+
+@overflow(wrap)
+pub fn json_to_xlsx(input: [u8]) -> Vec<u8> fails { Error } {
+    let root = std.json.Cursor.new(input)
+    let root_kind = root.kind() catch {
+        std.json.Bad { .. } => fail .JsonInvalid,
+    }
+    if root_kind != .Array {
+        fail .JsonBadShape
+    }
+
+    let sheets: Vec<SheetOut> = Vec.new()
+    let iterator = root
+    loop {
+        let next = iterator.next_elem() catch {
+            std.json.Bad { .. } => fail .JsonInvalid,
+        }
+        match next {
+            .None => break,
+            .Some(element) => {
+                let kind = element.kind() catch {
+                    std.json.Bad { .. } => fail .JsonInvalid,
+                }
+                if kind != .Object {
+                    fail .JsonBadShape
+                }
+                let name: str = "Sheet"
+                let rows_cursor: Option<std.json.Cursor> = .None
+                let fields = element
+                loop {
+                    let next_field = fields.next_field() catch {
+                        std.json.Bad { .. } => fail .JsonInvalid,
+                    }
+                    match next_field {
+                        .None => break,
+                        .Some(field) => {
+                            let key = unescape_json_key(field.key_raw) ?? Vec.new()
+                            if std.bytes.eq(key.view_of(), b"name") {
+                                name = field.value.as_str() catch {
+                                    std.json.Bad { .. } => fail .JsonBadShape,
+                                }
+                            } else if std.bytes.eq(key.view_of(), b"rows") {
+                                rows_cursor = .Some(field.value)
+                            }
+                        },
+                    }
+                }
+
+                let table = Table.new()
+                match rows_cursor {
+                    .None => fail .JsonBadShape,
+                    .Some(rows) => {
+                        let rows_kind = rows.kind() catch {
+                            std.json.Bad { .. } => fail .JsonInvalid,
+                        }
+                        if rows_kind != .Array {
+                            fail .JsonBadShape
+                        }
+                        let row_iter = rows
+                        loop {
+                            let next_row = row_iter.next_elem() catch {
+                                std.json.Bad { .. } => fail .JsonInvalid,
+                            }
+                            match next_row {
+                                .None => break,
+                                .Some(row_cursor) => {
+                                    let row_kind = row_cursor.kind() catch {
+                                        std.json.Bad { .. } => fail .JsonInvalid,
+                                    }
+                                    if row_kind != .Array {
+                                        fail .JsonBadShape
+                                    }
+                                    let cells = row_cursor
+                                    let cell_count: u64 = 0u64
+                                    loop {
+                                        let next_cell = cells.next_elem() catch {
+                                            std.json.Bad { .. } => fail .JsonInvalid,
+                                        }
+                                        match next_cell {
+                                            .None => break,
+                                            .Some(cell_cursor) => {
+                                                let value: Vec<u8> = Vec.new()
+                                                let cell_kind: u8 = write_cursor_cell(mut value, cell_cursor)
+                                                if cell_kind == 0u8 {
+                                                    fail .JsonInvalid
+                                                }
+                                                table.push_cell_typed(value.view_of(), cell_kind)
+                                                cell_count += 1u64
+                                            },
+                                        }
+                                    }
+                                    if cell_count > 0u64 {
+                                        let start: u64 = table.cells.len() - cell_count
+                                        table.finish_row(start, cell_count, true)
+                                    }
+                                },
+                            }
+                        }
+                    },
+                }
+
+                sheets.push(SheetOut { name, table })
+            },
+        }
+    }
+
+    if sheets.len() == 0u64 {
+        fail .NoSheets
+    }
+
+    write_xlsx(sheets)?
+}

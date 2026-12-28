@@ -4,6 +4,7 @@ import { CsvExcelError } from "@/infrastructure/errors/csv-excel"
 import { fileBaseName } from "@/libs/utils/file"
 import { runEffect } from "@/infrastructure/runtime"
 import { processFileBatch, type FileBatchRunOptions } from "@/infrastructure/services/file-batch"
+import { convertCsvToXlsx, openXlsxWorkbook } from "@/libs/utils/tabular-wasm"
 import {
   CsvExcelOutputSchema,
   CsvExcelSheetsSchema,
@@ -27,11 +28,32 @@ const isSpreadsheetFile = (file: File) =>
   file.type === "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" ||
   file.type === "application/vnd.ms-excel"
 
-const readWorkbook = async (file: File) => {
+const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+const isLegacyXlsFile = (file: File) =>
+  file.name.toLowerCase().endsWith(".xls") || file.type === "application/vnd.ms-excel"
+
+const readLegacyWorkbook = async (file: File) => {
   const xlsx = await import("xlsx")
   const workbook = xlsx.read(new Uint8Array(await file.arrayBuffer()), { type: "array" })
 
   return { xlsx, workbook }
+}
+
+const readWorkbookSheets = async (file: File) => {
+  const book = await openXlsxWorkbook(new Uint8Array(await file.arrayBuffer()))
+
+  try {
+    const sheets: Array<string> = []
+
+    for (let index = 0; index < book.sheetCount; index++) {
+      sheets.push(book.sheetName(index))
+    }
+
+    return sheets
+  } finally {
+    book.free()
+  }
 }
 
 const validateFile = (file: File, mode: CsvExcelMode) =>
@@ -71,7 +93,10 @@ const readSheetsProgram = Effect.fn("CsvExcel.readSheets")(function* (file: File
   }
 
   const sheets = yield* Effect.tryPromise({
-    try: async () => (await readWorkbook(file)).workbook.SheetNames,
+    try: async () =>
+      isLegacyXlsFile(file)
+        ? (await readLegacyWorkbook(file)).workbook.SheetNames
+        : await readWorkbookSheets(file),
     catch: (cause) => new CsvExcelError({ message: "Could not read this workbook.", cause }),
   })
 
@@ -88,47 +113,79 @@ const program = Effect.fn("CsvExcel.convert")(function* (input: ConvertCsvExcelI
 
   const output = yield* Effect.tryPromise({
     try: async () => {
-      const { xlsx, workbook } = await readWorkbook(input.file)
       const base = fileBaseName(input.file.name, "spreadsheet")
-      const sheets = workbook.SheetNames
 
       if (input.mode === "csv-to-excel") {
-        const bytes = xlsx.write(workbook, { bookType: "xlsx", type: "array" })
-        const blob = new Blob([bytes], {
-          type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        })
+        const source = await input.file.text()
+        const bytes = await convertCsvToXlsx(source, "Sheet1")
+        const blob = new Blob([bytes], { type: XLSX_MIME })
 
         return {
           blob,
           fileName: `${base}.xlsx`,
           inputBytes: input.file.size,
           outputBytes: blob.size,
-          sheets,
+          sheets: ["Sheet1"],
         }
       }
 
-      const sheetName = input.sheet && sheets.includes(input.sheet) ? input.sheet : sheets[0]
+      if (isLegacyXlsFile(input.file)) {
+        const { xlsx, workbook } = await readLegacyWorkbook(input.file)
+        const sheets = workbook.SheetNames
+        const sheetName = input.sheet && sheets.includes(input.sheet) ? input.sheet : sheets[0]
 
-      if (!sheetName) {
-        throw new CsvExcelError({ message: "This workbook has no worksheets." })
+        if (!sheetName) {
+          throw new CsvExcelError({ message: "This workbook has no worksheets." })
+        }
+
+        const worksheet = workbook.Sheets[sheetName]
+
+        if (!worksheet) {
+          throw new CsvExcelError({ message: "This worksheet could not be read." })
+        }
+
+        const csv = xlsx.utils.sheet_to_csv(worksheet, { blankrows: false })
+        const blob = new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" })
+
+        return {
+          blob,
+          fileName: `${base}-${safeSheetName(sheetName)}.csv`,
+          inputBytes: input.file.size,
+          outputBytes: blob.size,
+          sheets,
+          sheet: sheetName,
+        }
       }
 
-      const worksheet = workbook.Sheets[sheetName]
+      const book = await openXlsxWorkbook(new Uint8Array(await input.file.arrayBuffer()))
 
-      if (!worksheet) {
-        throw new CsvExcelError({ message: "This worksheet could not be read." })
-      }
+      try {
+        const sheets: Array<string> = []
 
-      const csv = xlsx.utils.sheet_to_csv(worksheet, { blankrows: false })
-      const blob = new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" })
+        for (let index = 0; index < book.sheetCount; index++) {
+          sheets.push(book.sheetName(index))
+        }
 
-      return {
-        blob,
-        fileName: `${base}-${safeSheetName(sheetName)}.csv`,
-        inputBytes: input.file.size,
-        outputBytes: blob.size,
-        sheets,
-        sheet: sheetName,
+        const sheetName = input.sheet && sheets.includes(input.sheet) ? input.sheet : sheets[0]
+
+        if (!sheetName) {
+          throw new CsvExcelError({ message: "This workbook has no worksheets." })
+        }
+
+        const index = sheets.indexOf(sheetName)
+        const csv = book.sheetCsv(index)
+        const blob = new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" })
+
+        return {
+          blob,
+          fileName: `${base}-${safeSheetName(sheetName)}.csv`,
+          inputBytes: input.file.size,
+          outputBytes: blob.size,
+          sheets,
+          sheet: sheetName,
+        }
+      } finally {
+        book.free()
       }
     },
     catch: (cause) =>
