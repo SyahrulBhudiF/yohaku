@@ -297,16 +297,17 @@ priv fn feather_row(
     }
 }
 
-/// Removes a uniform border-coloured background and returns a new RGBA buffer.
+/// Writes the matte directly into the caller's RGBA buffer.
 /// Pixels connected to the dominant border colour, or to neutral shadows along
 /// that colour, become transparent; a one-pixel box blur feathers the matte and
 /// edge pixels are de-spilled against the sampled colour.
 @overflow(wrap)
-pub fn remove_background(
+pub fn remove_background_into(
     data: [u8],
     width: u32,
     height: u32,
-) -> Vec<u8> fails { InvalidInput } {
+    mut output: [u8],
+) -> u64 fails { InvalidInput } {
     let w: u64 = width.to_u64()
     let h: u64 = height.to_u64()
 
@@ -326,7 +327,7 @@ pub fn remove_background(
 
     let expected: u64 = pixels * 4
 
-    if data.len() < expected {
+    if data.len() < expected || output.len() < expected {
         fail .ShortBuffer
     }
 
@@ -387,9 +388,7 @@ pub fn remove_background(
         }
     }
 
-    let output: Vec<u8> = Vec.filled(expected, 0u8)
-
-    output.copy_from_slice(0, data, 0, expected)
+    let _ = std.slice.copy_bytes(mut output, data[0..expected])
 
     let mask_view: [u8] = mask_slice
     let counts: Vec<u8> = Vec.filled(w + 2, 0u8)
@@ -403,10 +402,13 @@ pub fn remove_background(
         let mid: [u8] = mask_view[mid_row..mid_row + w]
         let bot: [u8] = mask_view[bot_row..bot_row + w]
         let src_row: [u8] = data[mid_row * 4..(mid_row + w) * 4]
-        let out_row: [u8] = output.slice_mut(mid_row * 4, (mid_row + w) * 4)
 
-        feather_row(top, mid, bot, src_row, mut out_row, mut counts_view, w, background.color)
+        feather_row(
+            top, mid, bot, src_row,
+            mut output[mid_row * 4..(mid_row + w) * 4],
+            mut counts_view, w, background.color,
+        )
     }
 
-    output
+    expected
 }

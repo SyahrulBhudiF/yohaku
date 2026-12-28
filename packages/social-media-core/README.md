@@ -29,4 +29,4 @@ signature or `n` transform. The media proxy control response is served as
 sandboxed `text/plain` and does not restrict the Worker script itself.
 
 Build the browser package with `pnpm wasm:build`; run the tests with
-`pnpm wasm:test`. Building needs Blood 0.0.21, Clang 16+, and `wasm-ld`.
+`pnpm wasm:test`. Building needs Blood 0.0.25, Clang 16+, and `wasm-ld`.

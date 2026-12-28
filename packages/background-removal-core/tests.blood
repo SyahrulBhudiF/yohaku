@@ -1,5 +1,19 @@
 namespace background_removal_core;
 
+priv fn remove_background(data: [u8], width: u32, height: u32) -> Vec<u8> fails { InvalidInput } {
+    let output: Vec<u8> = Vec.filled(data.len(), 0u8)
+    let pixels = output.slice_mut(0, data.len())
+    let _ = remove_background_into(data, width, height, mut pixels)?
+    output
+}
+
+test "rejects a short output buffer without writing pixels" {
+    let data: [u8; 4] = [255u8; 4]
+    let output: [u8; 3] = [42u8; 3]
+    assert remove_background_export(data, 1, 1, mut output) == 0
+    assert output[0] == 42
+}
+
 priv fn rgba(width: u64, height: u64, colour: [u8; 3], centre: [u8; 3]) -> Vec<u8> {
     let data: Vec<u8> = Vec.with_capacity(width * height * 4)
 

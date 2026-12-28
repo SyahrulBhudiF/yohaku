@@ -12,7 +12,7 @@ pnpm wasm:test
 
 `pnpm wasm:build` writes the browser package to
 `src/libs/wasm/xlsx-pdf-core/`. The generated package is committed so the
-Cloudflare build does not need a Blood toolchain. Building needs Blood 0.0.21,
+Cloudflare build does not need a Blood toolchain. Building needs Blood 0.0.25,
 Clang 16+, and `wasm-ld`.
 
 ## Modules

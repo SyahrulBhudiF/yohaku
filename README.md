@@ -37,7 +37,7 @@ The benchmark fixtures live in `tests/**/*.bench.ts`. Run them with `pnpm bench`
 
 ## Development
 
-Requirements: Node.js 24 or newer, pnpm 12, and Blood 0.0.21 with Clang 16+ for rebuilding WebAssembly packages.
+Requirements: Node.js 24 or newer, pnpm 12, and Blood 0.0.25 with Clang 16+ for rebuilding WebAssembly packages.
 
 ```sh
 pnpm install

@@ -132,13 +132,10 @@ export function convert_xlsx_to_pdf(bytes, page_size, orientation) {
       throw new Error(ERROR_MESSAGES[status] ?? "Could not convert this workbook.")
     }
 
-    let capacity = Math.max(65536, input.length * 20 + 65536)
-    let outcome = run(capacity)
+    // Allow highly compressed text to expand without reserving 20x large media files.
+    let outcome = run(Math.min(input.length * 20 + 65536, input.length * 2 + 1048576))
 
-    if (outcome.needed !== undefined) {
-      capacity = outcome.needed
-      outcome = run(capacity)
-    }
+    if (outcome.needed !== undefined) outcome = run(outcome.needed)
 
     if (outcome.result === undefined) {
       throw new Error("Could not convert this workbook.")

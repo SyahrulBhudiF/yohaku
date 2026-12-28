@@ -8,4 +8,4 @@ for Yohaku's Video to GIF tool.
 - Keeps allocations reused across frames.
 
 Build the browser package with `pnpm wasm:build`; run the tests with
-`pnpm wasm:test`. Building needs Blood 0.0.21, Clang 16+, and `wasm-ld`.
+`pnpm wasm:test`. Building needs Blood 0.0.25, Clang 16+, and `wasm-ld`.
