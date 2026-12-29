@@ -1,0 +1,7 @@
+namespace word_pdf_core;
+
+@derive(Copy, Eq, Show)
+pub enum Error {
+    InvalidDocx
+    Failed
+}

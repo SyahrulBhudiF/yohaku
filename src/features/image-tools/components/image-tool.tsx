@@ -23,6 +23,7 @@ import {
   ImageToolFormSchema,
   MAX_IMAGE_FILES,
   MAX_IMAGE_TOTAL_BYTES,
+  VectorPresetSchema,
   type BatchCompressOutput,
   type BatchConvertInput,
   type ImageToolFormValues,
@@ -59,6 +60,7 @@ interface ImageToolProps {
 }
 
 const isImageFormat = Schema.is(Schema.Literals(IMAGE_FORMATS))
+const isVectorPreset = Schema.is(VectorPresetSchema)
 
 const toChoice = (value: string | null): ImageToolFormValues["format"] | null => {
   if (value === "original" || value === "svg") {
@@ -66,6 +68,34 @@ const toChoice = (value: string | null): ImageToolFormValues["format"] | null =>
   }
 
   return value !== null && isImageFormat(value) ? value : null
+}
+
+const toVectorPreset = (value: string | null): ImageToolFormValues["vectorPreset"] | null =>
+  value !== null && isVectorPreset(value) ? value : null
+
+const vectorPresetLabel = (preset: ImageToolFormValues["vectorPreset"], id: boolean) => {
+  if (preset === "high") return id ? "Tinggi" : "High"
+  if (preset === "balanced") return id ? "Seimbang" : "Balanced"
+
+  return id ? "Garis" : "Line"
+}
+
+const vectorPresetDescription = (preset: ImageToolFormValues["vectorPreset"], id: boolean) => {
+  if (preset === "high") {
+    return id
+      ? "Detail tinggi hingga 1024 px untuk foto dan karya rumit."
+      : "High detail up to 1024 px for photos and complex artwork."
+  }
+
+  if (preset === "balanced") {
+    return id
+      ? "Berkas lebih kecil untuk ikon dan ilustrasi."
+      : "Smaller files for icons and illustrations."
+  }
+
+  return id
+    ? "Dua warna dengan sudut tajam untuk seni garis dan logo sederhana."
+    : "Two colors with sharp corners for line art and simple logos."
 }
 
 function ResultPreview({
@@ -141,6 +171,7 @@ export function ImageTool({
     defaultValues: {
       format: allowOriginalFormat ? "original" : "webp",
       quality: 80,
+      vectorPreset: "high",
     } as ImageToolFormValues,
     validators: { onChange: Schema.toStandardSchemaV1(ImageToolFormSchema) },
     listeners: {
@@ -393,16 +424,38 @@ export function ImageTool({
               </form.Field>
 
               {format === "svg" ? (
-                <div className="flex flex-col gap-2">
-                  <span className="text-sm font-medium">
-                    {id ? "Penelusuran gambar" : "Tracing"}
-                  </span>
-                  <p className="text-xs text-muted-foreground">
-                    {id
-                      ? "Telusuri detail gambar hingga 1024 px."
-                      : "High-detail trace at up to 1024 px."}
-                  </p>
-                </div>
+                <form.Field name="vectorPreset">
+                  {(field) => (
+                    <div className="flex flex-col gap-2">
+                      <label htmlFor="image-tool-vector-preset" className="text-sm font-medium">
+                        {id ? "Preset penelusuran" : "Tracing preset"}
+                      </label>
+                      <Select
+                        value={field.state.value}
+                        disabled={busy}
+                        onValueChange={(value) => {
+                          const preset = toVectorPreset(value) ?? "high"
+
+                          field.handleChange(preset)
+                        }}
+                      >
+                        <SelectTrigger id="image-tool-vector-preset" className="w-full">
+                          <SelectValue>{vectorPresetLabel(field.state.value, id)}</SelectValue>
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="high">{vectorPresetLabel("high", id)}</SelectItem>
+                          <SelectItem value="balanced">
+                            {vectorPresetLabel("balanced", id)}
+                          </SelectItem>
+                          <SelectItem value="line">{vectorPresetLabel("line", id)}</SelectItem>
+                        </SelectContent>
+                      </Select>
+                      <p className="text-xs text-muted-foreground">
+                        {vectorPresetDescription(field.state.value, id)}
+                      </p>
+                    </div>
+                  )}
+                </form.Field>
               ) : (
                 <form.Field name="quality">
                   {(field) => (

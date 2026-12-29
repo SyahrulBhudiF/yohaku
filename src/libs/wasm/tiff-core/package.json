@@ -1,0 +1,18 @@
+{
+  "name": "tiff-core",
+  "type": "module",
+  "description": "Baseline TIFF encoder and decoder in Blood/WASM.",
+  "version": "0.1.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/SyahrulBhudiF/yohaku"
+  },
+  "files": [
+    "tiff_core_bg.wasm",
+    "tiff_core.js",
+    "tiff_core.d.ts"
+  ],
+  "main": "tiff_core.js",
+  "types": "tiff_core.d.ts",
+  "sideEffects": ["./snippets/*"]
+}

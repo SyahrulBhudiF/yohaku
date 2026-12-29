@@ -41,26 +41,33 @@ Markdown, and downloads public YouTube, Instagram, or Facebook videos.
    compression re-encodes embedded RGB and grayscale image XObjects as JPEG at
    the chosen quality in a module worker, then runs qpdf; encrypted PDFs stay on
    the lossless path. pdf.js renders pages
-   for PDF to image, and the `image-pdf-core` Rust/WASM package writes image-only
+   for PDF to image, and the `image-pdf-core` Blood/WASM package writes image-only
    PDFs. PDF to image uses the native canvas encoder for PNG/JPEG and a bounded worker
    pool for the other formats. Page numbers and text/logo watermarks use pdf-lib
    in a module worker and reject encrypted PDFs. PDF→Markdown extracts selectable
    text with PDF.js and recognizes scanned pages with OCR in a worker; engine
-   files load only when needed and the source PDF stays local. Excel to PDF uses a Rust/WASM
-   core (`calamine` +
-   `pdf-writer`) that reads rows into a flat span arena and writes compressed PDF
-   tables. PowerPoint to PDF uses `pptx-pdf-core` to read the OOXML package and
-   write one PDF page per slide, with flat shape/paragraph/run records and one
-   text arena. Background removal uses a border-colour matte in a module worker,
-   backed by the `background-removal-core` Rust/WASM package, with no model or JS
+   files load only when needed and the source PDF stays local. Excel to PDF uses the
+   `xlsx-pdf-core` Blood/WASM package (`zip` + `xml`) that reads rows into a flat
+   span arena and writes compressed PDF tables. Word to PDF uses the
+   `word-pdf-core` Blood/WASM package to render DOCX sections with their own
+   page setup and headers/footers, equal-width columns, styles, rich runs,
+   justified text, tab stops, lists, table styles, merged and nested tables,
+   inline and anchored images with square wrap, text boxes, page-bottom
+   footnotes, endnotes, and page numbers into PDF. PowerPoint to PDF uses the `pptx-pdf-core` Blood/WASM
+   package to read the OOXML package and write one PDF page per slide, with flat
+   shape/paragraph/run records and one text arena. Background removal uses a border-colour matte in a module worker,
+   backed by the `background-removal-core` Blood/WASM package, with no model or JS
    fallback. Image to SVG is an output option in the image converter and uses
-   `imagetracerjs`; the Rust VTracer experiment was reverted for photographic
+   `imagetracerjs`; the earlier VTracer experiment was reverted for photographic
    quality. Local and public-media audio conversion use Mediabunny for demuxing
    and browser-native decoding, with the LAME WASM encoder in a worker. Public
    YouTube, Instagram, and Facebook metadata is resolved by the `social-media-core`
-   Rust/WASM package. A same-origin Worker proxy forwards only allowlisted
-   platform and CDN hosts, strips credentials, validates redirects, rate-limits
-   requests, and streams downloads without storing media. Private or
+   Blood/WASM parsers behind a browser fetch bridge (Facebook page/embed,
+   YouTube innertube with the vendored EJS player solver, Instagram
+   PolarisPostRootQuery GraphQL plus HTML fallback). A same-origin Worker proxy
+   forwards only allowlisted platform and CDN hosts, strips credentials,
+   validates redirects, rate-limits requests, and streams downloads without
+   storing media. Private or
    login-protected content is not supported.
 7. **Shared UI boundary.** Primitives under `src/components/ui/` wrap Base UI and
    follow Material Design 3. Feature UI lives under `src/features/`.
@@ -70,8 +77,10 @@ Markdown, and downloads public YouTube, Instagram, or Facebook videos.
    Revoke object URLs when a file is replaced or removed. Data fetching belongs
    in `useQuery`; an allowed `useEffect` is external synchronization only and
    carries the `architecture: external synchronization` marker.
-9. **Six image formats.** PNG, JPEG, WebP and AVIF use `@jsquash`; GIF uses
-   `gifenc`/`gifuct-js`; animated WebP uses `wasm-webp`; TIFF uses `utif`.
+9. **Six image formats.** PNG, JPEG, WebP and AVIF use `@jsquash`; GIF uses the
+   Blood `packages/gif-core` encoder and decoder; animated WebP uses
+   `wasm-webp`; TIFF uses the Blood `packages/tiff-core` codec.
+   `gifenc`/`gifuct-js` are test oracles only.
    Animated GIFs and WebPs keep their frames when converting to GIF or WebP;
    still formats use the first frame. PNG and TIFF are lossless. HEIC/HEIF is
    input-only, decoded in the worker by MIT `@stacksjs/ts-heic` with MIT
@@ -102,13 +111,19 @@ Markdown, and downloads public YouTube, Instagram, or Facebook videos.
     and forms are not preserved. Image to PDF embeds PNG and upright JPEG bytes
     as-is, and normalizes rotated JPEGs and other formats through
     `ImageProcessor` before `image-pdf-core` writes the pages.
-16. **Rust/WASM cores are narrow and committed.** Excel to PDF keeps parsing and
-    PDF writing in `packages/xlsx-pdf-core`; PowerPoint to PDF keeps package
-    parsing, layout, and PDF writing in `packages/pptx-pdf-core`; background removal keeps its matte
-    in `packages/background-removal-core`; image-to-PDF assembly lives in
-    `packages/image-pdf-core`; public media metadata resolution lives in
-    `packages/social-media-core`; Video to GIF encoding lives in
-    `packages/gif-core`. Generated packages under `src/libs/wasm/` are
-    committed so the app build does not need Rust. CI runs the crate tests. Run
-    `pnpm wasm:build` after changing any Rust source and `pnpm wasm:test` for
-    the native crate tests.
+16. **WASM cores are narrow and committed.** Excel to PDF keeps parsing and
+    PDF writing in `packages/xlsx-pdf-core`; Word to PDF keeps its parser and
+    PDF writer in `packages/word-pdf-core`; PowerPoint to PDF keeps package
+    parsing, layout, and PDF writing in the Blood `packages/pptx-pdf-core`; background removal keeps its Blood matte
+    in `packages/background-removal-core`; image-to-PDF keeps its Blood writer
+    in `packages/image-pdf-core`; public media metadata resolution lives in the
+    `packages/social-media-core` Blood package; GIF encoding and decoding live
+    in `packages/gif-core`; CSV/JSON/XLSX table conversion lives in
+    `packages/tabular-core`; PDF image stream decoding lives in
+    `packages/pdf-image-core`; image tracing lives in
+    `packages/vectorizer-core`; TIFF encoding and decoding live in
+    `packages/tiff-core`; Word→Markdown extraction lives in
+    `packages/document-core`. Generated packages under `src/libs/wasm/` are
+    committed so the app build does not need Blood. CI runs the Blood package
+    tests. Run `pnpm wasm:build` after changing any core source and
+    `pnpm wasm:test` for the native tests.

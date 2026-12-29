@@ -78,7 +78,7 @@ const shouldRetryResolve = (cause: unknown) => {
     return true
   }
 
-  return !/unsupported url|no extractor|only individual video|not a public video|age-restricted|geo-blocked|private|gone|not found|image-only|no video|no playable formats|formatnotfound|does not expose|unavailable/i.test(
+  return !/unsupported url|no extractor|only individual video|not a public video|age-restricted|geo-blocked|private|gone|not found|image-only|no video|no playable formats|formatnotfound|does not expose|unavailable|rate limit|try again later|login wall/i.test(
     detail,
   )
 }
@@ -116,6 +116,12 @@ const mapResolveFailure = (cause: unknown, platform: SocialMediaPlatform) => {
   if (/bot-check/i.test(detail)) {
     return new SocialMediaDownloaderError({
       message: `${platformName} is asking for a bot check, so this link cannot be resolved right now. Try again later.`,
+    })
+  }
+
+  if (/rate limit|please wait|try again later/i.test(detail)) {
+    return new SocialMediaDownloaderError({
+      message: `${platformName} is rate limiting this request. Try again later.`,
     })
   }
 

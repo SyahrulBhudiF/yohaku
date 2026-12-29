@@ -1,0 +1,391 @@
+namespace pptx_pdf_core;
+
+@derive(Copy)
+pub struct Color {
+    pub r: u8
+    pub g: u8
+    pub b: u8
+    pub a: f32
+}
+
+pub fn Color.rgb(r: u8, g: u8, b: u8) -> Color {
+    Color { r, g, b, a: 1.0 }
+}
+
+pub fn Color.white() -> Color {
+    Color.rgb(255u8, 255u8, 255u8)
+}
+
+pub fn Color.black() -> Color {
+    Color.rgb(0u8, 0u8, 0u8)
+}
+
+@derive(Copy, Eq, Show)
+pub enum FontFamily {
+    Sans
+    Serif
+    Mono
+}
+
+@derive(Copy, Eq, Show)
+pub enum Align {
+    Left
+    Center
+    Right
+}
+
+@derive(Copy, Eq, Show)
+pub enum Anchor {
+    Top
+    Middle
+    Bottom
+}
+
+@derive(Copy, Eq, Show)
+pub enum Geometry {
+    Rect
+    RoundRect
+    Ellipse
+    Line
+    Triangle
+    Diamond
+    Parallelogram
+    Trapezoid
+    Hexagon
+    Chevron
+    RightArrow
+    LeftArrow
+    UpArrow
+    DownArrow
+    Star
+}
+
+@derive(Copy, Eq, Show)
+pub enum Dash {
+    None
+    Dash
+    SysDash
+    Dot
+    DashDot
+}
+
+@derive(Copy)
+pub struct Insets {
+    pub left: f32
+    pub top: f32
+    pub right: f32
+    pub bottom: f32
+}
+
+pub fn Insets.default() -> Insets {
+    Insets { left: 7.2, top: 3.6, right: 7.2, bottom: 3.6 }
+}
+
+@derive(Copy)
+pub struct LineStyle {
+    pub color: Color
+    pub width: f32
+    pub dash: Dash
+    pub arrow_head: bool
+    pub arrow_tail: bool
+}
+
+@derive(Copy, Eq, Show)
+pub enum BulletSpec {
+    Inherit
+    None
+    Char { cp: u32 }
+    Auto
+}
+
+@derive(Copy)
+pub struct Bullet {
+    pub character: u32
+    pub auto: bool
+}
+
+@derive(Copy)
+pub struct LevelStyle {
+    pub size: Option<f32>
+    pub bold: Option<bool>
+    pub italic: Option<bool>
+    pub underline: Option<bool>
+    pub color: Option<Color>
+    pub font: Option<FontFamily>
+    pub align: Option<Align>
+    pub bullet: BulletSpec
+    pub line_spacing: Option<f32>
+    pub space_before: Option<f32>
+    pub space_after: Option<f32>
+    pub margin_left: Option<f32>
+    pub indent: Option<f32>
+}
+
+pub fn LevelStyle.default() -> LevelStyle {
+    LevelStyle {
+        size: .None,
+        bold: .None,
+        italic: .None,
+        underline: .None,
+        color: .None,
+        font: .None,
+        align: .None,
+        bullet: .Inherit,
+        line_spacing: .None,
+        space_before: .None,
+        space_after: .None,
+        margin_left: .None,
+        indent: .None,
+    }
+}
+
+priv fn or_opt<T: Copy>(a: Option<T>, b: Option<T>) -> Option<T> {
+    match a {
+        .Some(v) => .Some(v.clone()),
+        .None => b,
+    }
+}
+
+pub fn LevelStyle.merge(style: LevelStyle, other: LevelStyle) -> LevelStyle {
+    LevelStyle {
+        size: or_opt(other.size, style.size),
+        bold: or_opt(other.bold, style.bold),
+        italic: or_opt(other.italic, style.italic),
+        underline: or_opt(other.underline, style.underline),
+        color: or_opt(other.color, style.color),
+        font: or_opt(other.font, style.font),
+        align: or_opt(other.align, style.align),
+        bullet: if other.bullet is .Inherit { style.bullet } else { other.bullet },
+        line_spacing: or_opt(other.line_spacing, style.line_spacing),
+        space_before: or_opt(other.space_before, style.space_before),
+        space_after: or_opt(other.space_after, style.space_after),
+        margin_left: or_opt(other.margin_left, style.margin_left),
+        indent: or_opt(other.indent, style.indent),
+    }
+}
+
+@derive(Copy)
+pub struct ResolvedStyle {
+    pub size: f32
+    pub bold: bool
+    pub italic: bool
+    pub underline: bool
+    pub color: Color
+    pub font: FontFamily
+    pub align: Align
+    pub bullet: Option<Bullet>
+    pub line_spacing: f32
+    pub space_before: f32
+    pub space_after: f32
+    pub margin_left: f32
+    pub indent: f32
+}
+
+pub fn ResolvedStyle.default() -> ResolvedStyle {
+    ResolvedStyle {
+        size: 18.0,
+        bold: false,
+        italic: false,
+        underline: false,
+        color: Color.black(),
+        font: .Sans,
+        align: .Left,
+        bullet: .None,
+        line_spacing: 1.0,
+        space_before: 0.0,
+        space_after: 0.0,
+        margin_left: 0.0,
+        indent: 0.0,
+    }
+}
+
+pub fn LevelStyle.resolve(style: LevelStyle, fallback: ResolvedStyle) -> ResolvedStyle {
+    let bullet: Option<Bullet> = match style.bullet {
+        .Inherit => fallback.bullet,
+        .None => .None,
+        .Char { cp } => .Some(Bullet { character: cp, auto: false }),
+        .Auto => .Some(Bullet { character: 0x2022u32, auto: true }),
+    }
+
+    ResolvedStyle {
+        size: style.size ?? fallback.size,
+        bold: style.bold ?? fallback.bold,
+        italic: style.italic ?? fallback.italic,
+        underline: style.underline ?? fallback.underline,
+        color: style.color ?? fallback.color,
+        font: style.font ?? fallback.font,
+        align: style.align ?? fallback.align,
+        bullet,
+        line_spacing: style.line_spacing ?? fallback.line_spacing,
+        space_before: style.space_before ?? fallback.space_before,
+        space_after: style.space_after ?? fallback.space_after,
+        margin_left: style.margin_left ?? fallback.margin_left,
+        indent: style.indent ?? fallback.indent,
+    }
+}
+
+@derive(Copy)
+pub struct TextRun {
+    pub text_start: u32
+    pub text_len: u32
+    pub size: f32
+    pub bold: bool
+    pub italic: bool
+    pub underline: bool
+    pub color: Color
+    pub font: FontFamily
+}
+
+@derive(Copy)
+pub struct Paragraph {
+    pub run_start: u32
+    pub run_count: u32
+    pub align: Align
+    pub level: u8
+    pub bullet: Option<Bullet>
+    pub space_before: f32
+    pub space_after: f32
+    pub line_spacing: f32
+    pub margin_left: f32
+    pub indent: f32
+    pub base_size: f32
+}
+
+@derive(Copy)
+pub struct TextBox {
+    pub paragraph_start: u32
+    pub paragraph_count: u32
+    pub insets: Insets
+    pub anchor: Anchor
+    pub wrap: bool
+}
+
+@derive(Copy)
+pub struct Crop {
+    pub left: f32
+    pub top: f32
+    pub right: f32
+    pub bottom: f32
+}
+
+@derive(Copy)
+pub struct Shape {
+    pub x: f32
+    pub y: f32
+    pub width: f32
+    pub height: f32
+    pub rotation: f32
+    pub geometry: Geometry
+    pub fill: Option<Color>
+    pub line: Option<LineStyle>
+    pub text: Option<TextBox>
+    pub image: Option<u32>
+    pub image_crop: Option<Crop>
+    pub table: Option<u32>
+}
+
+pub struct Table {
+    pub cell_start: u32
+    pub cell_count: u32
+    pub column_widths: Vec<f32>
+    pub row_heights: Vec<f32>
+}
+
+@derive(Copy)
+pub struct Cell {
+    pub row: u32
+    pub column: u32
+    pub row_span: u32
+    pub column_span: u32
+    pub fill: Option<Color>
+    pub border_l: Option<LineStyle>
+    pub border_r: Option<LineStyle>
+    pub border_t: Option<LineStyle>
+    pub border_b: Option<LineStyle>
+    pub text: Option<TextBox>
+}
+
+@derive(Copy, Eq, Show)
+pub enum ImageFormat {
+    Png
+    Jpeg
+}
+
+@derive(Copy)
+pub struct MediaSpan {
+    pub start: u32
+    pub len: u32
+    pub format: ImageFormat
+}
+
+@derive(Copy)
+pub struct Slide {
+    pub background: Color
+    pub shape_start: u32
+    pub shape_count: u32
+}
+
+pub struct Deck {
+    pub width: f32
+    pub height: f32
+    pub slides: Vec<Slide>
+    pub shapes: Vec<Shape>
+    pub paragraphs: Vec<Paragraph>
+    pub runs: Vec<TextRun>
+    pub text: std.bytes.Bytes
+    pub tables: Vec<Table>
+    pub cells: Vec<Cell>
+    pub media: std.bytes.Bytes
+    pub media_spans: Vec<MediaSpan>
+}
+
+pub fn Deck.new() -> Deck {
+    Deck {
+        width: 960.0,
+        height: 540.0,
+        slides: [],
+        shapes: [],
+        paragraphs: [],
+        runs: [],
+        text: std.bytes.Bytes.new(),
+        tables: [],
+        cells: [],
+        media: std.bytes.Bytes.new(),
+        media_spans: [],
+    }
+}
+
+pub fn Deck.run_text(deck: Deck, run: TextRun) -> str {
+    let start: u64 = run.text_start.to_u64()
+    let end: u64 = start + run.text_len.to_u64()
+    let bytes: [u8] = deck.text.view_of()
+    std.text.from_utf8_slice(bytes[start..end]) ?? ""
+}
+
+pub fn Deck.paragraph_runs(deck: Deck, paragraph: Paragraph) -> Vec<TextRun> {
+    let out: Vec<TextRun> = []
+    let start: u64 = paragraph.run_start.to_u64()
+    let end: u64 = start + paragraph.run_count.to_u64()
+    let i: u64 = start
+    while i < end && i < deck.runs.len() {
+        out.push(deck.runs[i])
+        i += 1
+    }
+    out
+}
+
+pub fn Deck.push_text(mut deck: Deck, text: str) -> (u32, u32) fails { Error } {
+    if deck.text.len() + text.len() > MAX_TEXT_BYTES {
+        fail .TextTooLarge
+    }
+    let start: u32 = deck.text.len().to_u32()
+    deck.text.push_bytes(text)
+    (start, text.len().to_u32())
+}
+
+pub fn Deck.media_bytes(deck: Deck, index: u32) -> [u8] {
+    let span = deck.media_spans[index.to_u64()]
+    let start: u64 = span.start.to_u64()
+    let bytes: [u8] = deck.media.view_of()
+    bytes[start..start + span.len.to_u64()]
+}

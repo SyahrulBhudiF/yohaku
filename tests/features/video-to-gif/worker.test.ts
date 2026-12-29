@@ -6,6 +6,7 @@ import { CustomVideoDecoder, type EncodedPacket, VideoSample, registerDecoder } 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 
 import { convertVideoToGif } from "@/features/video-to-gif/process"
+import { createGifEncoder } from "@/libs/utils/gif-wasm"
 import { initGifCore } from "../../support/gif-core"
 import { loadInlineWorker } from "../../support/inline-worker"
 
@@ -171,6 +172,17 @@ describe("convertVideoToGif with the real worker handler", () => {
     }
 
     expect(progress).toEqual([0.5, 1])
+  })
+
+  it("rejects frames and a second finish after finishing", async () => {
+    const encoder = await createGifEncoder(16, 16)
+    const frame = new Uint8Array(16 * 16 * 4).fill(255)
+
+    encoder.writeFrame(frame, 100)
+    expect(encoder.finish().length).toBeGreaterThan(20)
+    expect(() => encoder.writeFrame(frame, 100)).toThrow(/already finished/)
+    expect(() => encoder.finish()).toThrow(/already finished/)
+    encoder.free()
   })
 
   it("rejects a trim starting at the track end without reporting progress", async () => {

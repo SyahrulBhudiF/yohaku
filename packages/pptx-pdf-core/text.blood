@@ -1,0 +1,468 @@
+namespace pptx_pdf_core;
+
+priv const EMU_PER_POINT: f32 = 12_700.0
+
+pub fn emu(value: Option<str>) -> Option<f32> {
+    match value {
+        .Some(text) => match parse_f32(text) {
+            .Some(v) => .Some(v / EMU_PER_POINT),
+            .None => .None,
+        },
+        .None => .None,
+    }
+}
+
+fn emu_attr(dom: Dom, node: u32, name: str) -> Option<f32> {
+    emu(dom.attr(node, name))
+}
+
+fn level_index(name: str) -> Option<u64> {
+    if name == "lvl1pPr" {
+        .Some(0u64)
+    } else if name == "lvl2pPr" {
+        .Some(1u64)
+    } else if name == "lvl3pPr" {
+        .Some(2u64)
+    } else if name == "lvl4pPr" {
+        .Some(3u64)
+    } else if name == "lvl5pPr" {
+        .Some(4u64)
+    } else if name == "lvl6pPr" {
+        .Some(5u64)
+    } else if name == "lvl7pPr" {
+        .Some(6u64)
+    } else if name == "lvl8pPr" {
+        .Some(7u64)
+    } else if name == "lvl9pPr" {
+        .Some(8u64)
+    } else {
+        .None
+    }
+}
+
+pub fn parse_level_styles(
+    dom: Dom,
+    container: u32,
+    theme: Theme,
+    map: ColorMap,
+) -> [LevelStyle; 9] {
+    let styles: [LevelStyle; 9] = [LevelStyle.default(); 9]
+    let children = dom.all_children(container)
+
+    for child in children {
+        let name = dom.name(child)
+        match level_index(name) {
+            .Some(index) => {
+                styles[index] = parse_paragraph_style(dom, child, theme, map)
+            },
+            .None => {},
+        }
+    }
+
+    styles
+}
+
+pub fn parse_paragraph_style(
+    dom: Dom,
+    node: u32,
+    theme: Theme,
+    map: ColorMap,
+) -> LevelStyle {
+    let style = LevelStyle.default()
+
+    match dom.attr(node, "algn") {
+        .Some(align) => {
+            style.align = .Some(if align == "ctr" {
+                Align.Center
+            } else if align == "r" {
+                Align.Right
+            } else {
+                Align.Left
+            })
+        },
+        .None => {},
+    }
+
+    match emu_attr(dom, node, "marL") {
+        .Some(margin) => style.margin_left = .Some(margin),
+        .None => {},
+    }
+    match emu_attr(dom, node, "indent") {
+        .Some(indent) => style.indent = .Some(indent),
+        .None => {},
+    }
+
+    match dom.child(node, "lnSpc") {
+        .Some(spacing) => {
+            match dom.child(spacing, "spcPct") {
+                .Some(pct) => {
+                    match dom.attr(pct, "val") {
+                        .Some(value) => {
+                            match parse_f32(value) {
+                                .Some(v) => style.line_spacing = .Some(clamp_f32(v / 100_000.0, 0.4, 4.0)),
+                                .None => {},
+                            }
+                        },
+                        .None => {},
+                    }
+                },
+                .None => {},
+            }
+        },
+        .None => {},
+    }
+
+    match dom.child(node, "spcBef") {
+        .Some(spacing) => {
+            match dom.child(spacing, "spcPts") {
+                .Some(pts) => {
+                    match dom.attr(pts, "val") {
+                        .Some(value) => {
+                            match parse_f32(value) {
+                                .Some(v) => style.space_before = .Some(std.f32.max(v / 100.0, 0.0)),
+                                .None => {},
+                            }
+                        },
+                        .None => {},
+                    }
+                },
+                .None => {},
+            }
+        },
+        .None => {},
+    }
+
+    match dom.child(node, "spcAft") {
+        .Some(spacing) => {
+            match dom.child(spacing, "spcPts") {
+                .Some(pts) => {
+                    match dom.attr(pts, "val") {
+                        .Some(value) => {
+                            match parse_f32(value) {
+                                .Some(v) => style.space_after = .Some(std.f32.max(v / 100.0, 0.0)),
+                                .None => {},
+                            }
+                        },
+                        .None => {},
+                    }
+                },
+                .None => {},
+            }
+        },
+        .None => {},
+    }
+
+    match dom.child(node, "buNone") {
+        .Some(_) => style.bullet = .None,
+        .None => {
+            match dom.child(node, "buChar") {
+                .Some(bullet) => {
+                    match dom.attr(bullet, "char") {
+                        .Some(value) => {
+                            let first: std.text.Char = 0u32
+                            let found: bool = false
+                            for cp in value.chars() {
+                                if !found {
+                                    first = cp
+                                    found = true
+                                }
+                            }
+                            if found {
+                                style.bullet = .Char { cp: std.text.Char(first) }
+                            }
+                        },
+                        .None => {},
+                    }
+                },
+                .None => {
+                    match dom.child(node, "buAutoNum") {
+                        .Some(_) => style.bullet = .Auto,
+                        .None => {},
+                    }
+                },
+            }
+        },
+    }
+
+    match dom.child(node, "defRPr") {
+        .Some(run) => style.merge(parse_run_style(dom, run, theme, map)),
+        .None => style,
+    }
+}
+
+pub fn parse_run_style(
+    dom: Dom,
+    node: u32,
+    theme: Theme,
+    map: ColorMap,
+) -> LevelStyle {
+    let style = LevelStyle.default()
+
+    match dom.attr(node, "sz") {
+        .Some(value) => {
+            match parse_f32(value) {
+                .Some(size) => style.size = .Some(clamp_f32(size / 100.0, 1.0, 400.0)),
+                .None => {},
+            }
+        },
+        .None => {},
+    }
+    match dom.attr(node, "b") {
+        .Some(value) => style.bold = .Some(value == "1" || value == "true"),
+        .None => {},
+    }
+    match dom.attr(node, "i") {
+        .Some(value) => style.italic = .Some(value == "1" || value == "true"),
+        .None => {},
+    }
+    match dom.attr(node, "u") {
+        .Some(value) => style.underline = .Some(value != "none"),
+        .None => {},
+    }
+    match parse_fill_children(dom, node, theme, map) {
+        .Some(color) => style.color = .Some(color),
+        .None => {},
+    }
+    match dom.child(node, "latin") {
+        .Some(latin) => {
+            match dom.attr(latin, "typeface") {
+                .Some(typeface) => style.font = .Some(font_family(typeface, theme)),
+                .None => {},
+            }
+        },
+        .None => {},
+    }
+
+    style
+}
+
+pub fn font_family(typeface: str, theme: Theme) -> FontFamily {
+    let resolved = typeface
+    if typeface == "+mj-lt" || typeface == "+mj-ea" || typeface == "+mj-cs" {
+        resolved = theme.major_font
+    } else if typeface == "+mn-lt" || typeface == "+mn-ea" || typeface == "+mn-cs" {
+        resolved = theme.minor_font
+    }
+    let name = ascii_lower(resolved)
+
+    if name.contains("courier")
+        || name.contains("consolas")
+        || name.contains("mono")
+        || name.contains("menlo")
+        || name.contains("code")
+    {
+        .Mono
+    } else if name.contains("times")
+        || name.contains("georgia")
+        || name.contains("serif")
+        || name.contains("cambria")
+        || name.contains("garamond")
+        || name.contains("book antiqua")
+    {
+        .Serif
+    } else {
+        .Sans
+    }
+}
+
+pub fn parse_text_body(
+    mut deck: Deck,
+    dom: Dom,
+    node: u32,
+    inherited: [LevelStyle; 9],
+    default_insets: Insets,
+    default_anchor: Anchor,
+    theme: Theme,
+    map: ColorMap,
+) -> Option<TextBox> fails { Error } {
+    let body_pr = dom.child(node, "bodyPr")
+    let styles: [LevelStyle; 9] = inherited
+
+    match dom.child(node, "lstStyle") {
+        .Some(list) => {
+            let overrides = parse_level_styles(dom, list, theme, map)
+            let i: u64 = 0
+            while i < 9 {
+                styles[i] = styles[i].merge(overrides[i])
+                i += 1
+            }
+        },
+        .None => {},
+    }
+
+    let insets = Insets.default()
+
+    match body_pr {
+        .Some(pr) => {
+            match emu_attr(dom, pr, "lIns") {
+                .Some(v) => insets.left = v,
+                .None => insets.left = default_insets.left,
+            }
+            match emu_attr(dom, pr, "tIns") {
+                .Some(v) => insets.top = v,
+                .None => insets.top = default_insets.top,
+            }
+            match emu_attr(dom, pr, "rIns") {
+                .Some(v) => insets.right = v,
+                .None => insets.right = default_insets.right,
+            }
+            match emu_attr(dom, pr, "bIns") {
+                .Some(v) => insets.bottom = v,
+                .None => insets.bottom = default_insets.bottom,
+            }
+        },
+        .None => {
+            insets.left = default_insets.left
+            insets.top = default_insets.top
+            insets.right = default_insets.right
+            insets.bottom = default_insets.bottom
+        },
+    }
+
+    let anchor = Anchor.Top
+    match body_pr {
+        .Some(pr) => {
+            match dom.attr(pr, "anchor") {
+                .Some(value) => {
+                    anchor = if value == "ctr" {
+                        Anchor.Middle
+                    } else if value == "b" {
+                        Anchor.Bottom
+                    } else if value == "t" {
+                        Anchor.Top
+                    } else {
+                        default_anchor
+                    }
+                },
+                .None => anchor = default_anchor,
+            }
+        },
+        .None => anchor = default_anchor,
+    }
+
+    let wrap: bool = true
+    match body_pr {
+        .Some(pr) => {
+            match dom.attr(pr, "wrap") {
+                .Some(value) => if value == "none" { wrap = false },
+                .None => {},
+            }
+        },
+        .None => {},
+    }
+
+    let paragraph_start: u32 = deck.paragraphs.len().to_u32()
+    let paragraph_count: u32 = 0
+    let paragraph_nodes = dom.children(node, "p")
+
+    for paragraph in paragraph_nodes {
+        if deck.paragraphs.len() >= MAX_PARAGRAPHS {
+            fail .TooManyShapes
+        }
+
+        let props = dom.child(paragraph, "pPr")
+        let level_raw: u64 = 0
+        match props {
+            .Some(pr) => {
+                match dom.attr(pr, "lvl") {
+                    .Some(value) => {
+                        match parse_u64(value) {
+                            .Some(v) => level_raw = if v > 8 { 8 } else { v },
+                            .None => {},
+                        }
+                    },
+                    .None => {},
+                }
+            },
+            .None => {},
+        }
+        let level: u8 = level_raw.to_u8()
+        let paragraph_style: LevelStyle = match props {
+            .Some(pr) => parse_paragraph_style(dom, pr, theme, map),
+            .None => LevelStyle.default(),
+        }
+        let style = styles[level_raw].merge(paragraph_style)
+        let resolved = style.resolve(ResolvedStyle.default())
+        let run_start: u32 = deck.runs.len().to_u32()
+        let run_count: u32 = 0
+        let run_nodes = dom.all_children(paragraph)
+
+        for run in run_nodes {
+            let run_name = dom.name(run)
+            let text: str = ""
+            let run_props: LevelStyle = LevelStyle.default()
+
+            if run_name == "r" || run_name == "fld" {
+                match dom.child(run, "t") {
+                    .Some(t) => text = dom.text(t),
+                    .None => {},
+                }
+                match dom.child(run, "rPr") {
+                    .Some(rpr) => run_props = parse_run_style(dom, rpr, theme, map),
+                    .None => {},
+                }
+            } else if run_name == "br" {
+                text = "\n"
+            } else {
+                continue
+            }
+
+            let run_style = style.merge(run_props).resolve(resolved)
+            let cap_source = match dom.child(run, "rPr") {
+                .Some(rpr) => rpr,
+                .None => run,
+            }
+            match dom.attr(cap_source, "cap") {
+                .Some(cap) => if cap == "all" { text = ascii_upper(text) },
+                .None => {},
+            }
+
+            if text.len() == 0 {
+                continue
+            }
+            if deck.runs.len() >= MAX_RUNS {
+                fail .TooManyShapes
+            }
+
+            let (text_start, text_len) = deck.push_text(text)?
+            deck.runs.push(TextRun {
+                text_start,
+                text_len,
+                size: run_style.size,
+                bold: run_style.bold,
+                italic: run_style.italic,
+                underline: run_style.underline,
+                color: run_style.color,
+                font: run_style.font,
+            })
+            run_count += 1
+        }
+
+        deck.paragraphs.push(Paragraph {
+            run_start,
+            run_count,
+            align: resolved.align,
+            level,
+            bullet: resolved.bullet,
+            space_before: resolved.space_before,
+            space_after: resolved.space_after,
+            line_spacing: resolved.line_spacing,
+            margin_left: resolved.margin_left,
+            indent: resolved.indent,
+            base_size: resolved.size,
+        })
+        paragraph_count += 1
+    }
+
+    if paragraph_count == 0 {
+        return .None
+    }
+
+    .Some(TextBox {
+        paragraph_start,
+        paragraph_count,
+        insets,
+        anchor,
+        wrap,
+    })
+}

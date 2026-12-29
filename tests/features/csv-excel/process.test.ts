@@ -1,7 +1,10 @@
-import { describe, expect, it } from "vitest"
+import { beforeAll, describe, expect, it } from "vitest"
 import * as XLSX from "xlsx"
 
 import { convertCsvExcel, readCsvExcelSheets } from "@/features/csv-excel/process"
+import { initTabularCore } from "../../support/tabular"
+
+beforeAll(initTabularCore)
 
 const csvFile = (content: string, name = "people.csv") =>
   new File([content], name, { type: "text/csv" })

@@ -1,0 +1,7 @@
+namespace document_core;
+
+@derive(Copy, Eq, Show)
+pub enum Error {
+    InvalidDocx
+    TooLarge
+}

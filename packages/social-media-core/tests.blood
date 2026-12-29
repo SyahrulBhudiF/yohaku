@@ -1,0 +1,234 @@
+namespace social_media_core;
+
+priv const FACEBOOK_PAGE: str = "<html><head><title>How to share with just friends.</title><meta property=\"og:title\" content=\"2.8M views &#xb7; 1.3K reactions | How to share with just friends. | Facebook\" /><meta property=\"og:description\" content=\"How to share with just friends.\" /></head><body><script>{\"videoDeliveryLegacyFields\":{\"playable_duration_in_ms\":74304,\"browser_native_sd_url\":\"https:\\/\\/video.xx.fbcdn.net\\/sd.mp4?_nc_cat=1\\u00253D\",\"browser_native_hd_url\":\"https:\\/\\/video.xx.fbcdn.net\\/hd.mp4?bitrate=2000000\"}}</script></body></html>"
+
+priv const FACEBOOK_EMBED: str = "<script>{\"hd_src\":\"https:\\/\\/video.xx.fbcdn.net\\/embed-hd.mp4?bitrate=900000\",\"sd_src\":\"https:\\/\\/video.xx.fbcdn.net\\/embed-sd.mp4?bitrate=400000\"}</script>"
+
+test "matches facebook hosts only" {
+    assert matches("https://www.facebook.com/watch/?v=123456")
+    assert matches("https://m.facebook.com/reel/123456")
+    assert matches("https://fb.watch/abc123/")
+    assert !matches("https://fbcdn.net/watch?v=123456")
+    assert !matches("https://facebook.com.attacker.invalid/watch?v=123456")
+}
+
+test "parses a public facebook video page" {
+    let json = parse_page_json(FACEBOOK_PAGE, "https://www.facebook.com/facebook/videos/10153231379946729/")
+
+    assert json.contains("\"id\":\"10153231379946729\"")
+    assert json.contains("\"title\":\"How to share with just friends.\"")
+    assert json.contains("\"description\":\"How to share with just friends.\"")
+    assert json.contains("\"secs\":74")
+    assert json.contains("\"nanos\":304000000")
+    assert json.contains("https://video.xx.fbcdn.net/hd.mp4?bitrate=2000000")
+    assert json.contains("https://video.xx.fbcdn.net/sd.mp4?_nc_cat=1%3D")
+    assert json.contains("\"bitrate\":2000000")
+    assert json.contains("facebookexternalhit/1.1")
+}
+
+test "rejects facebook pages without a public stream" {
+    let json = parse_page_json("<html>You must log in to continue.</html>", "https://www.facebook.com/watch/?v=123456")
+
+    assert json.contains("\"error\"")
+    assert json.contains("login wall")
+}
+
+test "ignores bitrate in malformed facebook format urls" {
+    let page = "<script>{\"browser_native_hd_url\":\"https:\\/\\/video.xx.fb>cdn.net\\/hd.mp4?bitrate=2000000\"}</script>"
+    let json = parse_page_json(page, "https://www.facebook.com/watch/?v=123456")
+
+    assert json.contains("https://video.xx.fb>cdn.net/hd.mp4?bitrate=2000000")
+    assert !json.contains("\"bitrate\":2000000")
+}
+
+test "merges facebook embed formats with page metadata" {
+    let json = parse_page_with_metadata_json(
+        FACEBOOK_EMBED,
+        FACEBOOK_PAGE,
+        "https://www.facebook.com/facebook/videos/10153231379946729/",
+    )
+
+    assert json.contains("\"title\":\"How to share with just friends.\"")
+    assert json.contains("https://video.xx.fbcdn.net/embed-hd.mp4?bitrate=900000")
+    assert json.contains("https://video.xx.fbcdn.net/embed-sd.mp4?bitrate=400000")
+    assert json.contains("\"secs\":74")
+}
+
+test "builds facebook embed urls from video ids" {
+    assert embed_url("https://www.facebook.com/watch/?v=10153231379946729")
+        is .Some("https://www.facebook.com/video/embed?video_id=10153231379946729")
+    assert embed_url("https://www.facebook.com/facebook/videos/10153231379946729/")
+        is .Some("https://www.facebook.com/video/embed?video_id=10153231379946729")
+    assert embed_url("https://fb.watch/abc123/") is .None
+}
+
+priv const YOUTUBE_PLAYER: str = "{\"playabilityStatus\":{\"status\":\"OK\"},\"videoDetails\":{\"videoId\":\"abc123\",\"title\":\"Sample video\",\"lengthSeconds\":\"61\",\"author\":\"Creator\",\"shortDescription\":\"A sample\",\"isLiveContent\":false},\"streamingData\":{\"formats\":[{\"itag\":18,\"url\":\"https://rr.googlevideo.com/videoplayback?id=18\",\"mimeType\":\"video/mp4; codecs=\\\"avc1.42001E, mp4a.40.2\\\"\",\"bitrate\":500000,\"width\":640,\"height\":360,\"fps\":30,\"contentLength\":\"1000\"}],\"adaptiveFormats\":[{\"itag\":137,\"url\":\"https://rr.googlevideo.com/videoplayback?id=137\",\"mimeType\":\"video/mp4; codecs=\\\"avc1.640028\\\"\",\"bitrate\":2500000,\"width\":1920,\"height\":1080,\"fps\":30},{\"itag\":251,\"url\":\"https://rr.googlevideo.com/videoplayback?id=251\",\"mimeType\":\"audio/webm; codecs=\\\"opus\\\"\",\"bitrate\":160000,\"audioSampleRate\":\"48000\",\"audioChannels\":2}]}}"
+
+test "parses a youtube player response" {
+    let json = resolve_youtube_json(
+        std.bytes.of_str(YOUTUBE_PLAYER).view_of(),
+        "abc123",
+        "https://www.youtube.com/watch?v=abc123",
+    )
+
+    assert json.contains("\"id\":\"abc123\"")
+    assert json.contains("\"title\":\"Sample video\"")
+    assert json.contains("\"uploader\":\"Creator\"")
+    assert json.contains("\"secs\":61")
+    assert json.contains("\"is_live\":false")
+    assert json.contains("https://rr.googlevideo.com/videoplayback?id=18")
+    assert json.contains("\"codec\":\"avc1.42001E\"")
+    assert json.contains("\"codec\":\"mp4a.40.2\"")
+    assert json.contains("\"container\":\"Mp4\"")
+    assert json.contains("\"container\":\"Weba\"")
+    assert json.contains("\"codec\":\"opus\"")
+    assert json.contains("\"sample_rate\":48000")
+}
+
+test "reports youtube playability failures" {
+    let json = resolve_youtube_json(
+        std.bytes.of_str("{\"playabilityStatus\":{\"status\":\"LOGIN_REQUIRED\",\"reason\":\"Sign in to confirm you're not a bot\"}}").view_of(),
+        "abc123",
+        "https://www.youtube.com/watch?v=abc123",
+    )
+
+    assert json.contains("\"error\"")
+    assert json.contains("bot check")
+}
+
+priv const INSTAGRAM_PAGE: str = "<html><head><meta property=\"og:title\" content=\"Creator on Instagram: Sample reel\" /><meta property=\"og:description\" content=\"Sample caption\" /></head><body><script>{\"owner\":{\"username\":\"creator\"},\"dimensions\":{\"width\":720,\"height\":1280},\"video_url\":\"https:\\/\\/scontent.cdninstagram.com\\/video.mp4\"}</script></body></html>"
+
+test "parses an instagram reel page" {
+    let json = resolve_instagram_json(INSTAGRAM_PAGE, "https://www.instagram.com/reel/AbC123/")
+
+    assert json.contains("\"id\":\"AbC123\"")
+    assert json.contains("\"title\":\"Creator on Instagram: Sample reel\"")
+    assert json.contains("\"description\":\"Sample caption\"")
+    assert json.contains("\"uploader\":\"creator\"")
+    assert json.contains("https://scontent.cdninstagram.com/video.mp4")
+    assert json.contains("\"width\":720")
+    assert json.contains("\"height\":1280")
+    assert json.contains("\"codec\":\"h264\"")
+}
+
+test "reports instagram posts without video" {
+    let json = resolve_instagram_json("<html>You must log in to continue.</html>", "https://www.instagram.com/reel/AbC123/")
+
+    assert json.contains("\"error\"")
+    assert json.contains("login wall")
+}
+
+priv const INSTAGRAM_GRAPHQL: str = "{\"data\":{\"xdt_shortcode_media\":{\"is_video\":true,\"video_url\":\"https://scontent.cdninstagram.com/progressive.mp4\",\"dimensions\":{\"width\":720,\"height\":1280},\"video_duration\":12.5,\"owner\":{\"username\":\"creator\"},\"edge_media_to_caption\":{\"edges\":[{\"node\":{\"text\":\"Sample caption\"}}]},\"dash_info\":{\"video_dash_manifest\":\"<MPD><Period><AdaptationSet contentType=\\\"video\\\"><Representation mimeType=\\\"video/mp4\\\" codecs=\\\"avc1.4D401F\\\" bandwidth=\\\"2500000\\\" width=\\\"1280\\\" height=\\\"720\\\" frameRate=\\\"30000/1001\\\"><BaseURL>https://scontent.cdninstagram.com/dash-720.mp4?a=1&amp;b=2</BaseURL></Representation></AdaptationSet><AdaptationSet contentType=\\\"audio\\\"><Representation mimeType=\\\"audio/mp4\\\" codecs=\\\"mp4a.40.2\\\" bandwidth=\\\"128000\\\" audioSamplingRate=\\\"48000\\\"><BaseURL>https://scontent.cdninstagram.com/dash-audio.mp4</BaseURL></Representation></AdaptationSet></Period></MPD>\"}}}}"
+
+test "parses instagram graphql media and dash formats" {
+    let json = resolve_instagram_graphql_json(std.bytes.of_str(INSTAGRAM_GRAPHQL).view_of(), "AbC123")
+
+    assert json.contains("\"id\":\"AbC123\"")
+    assert json.contains("\"title\":\"Sample caption\"")
+    assert json.contains("\"description\":\"Sample caption\"")
+    assert json.contains("\"uploader\":\"creator\"")
+    assert json.contains("\"webpage_url\":\"https://www.instagram.com/p/AbC123/\"")
+    assert json.contains("\"secs\":12")
+    assert json.contains("\"nanos\":500000000")
+    assert json.contains("https://scontent.cdninstagram.com/progressive.mp4")
+    assert json.contains("https://scontent.cdninstagram.com/dash-720.mp4?a=1&b=2")
+    assert json.contains("https://scontent.cdninstagram.com/dash-audio.mp4")
+    assert json.contains("\"codec\":\"avc1.4D401F\"")
+    assert json.contains("\"codec\":\"mp4a.40.2\"")
+    assert json.contains("\"fps\":29.97")
+    assert json.contains("\"sample_rate\":48000")
+}
+
+test "parses instagram carousel first video and rejects image-only" {
+    let carousel = "{\"data\":{\"xdt_shortcode_media\":{\"is_video\":false,\"edge_sidecar_to_children\":{\"edges\":[{\"node\":{\"is_video\":false}},{\"node\":{\"is_video\":true,\"video_url\":\"https://cdn.instagram.com/v.mp4\",\"dimensions\":{\"width\":100,\"height\":200}}}]}}}}"
+    let json = resolve_instagram_graphql_json(std.bytes.of_str(carousel).view_of(), "Code1")
+    assert json.contains("https://cdn.instagram.com/v.mp4")
+
+    let image = "{\"data\":{\"xdt_shortcode_media\":{\"is_video\":false,\"edge_sidecar_to_children\":{\"edges\":[{\"node\":{\"is_video\":false}}]}}}}"
+    let err = resolve_instagram_graphql_json(std.bytes.of_str(image).view_of(), "Code1")
+    assert err.contains("image-only")
+
+    let wall = "{\"data\":{}}"
+    let missing = resolve_instagram_graphql_json(std.bytes.of_str(wall).view_of(), "Code1")
+    assert missing.contains("login wall")
+}
+
+test "parses current instagram web info media and video versions" {
+    let response = "{\"data\":{\"xdt_api__v1__media__shortcode__web_info\":{\"items\":[{\"media_type\":2,\"code\":\"AbC123\",\"pk\":\"12345\",\"user\":{\"username\":\"newcreator\"},\"caption\":{\"text\":\"New caption\"},\"video_duration\":12.5,\"original_width\":720,\"original_height\":1280,\"video_versions\":[{\"url\":\"https://scontent.cdninstagram.com/v1080.mp4\",\"width\":1080,\"height\":1920},{\"url\":\"https://scontent.cdninstagram.com/v720.mp4\",\"width\":720,\"height\":1280}],\"dash_info\":{\"video_dash_manifest\":\"<MPD><Period><AdaptationSet contentType=\\\"audio\\\"><Representation mimeType=\\\"audio/mp4\\\" codecs=\\\"mp4a.40.2\\\" bandwidth=\\\"96000\\\" audioSamplingRate=\\\"48000\\\"><BaseURL>https://scontent.cdninstagram.com/dash-audio.mp4</BaseURL></Representation></AdaptationSet></Period></MPD>\"}}]}}}"
+    let json = resolve_instagram_graphql_json(std.bytes.of_str(response).view_of(), "AbC123")
+
+    assert json.contains("\"uploader\":\"newcreator\"")
+    assert json.contains("\"title\":\"New caption\"")
+    assert json.contains("\"secs\":12")
+    assert json.contains("\"nanos\":500000000")
+    assert json.contains("https://scontent.cdninstagram.com/v1080.mp4")
+    assert json.contains("https://scontent.cdninstagram.com/v720.mp4")
+    assert json.contains("https://scontent.cdninstagram.com/dash-audio.mp4")
+    assert json.contains("\"width\":1080")
+}
+
+test "parses current instagram carousel and rejects image-only media" {
+    let carousel = "{\"data\":{\"xdt_api__v1__media__shortcode__web_info\":{\"items\":[{\"media_type\":8,\"code\":\"Car1\",\"user\":{\"username\":\"creator\"},\"carousel_media\":[{\"media_type\":1},{\"media_type\":2,\"video_versions\":[{\"url\":\"https://cdn.instagram.com/carousel.mp4\",\"width\":640,\"height\":360}]}]}]}}}"
+    let json = resolve_instagram_graphql_json(std.bytes.of_str(carousel).view_of(), "Car1")
+    assert json.contains("https://cdn.instagram.com/carousel.mp4")
+
+    let image = "{\"data\":{\"xdt_api__v1__media__shortcode__web_info\":{\"items\":[{\"media_type\":1,\"code\":\"Img1\",\"user\":{\"username\":\"creator\"}}]}}}"
+    let err = resolve_instagram_graphql_json(std.bytes.of_str(image).view_of(), "Img1")
+    assert err.contains("image-only")
+}
+
+test "reports instagram rate limits and login walls" {
+    let rate = "{\"errors\":[{\"message\":\"Rate limit exceeded\",\"severity\":\"CRITICAL\",\"code\":1675004}],\"extensions\":{\"is_final\":true}}"
+    let rate_error = resolve_instagram_graphql_json(std.bytes.of_str(rate).view_of(), "AbC123")
+    assert rate_error.contains("rate limit")
+
+    let wait = "{\"message\":\"Please wait a few minutes before you try again.\",\"require_login\":true,\"status\":\"fail\"}"
+    let wait_error = resolve_instagram_graphql_json(std.bytes.of_str(wait).view_of(), "AbC123")
+    assert wait_error.contains("rate limit")
+
+    let login = "{\"message\":\"You must log in to continue.\",\"require_login\":true,\"status\":\"fail\"}"
+    let login_error = resolve_instagram_graphql_json(std.bytes.of_str(login).view_of(), "AbC123")
+    assert login_error.contains("login wall")
+}
+
+test "keeps youtube signature cipher formats for the wrapper" {
+    let player = "{\"playabilityStatus\":{\"status\":\"OK\"},\"videoDetails\":{\"videoId\":\"abc123\",\"title\":\"Cipher\",\"lengthSeconds\":\"10\"},\"streamingData\":{\"formats\":[{\"itag\":18,\"signatureCipher\":\"s=abc&sp=sig&url=https%3A%2F%2Fr.test%2Fv\",\"mimeType\":\"video/mp4; codecs=\\\"avc1, mp4a\\\"\"}]}}"
+    let json = resolve_youtube_json(std.bytes.of_str(player).view_of(), "abc123", "https://www.youtube.com/watch?v=abc123")
+    assert json.contains("\"signature_cipher\":\"s=abc&sp=sig&url=https%3A%2F%2Fr.test%2Fv\"")
+    assert json.contains("\"container\":\"Mp4\"")
+}
+
+test "maps youtube playability statuses and live streams" {
+    let offline = resolve_youtube_json(
+        std.bytes.of_str("{\"playabilityStatus\":{\"status\":\"LIVE_STREAM_OFFLINE\",\"reason\":\"This live event will begin in 3 hours.\"}}").view_of(),
+        "abc123",
+        "https://www.youtube.com/watch?v=abc123",
+    )
+    assert offline.contains("not currently live")
+
+    let upcoming = resolve_youtube_json(
+        std.bytes.of_str("{\"playabilityStatus\":{\"status\":\"UPCOMING\"}}").view_of(),
+        "abc123",
+        "https://www.youtube.com/watch?v=abc123",
+    )
+    assert upcoming.contains("has not started yet")
+
+    let age = resolve_youtube_json(
+        std.bytes.of_str("{\"playabilityStatus\":{\"status\":\"AGE_CHECK_REQUIRED\",\"reason\":\"This video may be inappropriate for some users.\"}}").view_of(),
+        "abc123",
+        "https://www.youtube.com/watch?v=abc123",
+    )
+    assert age.contains("age-restricted")
+
+    let unavailable = resolve_youtube_json(
+        std.bytes.of_str("{\"playabilityStatus\":{\"status\":\"UNPLAYABLE\",\"reason\":\"The uploader has not made this video available in your country.\"}}").view_of(),
+        "abc123",
+        "https://www.youtube.com/watch?v=abc123",
+    )
+    assert unavailable.contains("unavailable")
+
+    let live = "{\"playabilityStatus\":{\"status\":\"OK\"},\"videoDetails\":{\"videoId\":\"abc123\",\"title\":\"Live\",\"lengthSeconds\":\"0\",\"isLiveContent\":true,\"isLive\":true},\"streamingData\":{\"formats\":[{\"itag\":18,\"url\":\"https://rr.googlevideo.com/videoplayback?id=18\",\"mimeType\":\"video/mp4; codecs=\\\"avc1.42001E, mp4a.40.2\\\"\",\"bitrate\":500000}]}}"
+    let live_json = resolve_youtube_json(std.bytes.of_str(live).view_of(), "abc123", "https://www.youtube.com/watch?v=abc123")
+    assert live_json.contains("\"is_live\":true")
+    assert live_json.contains("https://rr.googlevideo.com/videoplayback?id=18")
+}

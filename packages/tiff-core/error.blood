@@ -1,0 +1,14 @@
+namespace tiff_core;
+
+pub const MAX_TIFF_PIXELS: u64 = 24_000_000
+
+@derive(Copy, Eq, Show)
+pub enum Error {
+    InvalidDimensions
+    InvalidPixelCount
+    InvalidTiff
+    Unsupported
+    Truncated
+    TooLarge
+    InflateFailed
+}

@@ -3,6 +3,7 @@ import { beforeAll, test } from "vitest"
 
 import { extractPdfText } from "../../support/pdf"
 import { createExcelBlob } from "@/features/pdf-to-excel/workbook"
+import { initTabularCore } from "../../support/tabular"
 import { createWordBlob } from "@/features/pdf-to-word/document"
 import { groupPdfTextRows } from "@/libs/utils/pdf/text-layout"
 import type { TextItem } from "pdfjs-dist/types/src/display/api"
@@ -30,6 +31,8 @@ const PAGE_COUNTS = [10, 100]
 const files = new Map<number, Uint8Array>()
 
 beforeAll(async () => {
+  initTabularCore()
+
   for (const pageCount of PAGE_COUNTS) {
     const document = await PDFDocument.create()
     const font = await document.embedFont(StandardFonts.Helvetica)

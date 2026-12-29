@@ -1,0 +1,626 @@
+namespace gif_core;
+
+priv fn push_le16(mut out: Vec<u8>, value: u16) {
+    out.push((value & 0xffu16).to_u8())
+    out.push((value >> 8u16).to_u8())
+}
+
+priv fn next_pow2(value: u64) -> u64 {
+    let v: u64 = if value < 2 { 2 } else { value }
+    let result: u64 = 1
+    while result < v {
+        result <<= 1
+    }
+    result
+}
+
+priv fn log2_pow2(value: u64) -> u8 {
+    let v: u64 = value
+    let bits: u8 = 0
+    while v > 1 {
+        v >>= 1
+        bits += 1
+    }
+    bits
+}
+
+priv fn flush_subblock(mut out: Vec<u8>, mut sub: [u8; 264], spos: u64) -> u64 {
+    out.push_bytes(sub[0u64..256u64])
+    let rem: u64 = spos - 256u64
+    let carry: u64 = std.bytes.load_u64_le(sub, 256u64)
+    std.bytes.store_u64_le_slice(mut sub, 1u64, carry)
+    1u64 + rem
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn emit_code(
+    mut out: Vec<u8>,
+    mut sub: [u8; 264],
+    mut spos: u64,
+    mut acc: u64,
+    mut used: u32,
+    code: u32,
+    width: u32,
+) {
+    acc |= code.to_u64() << (used & 63u32)
+    used += width
+    std.bytes.store_u64_le_slice(mut sub, spos, acc)
+    let adv: u32 = used >> 3u32
+    spos += adv.to_u64()
+    acc >>= (adv << 3u32) & 63u32
+    used &= 7u32
+    if spos >= 256u64 {
+        spos = flush_subblock(mut out, mut sub, spos)
+    }
+}
+
+@overflow(wrap)
+priv fn write_lzw(pixels: [u8], min_code_size: u8, mut out: Vec<u8>) {
+    let clear: u32 = 1u32 << min_code_size.to_u32()
+    let eof: u32 = clear + 1u32
+    let next: u32 = eof + 1u32
+    let width: u32 = min_code_size.to_u32() + 1u32
+    let limit: u32 = 1u32 << width
+    let table: Vec<u32> = Vec.filled(32768u64, 0u32)
+    let entries = table.items.slice_mut(0u64, 32768u64)
+    let used_slots: [u16; 4096] = [0u16; 4096]
+    let used_count: u32 = 0u32
+
+    let sub = [0u8; 264]
+    sub[0] = 255u8
+    let spos: u64 = 1u64
+    let acc: u64 = 0u64
+    let used: u32 = 0u32
+
+    emit_code(mut out, mut sub, mut spos, mut acc, mut used, clear, width)
+
+    let n = pixels.len()
+    if n > 0 {
+        let prefix: u32 = pixels[0].to_u32()
+        let idx: u64 = 1u64
+
+        while idx < n {
+            let suffix: u32 = pixels[idx].to_u32()
+            let key: u32 = (prefix << 8u32) | suffix
+            let slot: u64 = ((key * 0x9e37_79b1u32) >> 17u32).to_u64()
+            let probe: u64 = slot
+            let probe_entry: u32 = entries[probe]
+            while probe_entry != 0u32 && (probe_entry >> 12u32) != key {
+                probe = (probe + 1u64) & 32767u64
+                probe_entry = entries[probe]
+            }
+            if probe_entry != 0u32 {
+                prefix = probe_entry & 4095u32
+            } else {
+                emit_code(mut out, mut sub, mut spos, mut acc, mut used, prefix, width)
+                if next < 4096u32 {
+                    entries[probe] = (key << 12u32) | next
+                    used_slots[used_count.to_u64()] = probe.to_u16()
+                    used_count += 1u32
+                    next += 1u32
+                    if next > limit && width < 12u32 {
+                        width += 1u32
+                        limit <<= 1u32
+                    }
+                } else {
+                    emit_code(mut out, mut sub, mut spos, mut acc, mut used, clear, width)
+                    let k: u64 = 0
+                    while k < used_count.to_u64() {
+                        entries[used_slots[k].to_u64()] = 0u32
+                        k += 1u64
+                    }
+                    used_count = 0u32
+                    next = eof + 1u32
+                    width = min_code_size.to_u32() + 1u32
+                    limit = 1u32 << width
+                }
+                prefix = suffix
+            }
+            idx += 1u64
+        }
+
+        emit_code(mut out, mut sub, mut spos, mut acc, mut used, prefix, width)
+        if next == limit && width < 12u32 {
+            width += 1u32
+        }
+    }
+
+    emit_code(mut out, mut sub, mut spos, mut acc, mut used, eof, width)
+
+    if used > 0u32 {
+        sub[spos] = acc.to_u8()
+        spos += 1u64
+        if spos == 256u64 {
+            out.push_bytes(sub[0u64..256u64])
+            spos = 1u64
+        }
+    }
+    if spos > 1u64 {
+        sub[0u64] = (spos - 1u64).to_u8()
+        out.push_bytes(sub[0u64..spos])
+    }
+    out.push(0u8)
+}
+
+@overflow(wrap)
+priv fn write_frame_bytes(
+    mut out: Vec<u8>,
+    width: u16,
+    height: u16,
+    left: u16,
+    top: u16,
+    palette: [u8],
+    transparent: Option<u8>,
+    delay_cs: u16,
+    indexed: [u8],
+) {
+    out.push(0x21u8)
+    out.push(0xf9)
+    out.push(4)
+    let packed: u8 = 4u8 | (if transparent is .Some(_) { 1u8 } else { 0u8 })
+    out.push(packed)
+    push_le16(mut out, delay_cs)
+    let t_idx: u8 = match transparent {
+        .Some(value) => value,
+        .None => 0u8,
+    }
+    out.push(t_idx)
+    out.push(0)
+
+    out.push(0x2c)
+    push_le16(mut out, left)
+    push_le16(mut out, top)
+    push_le16(mut out, width)
+    push_le16(mut out, height)
+
+    let colors: u64 = palette.len() / 3
+    let entries: u64 = next_pow2(colors)
+    let bits: u8 = log2_pow2(entries)
+    out.push(0x80u8 | (bits - 1u8))
+    let needed: u64 = entries * 3
+    out.push_bytes(palette)
+    let pad: u64 = needed - palette.len()
+    let i: u64 = 0
+    while i < pad {
+        out.push(0u8)
+        i += 1
+    }
+
+    let min_code: u8 = if bits < 2 { 2u8 } else { bits }
+    out.push(min_code)
+    write_lzw(indexed, min_code, mut out)
+}
+
+pub struct GifStream {
+    width: u16
+    height: u16
+    max_colors: u64
+    frame_count: u32
+    quantizer: WuQuantizer
+    prev_rgb: Vec<u8>
+    indexed: Vec<u8>
+    palette: Vec<u8>
+    output: Vec<u8>
+    max_output_bytes: u64
+    finished: bool
+}
+
+@overflow(wrap)
+pub fn GifStream.new(width: u32, height: u32, max_colors: u32) -> GifStream fails { Error } {
+    GifStream.new_with_limits(
+        width, height, max_colors,
+        MAX_GIF_SIDE, MAX_GIF_PIXELS, MAX_GIF_OUTPUT_BYTES,
+    )?
+}
+
+@overflow(wrap)
+pub fn GifStream.new_with_limits(
+    width: u32,
+    height: u32,
+    max_colors: u32,
+    max_side: u64,
+    max_pixels: u64,
+    max_output_bytes: u64,
+) -> GifStream fails { Error } {
+    let w: u64 = width.to_u64()
+    let h: u64 = height.to_u64()
+
+    if w == 0 || h == 0 || w > max_side || h > max_side {
+        fail .InvalidDimensions
+    }
+
+    let pixels: u64 = w * h
+    if pixels > max_pixels {
+        fail .InvalidPixelCount
+    }
+
+    let colors: u64 = if max_colors.to_u64() < MIN_GIF_COLORS {
+        MIN_GIF_COLORS
+    } else if max_colors.to_u64() > MAX_GIF_COLORS {
+        MAX_GIF_COLORS
+    } else {
+        max_colors.to_u64()
+    }
+    let output_cap: u64 = if pixels < 262_144 { pixels } else { 262_144 }
+    let output: Vec<u8> = Vec.with_capacity(output_cap)
+
+    output.push(0x47)
+    output.push(0x49)
+    output.push(0x46)
+    output.push(0x38)
+    output.push(0x39)
+    output.push(0x61)
+    push_le16(mut output, width.to_u16())
+    push_le16(mut output, height.to_u16())
+    output.push(0x70)
+    output.push(0)
+    output.push(0)
+    output.push(0x21)
+    output.push(0xff)
+    output.push(0x0b)
+    output.push_str("NETSCAPE2.0")
+    output.push(3)
+    output.push(1)
+    push_le16(mut output, 0)
+    output.push(0)
+
+    GifStream {
+        width: width.to_u16(),
+        height: height.to_u16(),
+        max_colors: colors,
+        frame_count: 0,
+        quantizer: WuQuantizer.new(),
+        prev_rgb: Vec.filled(pixels * 3 + 4u64, 0u8),
+        indexed: Vec.with_capacity(pixels),
+        palette: Vec.with_capacity(colors * 3),
+        output,
+        max_output_bytes,
+        finished: false,
+    }
+}
+
+pub fn GifStream.finalize(mut s: GifStream) {
+    if !s.finished {
+        s.output.push(0x3b)
+        s.finished = true
+    }
+}
+
+@overflow(wrap)
+fn write_gif_header(mut output: Vec<u8>, width: u16, height: u16, looping: bool) {
+    output.push(0x47)
+    output.push(0x49)
+    output.push(0x46)
+    output.push(0x38)
+    output.push(0x39)
+    output.push(0x61)
+    push_le16(mut output, width)
+    push_le16(mut output, height)
+    output.push(0x70)
+    output.push(0)
+    output.push(0)
+
+    if looping {
+        output.push(0x21)
+        output.push(0xff)
+        output.push(0x0b)
+        output.push_str("NETSCAPE2.0")
+        output.push(3)
+        output.push(1)
+        push_le16(mut output, 0)
+        output.push(0)
+    }
+}
+
+/// Encodes one RGBA image as a GIF89a with a Wu-quantized global palette.
+@overflow(wrap)
+pub fn encode_static_gif(width: u32, height: u32, max_colors: u32, rgba: [u8]) -> Vec<u8> fails { Error } {
+    let w: u64 = width.to_u64()
+    let h: u64 = height.to_u64()
+
+    if w == 0 || h == 0 || w > MAX_IMAGE_GIF_SIDE || h > MAX_IMAGE_GIF_SIDE {
+        fail .InvalidDimensions
+    }
+
+    let pixels: u64 = w * h
+    if pixels > MAX_IMAGE_GIF_PIXELS {
+        fail .InvalidPixelCount
+    }
+
+    if rgba.len() != pixels * 4u64 {
+        fail .FrameSize
+    }
+
+    let colors: u64 = if max_colors.to_u64() < MIN_GIF_COLORS {
+        MIN_GIF_COLORS
+    } else if max_colors.to_u64() > MAX_GIF_COLORS {
+        MAX_GIF_COLORS
+    } else {
+        max_colors.to_u64()
+    }
+    let output_cap: u64 = if pixels < 262_144 { pixels } else { 262_144 }
+    let output: Vec<u8> = Vec.with_capacity(output_cap)
+
+    write_gif_header(mut output, width.to_u16(), height.to_u16(), false)
+
+    let quantizer = WuQuantizer.new()
+    let empty: [u8] = []
+    quantizer.collect_histogram(rgba, w, h, 0u64, w - 1u64, 0u64, h - 1u64, false, empty)
+
+    let palette: Vec<u8> = Vec.with_capacity(colors * 3u64)
+    let _ = quantizer.build_palette(colors, mut palette)
+
+    let pal_len: u64 = palette.len()
+    let pal: [u8; 772] = [0u8; 772]
+    std.slice.copy_bytes(mut pal[0u64..pal_len], palette.view_of())
+    let lut = quantizer.lut.slice_mut(0u64, LUT_LEN)
+    let indexed: Vec<u8> = Vec.with_capacity(pixels)
+    let src: u64 = 0
+    let src_end: u64 = pixels * 4u64
+    while src < src_end {
+        let px: u32 = std.bytes.load_u32_le(rgba, src)
+        let r: u8 = (px & 0xffu32).to_u8()
+        let g: u8 = ((px >> 8u32) & 0xffu32).to_u8()
+        let b: u8 = ((px >> 16u32) & 0xffu32).to_u8()
+        indexed.push(lut[rgb555_key(r, g, b)])
+        src += 4u64
+    }
+
+    write_frame_bytes(
+        mut output,
+        width.to_u16(),
+        height.to_u16(),
+        0u16,
+        0u16,
+        pal[0u64..pal_len],
+        .None,
+        0u16,
+        indexed.view_of(),
+    )
+    output.push(0x3b)
+    output
+}
+
+@overflow(wrap)
+pub fn GifStream.write_frame(mut s: GifStream, rgba: [u8], delay_cs: u32) -> () fails { Error } {
+    let w: u64 = s.width.to_u64()
+    let h: u64 = s.height.to_u64()
+    let expected: u64 = w * h * 4
+
+    if rgba.len() != expected {
+        fail .FrameSize
+    }
+
+    if s.finished {
+        fail .Finished
+    }
+
+    if s.frame_count == 0 {
+        s.write_initial_frame(rgba, delay_cs.to_u16())
+    } else {
+        s.write_diff_frame(rgba, delay_cs.to_u16())
+    }
+
+    s.frame_count += 1
+
+    if s.output.len() > s.max_output_bytes {
+        fail .TooLarge
+    }
+}
+
+@overflow(wrap)
+priv fn GifStream.write_initial_frame(mut s: GifStream, rgba: [u8], delay_cs: u16)
+    requires rgba.len() == s.width.to_u64() * s.height.to_u64() * 4u64
+    && s.prev_rgb.len() == s.width.to_u64() * s.height.to_u64() * 3u64 + 4u64
+{
+    let w: u64 = s.width.to_u64()
+    let h: u64 = s.height.to_u64()
+    let pixels: u64 = w * h
+    let prev = s.prev_rgb.slice_mut(0u64, pixels * 3u64 + 4u64)
+    s.quantizer.collect_histogram(rgba, w, h, 0u64, w - 1u64, 0u64, h - 1u64, false, prev)
+
+    let _ = s.quantizer.build_palette(s.max_colors, mut s.palette)
+    s.indexed.clear()
+    s.indexed.reserve(pixels)
+    let lut = s.quantizer.lut.slice_mut(0u64, LUT_LEN)
+    let pal_len: u64 = s.palette.len()
+    let pal: [u8; 772] = [0u8; 772]
+    std.slice.copy_bytes(mut pal[0u64..pal_len], s.palette.view_of())
+    let pal_count: u64 = pal_len / 3u64
+    let pal32: [u32; 256] = [0u32; 256]
+    let pci: u64 = 0u64
+    while pci < pal_count {
+        let po: u64 = pci * 3u64
+        pal32[pci] = pal[po].to_u32() | (pal[po + 1u64].to_u32() << 8u32) | (pal[po + 2u64].to_u32() << 16u32)
+        pci += 1u64
+    }
+    let src: u64 = 0
+    let dst: u64 = 0
+    let src_end: u64 = pixels * 4u64
+    while src < src_end {
+        let px: u32 = std.bytes.load_u32_le(rgba, src)
+        let r: u8 = (px & 0xffu32).to_u8()
+        let g: u8 = ((px >> 8u32) & 0xffu32).to_u8()
+        let b: u8 = ((px >> 16u32) & 0xffu32).to_u8()
+        let color_idx: u8 = lut[rgb555_key(r, g, b)]
+        s.indexed.push(color_idx)
+        let rgb: u32 = pal32[color_idx.to_u64()]
+        std.bytes.store_u32_le_slice(mut prev, dst, rgb)
+        src += 4u64
+        dst += 3u64
+    }
+
+    write_frame_bytes(
+        mut s.output,
+        s.width,
+        s.height,
+        0u16,
+        0u16,
+        pal[0u64..pal_len],
+        .None,
+        delay_cs,
+        s.indexed.view_of(),
+    )
+}
+
+@overflow(wrap)
+priv fn GifStream.write_diff_frame(mut s: GifStream, rgba: [u8], delay_cs: u16)
+    requires rgba.len() == s.width.to_u64() * s.height.to_u64() * 4u64
+    && s.prev_rgb.len() == s.width.to_u64() * s.height.to_u64() * 3u64 + 4u64
+{
+    let w: u64 = s.width.to_u64()
+    let h: u64 = s.height.to_u64()
+    let prev = s.prev_rgb.slice_mut(0u64, w * h * 3u64 + 4u64)
+    let min_x: u64 = w
+    let max_x: u64 = 0
+    let min_y: u64 = h
+    let max_y: u64 = 0
+    let changed: u64 = 0
+    let y: u64 = 0
+    let row_src: u64 = 0
+    let row_dst: u64 = 0
+    let row_stride_src: u64 = w * 4u64
+    let row_stride_dst: u64 = w * 3u64
+
+    while y < h {
+        let src: u64 = row_src
+        let dst: u64 = row_dst
+        let row_min: u64 = w
+        let row_max: u64 = 0u64
+        let x: u64 = 0
+        while x < w {
+            let px: u32 = std.bytes.load_u32_le(rgba, src)
+            let r: u8 = (px & 0xffu32).to_u8()
+            let g: u8 = ((px >> 8u32) & 0xffu32).to_u8()
+            let b: u8 = ((px >> 16u32) & 0xffu32).to_u8()
+            let pp: u32 = std.bytes.load_u32_le(prev, dst)
+            let pr: u8 = (pp & 0xffu32).to_u8()
+            let pg: u8 = ((pp >> 8u32) & 0xffu32).to_u8()
+            let pb: u8 = ((pp >> 16u32) & 0xffu32).to_u8()
+            if !is_unchanged(r, g, b, pr, pg, pb) {
+                if row_min == w { row_min = x }
+                row_max = x
+                changed += 1
+            }
+            src += 4u64
+            dst += 3u64
+            x += 1
+        }
+        if row_min < w {
+            if row_min < min_x { min_x = row_min }
+            if row_max > max_x { max_x = row_max }
+            if y < min_y { min_y = y }
+            max_y = y
+        }
+        row_src += row_stride_src
+        row_dst += row_stride_dst
+        y += 1
+    }
+
+    if changed == 0 {
+        let palette: [u8; 6] = [0u8, 0, 0, 0, 0, 0]
+        let index: [u8; 1] = [0u8]
+        write_frame_bytes(
+            mut s.output,
+            1u16,
+            1u16,
+            0u16,
+            0u16,
+            palette,
+            .Some(0u8),
+            delay_cs,
+            index,
+        )
+        return
+    }
+
+    let rect_w: u64 = max_x - min_x + 1
+    let rect_h: u64 = max_y - min_y + 1
+    let rect_pixels: u64 = rect_w * rect_h
+    let has_transparent: bool = changed < rect_pixels
+    let palette_limit: u64 = if has_transparent {
+        let v: u64 = s.max_colors - 1
+        if v < 1 { 1 } else { v }
+    } else {
+        s.max_colors
+    }
+    s.quantizer.collect_histogram(rgba, w, h, min_x, max_x, min_y, max_y, has_transparent, prev)
+
+    let pal_count: u64 = s.quantizer.build_palette(palette_limit, mut s.palette)
+    let transparent_idx: Option<u8> = if has_transparent {
+        s.palette.push(0u8)
+        s.palette.push(0)
+        s.palette.push(0)
+        .Some(pal_count.to_u8())
+    } else {
+        .None
+    }
+    s.indexed.clear()
+    s.indexed.reserve(rect_pixels)
+    let lut = s.quantizer.lut.slice_mut(0u64, LUT_LEN)
+    let pal_len: u64 = s.palette.len()
+    let pal: [u8; 772] = [0u8; 772]
+    std.slice.copy_bytes(mut pal[0u64..pal_len], s.palette.view_of())
+    let pal_count: u64 = pal_len / 3u64
+    let pal32: [u32; 256] = [0u32; 256]
+    let pci: u64 = 0u64
+    while pci < pal_count {
+        let po: u64 = pci * 3u64
+        pal32[pci] = pal[po].to_u32() | (pal[po + 1u64].to_u32() << 8u32) | (pal[po + 2u64].to_u32() << 16u32)
+        pci += 1u64
+    }
+    let count_x: u64 = rect_w
+    let stride_src: u64 = w * 4u64
+    let stride_dst: u64 = w * 3u64
+    let y3: u64 = min_y
+    let row_src3: u64 = (min_y * w + min_x) * 4u64
+    let row_dst3: u64 = (min_y * w + min_x) * 3u64
+    while y3 <= max_y {
+        let src: u64 = row_src3
+        let dst: u64 = row_dst3
+        let x3: u64 = 0
+        while x3 < count_x {
+            let px: u32 = std.bytes.load_u32_le(rgba, src)
+            let r: u8 = (px & 0xffu32).to_u8()
+            let g: u8 = ((px >> 8u32) & 0xffu32).to_u8()
+            let b: u8 = ((px >> 16u32) & 0xffu32).to_u8()
+            if transparent_idx is .Some(t_idx) {
+                let pp: u32 = std.bytes.load_u32_le(prev, dst)
+                let pr: u8 = (pp & 0xffu32).to_u8()
+                let pg: u8 = ((pp >> 8u32) & 0xffu32).to_u8()
+                let pb: u8 = ((pp >> 16u32) & 0xffu32).to_u8()
+                if is_unchanged(r, g, b, pr, pg, pb) {
+                    s.indexed.push(t_idx)
+                    src += 4u64
+                    dst += 3u64
+                    x3 += 1u64
+                    continue
+                }
+            }
+            let color_idx: u8 = lut[rgb555_key(r, g, b)]
+            s.indexed.push(color_idx)
+            let rgb: u32 = pal32[color_idx.to_u64()]
+            std.bytes.store_u16_le_slice(mut prev, dst, (rgb & 0xffffu32).to_u16())
+            prev[dst + 2u64] = ((rgb >> 16u32) & 0xffu32).to_u8()
+            src += 4u64
+            dst += 3u64
+            x3 += 1u64
+        }
+        row_src3 += stride_src
+        row_dst3 += stride_dst
+        y3 += 1u64
+    }
+
+    write_frame_bytes(
+        mut s.output,
+        rect_w.to_u16(),
+        rect_h.to_u16(),
+        min_x.to_u16(),
+        min_y.to_u16(),
+        pal[0u64..pal_len],
+        transparent_idx,
+        delay_cs,
+        s.indexed.view_of(),
+    )
+}

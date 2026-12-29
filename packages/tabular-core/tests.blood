@@ -1,0 +1,78 @@
+namespace tabular_core;
+
+priv fn text(bytes: [u8]) -> str {
+    std.text.from_utf8_slice(bytes) ?? ""
+}
+
+test "csv to json matches the pretty record shape" {
+    let input = b"\xef\xbb\xbfname,note\r\nAda,\"hello, \"\"world\"\"\"\r\nGrace,\"line1\r\nline2\"\r\n"
+    let result = csv_to_json(input)
+
+    assert result.ok
+    assert result.rows == 2u64
+    assert result.columns == 2u64
+    assert text(result.bytes.view_of()) == "[\n  {\n    \"name\": \"Ada\",\n    \"note\": \"hello, \\\"world\\\"\"\n  },\n  {\n    \"name\": \"Grace\",\n    \"note\": \"line1\\r\\nline2\"\n  }\n]\n"
+}
+
+test "csv to json fills missing columns and reports header errors" {
+    let filled = csv_to_json(b"name,age\nAda\n")
+    assert filled.ok
+    assert text(filled.bytes.view_of()) == "[\n  {\n    \"name\": \"Ada\",\n    \"age\": \"\"\n  }\n]\n"
+
+    let duplicate = csv_to_json(b"name,name\nAda,Grace\n")
+    assert !duplicate.ok
+    assert text(duplicate.message.view_of()) == "The CSV header repeats \"name\"."
+
+    let wide = csv_to_json(b"name,age\nAda,36,extra\n")
+    assert !wide.ok
+    assert text(wide.message.view_of()) == "CSV row 2 has more columns than the header."
+
+    let unclosed = csv_to_json(b"name\n\"Ada\n")
+    assert !unclosed.ok
+    assert text(unclosed.message.view_of()) == "CSV contains an unclosed quoted field."
+}
+
+test "json to csv aligns columns and serializes nested values" {
+    let input = b"[{\"name\":\"Ada\",\"age\":36,\"note\":\"hello, \\\"world\\\"\",\"meta\":{\"active\":true}},{\"name\":\"Grace\",\"age\":85,\"city\":\"Arlington\"}]"
+    let result = json_to_csv(input)
+
+    assert result.ok
+    assert result.rows == 2u64
+    assert result.columns == 5u64
+    assert text(result.bytes.view_of()) == "name,age,note,meta,city\r\nAda,36,\"hello, \"\"world\"\"\",\"{\"\"active\"\":true}\",\r\nGrace,85,,,Arlington\r\n"
+}
+
+test "json to csv rejects invalid shapes" {
+    assert text(json_to_csv(b"{\"name\":\"Ada\"}").message.view_of()) == "JSON must be an array of objects."
+    assert text(json_to_csv(b"[]").message.view_of()) == "The JSON array is empty."
+    assert text(json_to_csv(b"[{\"name\":\"Ada\"},\"Grace\"]").message.view_of()) == "Every item in the JSON array must be an object."
+    assert text(json_to_csv(b"[{}]").message.view_of()) == "The JSON objects have no fields."
+}
+
+test "csv to xlsx writes a readable workbook with numeric cells" {
+    let xlsx = csv_to_xlsx(b"name,age\nAda,36\nGrace,85\n", b"People")?
+    let book = parse_workbook(xlsx.view_of())?
+
+    assert book.sheet_count() == 1u64
+    assert book.sheet_name(0u64) == "People"
+    assert text(book.sheet_csv(0u64).view_of()) == "name,age\nAda,36\nGrace,85"
+}
+
+test "json to xlsx writes multiple sheets" {
+    let input = b"[{\"name\":\"People\",\"rows\":[[\"name\",\"age\"],[\"Ada\",36],[\"Grace\",85]]},{\"name\":\"Places\",\"rows\":[[\"city\",\"country\"],[\"Tokyo\",\"Japan\"]]}]"
+    let xlsx = json_to_xlsx(input)?
+    let book = parse_workbook(xlsx.view_of())?
+
+    assert book.sheet_count() == 2u64
+    assert book.sheet_name(0u64) == "People"
+    assert book.sheet_name(1u64) == "Places"
+    assert text(book.sheet_csv(1u64).view_of()) == "city,country\nTokyo,Japan"
+}
+
+test "xlsx reader keeps newlines and quoted csv output" {
+    let xlsx = csv_to_xlsx(b"name,note\nAda,\"line1\nline2\"\n", b"Notes")?
+    let book = parse_workbook(xlsx.view_of())?
+    let csv = text(book.sheet_csv(0u64).view_of())
+
+    assert csv == "name,note\nAda,\"line1\nline2\""
+}

@@ -1,0 +1,2613 @@
+namespace word_pdf_core;
+
+pub const MAX_IMAGE_PIXELS: u64 = 24_000_000
+
+pub struct Rel {
+    pub id: str
+    pub target: str
+    pub kind: str
+    pub external: bool
+}
+
+pub struct MediaRef {
+    pub path: str
+    pub index: u32
+}
+
+pub struct NumCounter {
+    pub num_id: u64
+    pub counters: [u64; 9]
+}
+
+pub struct Parser {
+    pub archive: zip.Archive,
+    pub opts: zip.Options,
+    pub styles: Styles,
+    pub numbering: Numbering,
+    pub rels: Vec<Rel>,
+    pub media_cache: Vec<MediaRef>,
+    pub doc: Doc,
+    pub num_counters: Vec<NumCounter>,
+    pub catalog: FontCatalog,
+    pub note_defs: Vec<NoteBlock>,
+}
+
+fn zip_opts() -> zip.Options {
+    zip.Options {
+        max_entries: zip.DEFAULT_MAX_ENTRIES,
+        max_archive_bytes: 268_435_456u64,
+        max_entry_bytes: 64_000_000u64,
+        max_inflated_bytes: 256_000_000u64,
+        max_inflate_bytes: 64_000_000u64,
+    }
+}
+
+fn has_part(archive: zip.Archive, path: str) -> bool {
+    zip.Archive.find(archive, path) is .Some(_)
+}
+
+fn read_part(archive: zip.Archive, path: str, opts: zip.Options) -> Vec<u8> fails { Error } {
+    if !has_part(archive, path) {
+        fail .InvalidDocx
+    }
+    try {
+        zip.Archive.bytes(archive, path, opts)?
+    } catch {
+        _ => fail .InvalidDocx,
+    }
+}
+
+fn parse_u64_attr(dom: Dom, node: u32, name: str) -> Option<u64> {
+    match dom.attr(node, name) {
+        .Some(value) => {
+            let parsed = std.num.parse_u64(value.trim()) catch {
+                std.Malformed => return .None,
+                std.Overflow => return .None,
+            }
+            .Some(parsed)
+        },
+        .None => .None,
+    }
+}
+
+fn parse_f32_attr(dom: Dom, node: u32, name: str) -> Option<f32> {
+    match dom.attr(node, name) {
+        .Some(value) => {
+            let parsed = std.num.parse_f64(value.trim()) catch {
+                std.Malformed => return .None,
+            }
+            .Some(parsed.to_f32())
+        },
+        .None => .None,
+    }
+}
+
+fn parse_f32_text(value: str) -> Option<f32> {
+    let parsed = std.num.parse_f64(value.trim()) catch {
+        std.Malformed => return .None,
+    }
+    .Some(parsed.to_f32())
+}
+
+fn parse_hex_color(value: str) -> Option<Color> {
+    if value.len() != 6 {
+        return .None
+    }
+    let r = parse_hex_byte(value.byte(0u64), value.byte(1u64))?
+    let g = parse_hex_byte(value.byte(2u64), value.byte(3u64))?
+    let b = parse_hex_byte(value.byte(4u64), value.byte(5u64))?
+    .Some(Color { r, g, b })
+}
+
+fn parse_hex_byte(hi: u8, lo: u8) -> Option<u8> {
+    let high = hex_nibble(hi)?
+    let low = hex_nibble(lo)?
+    .Some(high * 16u8 + low)
+}
+
+fn hex_nibble(b: u8) -> Option<u8> {
+    if b >= '0' && b <= '9' {
+        .Some(b - '0')
+    } else if b >= 'a' && b <= 'f' {
+        .Some(b - 'a' + 10u8)
+    } else if b >= 'A' && b <= 'F' {
+        .Some(b - 'A' + 10u8)
+    } else {
+        .None
+    }
+}
+
+fn ascii_lower(value: str) -> str {
+    let out: str = ""
+    for cp in value.chars() {
+        if cp >= 65u32 && cp <= 90u32 {
+            out.push_char(std.text.Char(cp + 32u32))
+        } else {
+            out.push_char(std.text.Char(cp))
+        }
+    }
+    out
+}
+
+fn bool_toggle(dom: Dom, node: u32) -> bool {
+    match dom.attr(node, "val") {
+        .Some(value) => value != "0" && value != "false",
+        .None => true,
+    }
+}
+
+fn parse_run_props(dom: Dom, node: u32, catalog: FontCatalog) -> RunProps {
+    let props = RunProps.default()
+    let children = dom.all_children(node)
+    for child in children {
+        let name = dom.name(child)
+        if name == "sz" {
+            match parse_f32_attr(dom, child, "val") {
+                .Some(value) => props.size = .Some(std.f32.max(value / 2.0, 1.0)),
+                .None => {},
+            }
+        } else if name == "b" {
+            props.bold = .Some(bool_toggle(dom, child))
+        } else if name == "i" {
+            props.italic = .Some(bool_toggle(dom, child))
+        } else if name == "u" {
+            match dom.attr(child, "val") {
+                .Some(value) => props.underline = .Some(value != "none"),
+                .None => props.underline = .Some(true),
+            }
+        } else if name == "color" {
+            match dom.attr(child, "val") {
+                .Some(value) => {
+                    match parse_hex_color(value) {
+                        .Some(color) => props.color = .Some(color),
+                        .None => {},
+                    }
+                },
+                .None => {},
+            }
+        } else if name == "rFonts" {
+            let typeface: str = dom.attr(child, "ascii") ?? dom.attr(child, "hAnsi") ?? ""
+            if typeface.len() == 0 {
+                let theme_attr = dom.attr(child, "asciiTheme")
+                    ?? dom.attr(child, "hAnsiTheme")
+                    ?? dom.attr(child, "eastAsiaTheme")
+                    ?? dom.attr(child, "cstheme")
+                    ?? ""
+                if theme_attr.len() > 0 {
+                    let lower = ascii_lower_text(theme_attr)
+                    if lower.contains("major") {
+                        typeface = catalog.major_font.clone()
+                    } else {
+                        typeface = catalog.minor_font.clone()
+                    }
+                }
+            }
+            if typeface.len() == 0 {
+                typeface = dom.attr(child, "eastAsia") ?? dom.attr(child, "cs") ?? ""
+            }
+            if typeface.len() > 0 {
+                props.font = .Some(catalog.resolve_family(typeface))
+            }
+        }
+    }
+    props
+}
+
+fn parse_para_props(dom: Dom, node: u32) -> ParaProps {
+    let props = ParaProps.default()
+    let children = dom.all_children(node)
+    for child in children {
+        let name = dom.name(child)
+        if name == "jc" {
+            match dom.attr(child, "val") {
+                .Some(value) => {
+                    if value == "center" {
+                        props.align = .Some(.Center)
+                    } else if value == "right" || value == "end" {
+                        props.align = .Some(.Right)
+                    } else if value == "both" || value == "distribute" {
+                        props.align = .Some(.Justify)
+                    } else {
+                        props.align = .Some(.Left)
+                    }
+                },
+                .None => {},
+            }
+        } else if name == "spacing" {
+            match parse_f32_attr(dom, child, "before") {
+                .Some(value) => props.space_before = .Some(std.f32.max(value / 20.0, 0.0)),
+                .None => {},
+            }
+            match parse_f32_attr(dom, child, "after") {
+                .Some(value) => props.space_after = .Some(std.f32.max(value / 20.0, 0.0)),
+                .None => {},
+            }
+            match parse_f32_attr(dom, child, "line") {
+                .Some(value) => {
+                    let rule = dom.attr(child, "lineRule") ?? "auto"
+                    if rule == "exact" {
+                        props.line_rule = .Some(1u8)
+                        props.line_points = .Some(std.f32.max(value / 20.0, 0.0))
+                        props.line_spacing = .Some(1.0)
+                    } else if rule == "atLeast" {
+                        props.line_rule = .Some(2u8)
+                        props.line_points = .Some(std.f32.max(value / 20.0, 0.0))
+                        props.line_spacing = .Some(1.0)
+                    } else {
+                        props.line_rule = .Some(0u8)
+                        props.line_points = .Some(0.0)
+                        props.line_spacing = .Some(std.num.clamp(value / 240.0, 0.5, 4.0))
+                    }
+                },
+                .None => {},
+            }
+        } else if name == "ind" {
+            match parse_f32_attr(dom, child, "left") {
+                .Some(value) => props.margin_left = .Some(value / 20.0),
+                .None => {
+                    match parse_f32_attr(dom, child, "start") {
+                        .Some(value) => props.margin_left = .Some(value / 20.0),
+                        .None => {},
+                    }
+                },
+            }
+            let indent: f32 = 0.0
+            let has_indent = false
+            match parse_f32_attr(dom, child, "firstLine") {
+                .Some(value) => {
+                    indent = value / 20.0
+                    has_indent = true
+                },
+                .None => {},
+            }
+            match parse_f32_attr(dom, child, "hanging") {
+                .Some(value) => {
+                    indent = -value / 20.0
+                    has_indent = true
+                },
+                .None => {},
+            }
+            if has_indent {
+                props.indent_first = .Some(indent)
+            }
+        } else if name == "pageBreakBefore" {
+            props.page_break_before = .Some(bool_toggle(dom, child))
+        } else if name == "numPr" {
+            match dom.child(child, "numId") {
+                .Some(num) => props.num_id = parse_u64_attr(dom, num, "val"),
+                .None => {},
+            }
+            match dom.child(child, "ilvl") {
+                .Some(level) => {
+                    match parse_u64_attr(dom, level, "val") {
+                        .Some(value) => props.num_level = .Some(value.to_u8()),
+                        .None => {},
+                    }
+                },
+                .None => {},
+            }
+        }
+    }
+    props
+}
+
+fn stock_styles() -> Styles {
+    let styles = Styles.default()
+    let run = RunProps.default()
+    run.size = .Some(12.0)
+    run.font = .Some(FONT_FAMILY_CALIBRI)
+    styles.default_run = run
+    let para = ParaProps.default()
+    para.space_after = .Some(8.0)
+    para.line_spacing = .Some(278.0 / 240.0)
+    para.line_rule = .Some(0u8)
+    para.line_points = .Some(0.0)
+    styles.default_para = para
+    styles
+}
+
+fn parse_tabs(dom: Dom, node: u32) -> Vec<TabStop> {
+    let tabs: Vec<TabStop> = []
+    for tabs_node in dom.children(node, "tabs") {
+        for tab in dom.children(tabs_node, "tab") {
+            let pos = parse_f32_attr(dom, tab, "pos") ?? continue
+            let val = dom.attr(tab, "val") ?? "left"
+            let align: u8 = if val == "center" {
+                1u8
+            } else if val == "right" || val == "end" {
+                2u8
+            } else if val == "decimal" {
+                3u8
+            } else if val == "clear" {
+                255u8
+            } else if val == "bar" {
+                254u8
+            } else {
+                0u8
+            }
+            tabs.push(TabStop { pos: pos / 20.0, align })
+        }
+    }
+    tabs
+}
+
+fn merge_tab_stops(base: Vec<TabStop>, direct: Vec<TabStop>) -> Vec<TabStop> {
+    let out: Vec<TabStop> = base.clone()
+    for tab in direct {
+        if tab.align == 255u8 {
+            let filtered: Vec<TabStop> = Vec.with_capacity(out.len())
+            for existing in out {
+                if std.f32.abs(existing.pos - tab.pos) >= 0.05 {
+                    filtered.push(existing)
+                }
+            }
+            out = filtered
+        } else if tab.align != 254u8 {
+            let replaced = false
+            let i: u64 = 0
+            while i < out.len() {
+                if std.f32.abs(out[i].pos - tab.pos) < 0.05 {
+                    out[i] = tab
+                    replaced = true
+                    break
+                }
+                i += 1u64
+            }
+            if !replaced {
+                out.push(tab)
+            }
+        }
+    }
+    out
+}
+
+fn resolve_style_tabs(styles: Styles, id: str) -> Vec<TabStop> {
+    let tabs: Vec<TabStop> = []
+    if id.len() == 0 {
+        return tabs
+    }
+    let chain: Vec<u64> = []
+    let current = id.clone()
+    let depth: u64 = 0
+    while depth < 12u64 && current.len() > 0 {
+        let found: Option<u64> = .None
+        let i: u64 = 0
+        while i < styles.defs.len() {
+            if styles.defs[i].id == current {
+                found = .Some(i)
+                break
+            }
+            i += 1
+        }
+        match found {
+            .Some(index) => {
+                chain.push(index)
+                current = styles.defs[index].based_on.clone()
+            },
+            .None => break,
+        }
+    }
+    let i: u64 = chain.len()
+    while i > 0 {
+        let index = chain[i - 1u64]
+        tabs = merge_tab_stops(tabs, styles.defs[index].tabs)
+        i -= 1u64
+    }
+    tabs
+}
+
+fn parse_border_el(dom: Dom, parent: u32, names: [str; 2]) -> Option<LineStyle> {
+    let node = dom.child(parent, names[0]) ?? match dom.child(parent, names[1]) {
+        .Some(value) => value,
+        .None => return .None,
+    }
+    parse_border(dom, node)
+}
+
+fn parse_tc_borders(dom: Dom, tc_pr: u32) -> Option<CellBorders> {
+    let borders = dom.child(tc_pr, "tcBorders")?
+    .Some(CellBorders {
+        top: parse_border_el(dom, borders, ["top", "top"]),
+        right: parse_border_el(dom, borders, ["right", "end"]),
+        bottom: parse_border_el(dom, borders, ["bottom", "bottom"]),
+        left: parse_border_el(dom, borders, ["left", "start"]),
+    })
+}
+
+fn parse_table_borders(dom: Dom, tbl_pr: u32) -> Option<TableBorders> {
+    let borders = dom.child(tbl_pr, "tblBorders")?
+    .Some(TableBorders {
+        top: parse_border_el(dom, borders, ["top", "top"]),
+        right: parse_border_el(dom, borders, ["right", "end"]),
+        bottom: parse_border_el(dom, borders, ["bottom", "bottom"]),
+        left: parse_border_el(dom, borders, ["left", "start"]),
+        inside_h: parse_border_el(dom, borders, ["insideH", "insideH"]),
+        inside_v: parse_border_el(dom, borders, ["insideV", "insideV"]),
+    })
+}
+
+fn parse_shading_fill(dom: Dom, parent: u32) -> Option<Color> {
+    let shading = dom.child(parent, "shd")?
+    match dom.attr(shading, "fill") {
+        .Some(value) => {
+            if value == "auto" || value.len() == 0 {
+                .None
+            } else {
+                parse_hex_color(value)
+            }
+        },
+        .None => .None,
+    }
+}
+
+fn parse_table_style(dom: Dom, node: u32, id: str) -> TableStyleDef {
+    let borders: Option<TableBorders> = match dom.child(node, "tblPr") {
+        .Some(pr) => parse_table_borders(dom, pr),
+        .None => .None,
+    }
+    let conds: Vec<TableStyleCond> = []
+    for cond_node in dom.children(node, "tblStylePr") {
+        let kind = dom.attr(cond_node, "type") ?? continue
+        let fill: Option<Color> = .None
+        let cond_borders: Option<CellBorders> = .None
+        match dom.child(cond_node, "tcPr") {
+            .Some(tc_pr) => {
+                fill = parse_shading_fill(dom, tc_pr)
+                cond_borders = parse_tc_borders(dom, tc_pr)
+            },
+            .None => {},
+        }
+        conds.push(TableStyleCond { kind, fill, borders: cond_borders })
+    }
+    TableStyleDef { id: id.clone(), borders, conds }
+}
+
+@derive(Copy)
+priv struct TblLook {
+    first_row: bool
+    last_row: bool
+    first_col: bool
+    last_col: bool
+    no_h_band: bool
+    no_v_band: bool
+}
+
+fn parse_hex_u32(value: str) -> Option<u32> {
+    let trimmed = value.trim()
+    if trimmed.len() == 0 || trimmed.len() > 8 {
+        return .None
+    }
+    let out: u32 = 0u32
+    for cp in trimmed.chars() {
+        let nibble: u32 = if cp >= 48u32 && cp <= 57u32 {
+            cp - 48u32
+        } else if cp >= 65u32 && cp <= 70u32 {
+            cp - 65u32 + 10u32
+        } else if cp >= 97u32 && cp <= 102u32 {
+            cp - 97u32 + 10u32
+        } else {
+            return .None
+        }
+        out = out * 16u32 + nibble
+    }
+    .Some(out)
+}
+
+fn parse_tbl_look(dom: Dom, tbl_pr: Option<u32>) -> TblLook {
+    let look = TblLook {
+        first_row: false,
+        last_row: false,
+        first_col: false,
+        last_col: false,
+        no_h_band: false,
+        no_v_band: false,
+    }
+    match tbl_pr {
+        .Some(pr) => {
+            match dom.child(pr, "tblLook") {
+                .Some(node) => {
+                    let saw_attr = false
+                    let flags: [str; 6] = ["firstRow", "lastRow", "firstColumn", "lastColumn", "noHBand", "noVBand"]
+                    let i: u64 = 0
+                    while i < 6u64 {
+                        match dom.attr(node, flags[i]) {
+                            .Some(value) => {
+                                saw_attr = true
+                                let on = value != "0" && value != "false" && value.len() > 0
+                                if i == 0u64 { look.first_row = on }
+                                else if i == 1u64 { look.last_row = on }
+                                else if i == 2u64 { look.first_col = on }
+                                else if i == 3u64 { look.last_col = on }
+                                else if i == 4u64 { look.no_h_band = on }
+                                else { look.no_v_band = on }
+                            },
+                            .None => match flags[i] {
+                                "firstColumn" => match dom.attr(node, "firstCol") {
+                                    .Some(value) => {
+                                        saw_attr = true
+                                        look.first_col = value != "0" && value != "false"
+                                    },
+                                    .None => {},
+                                },
+                                "lastColumn" => match dom.attr(node, "lastCol") {
+                                    .Some(value) => {
+                                        saw_attr = true
+                                        look.last_col = value != "0" && value != "false"
+                                    },
+                                    .None => {},
+                                },
+                                _ => {},
+                            },
+                        }
+                        i += 1u64
+                    }
+                    if !saw_attr {
+                        match dom.attr(node, "val") {
+                            .Some(value) => {
+                                match parse_hex_u32(value) {
+                                    .Some(bits) => {
+                                        look.first_row = (bits & 0x0020u32) != 0u32
+                                        look.last_row = (bits & 0x0040u32) != 0u32
+                                        look.first_col = (bits & 0x0080u32) != 0u32
+                                        look.last_col = (bits & 0x0100u32) != 0u32
+                                        look.no_h_band = (bits & 0x0200u32) != 0u32
+                                        look.no_v_band = (bits & 0x0400u32) != 0u32
+                                    },
+                                    .None => {},
+                                }
+                            },
+                            .None => {},
+                        }
+                    }
+                },
+                .None => {},
+            }
+        },
+        .None => {},
+    }
+    look
+}
+
+fn find_table_style(styles: Styles, id: str) -> Option<TableStyleDef> {
+    if id.len() == 0 {
+        return .None
+    }
+    for style in styles.tables {
+        if style.id == id {
+            return .Some(style.clone())
+        }
+    }
+    .None
+}
+
+fn style_cond_for(style: Option<TableStyleDef>, kind: str) -> Option<TableStyleCond> {
+    match style {
+        .Some(def) => {
+            for cond in def.conds {
+                if cond.kind == kind {
+                    return .Some(cond.clone())
+                }
+            }
+            .None
+        },
+        .None => .None,
+    }
+}
+
+fn parse_styles(dom: Dom, catalog: FontCatalog) -> Styles {
+    let styles = Styles.default()
+    let root = dom.root()
+    let has_rpr_default = dom.descendant(root, "rPrDefault") is .Some(_)
+    let has_ppr_default = dom.descendant(root, "pPrDefault") is .Some(_)
+
+    if !has_rpr_default {
+        let stock = RunProps.default()
+        stock.size = .Some(12.0)
+        stock.font = .Some(FONT_FAMILY_CALIBRI)
+        styles.default_run = styles.default_run.merge(stock)
+    }
+    if !has_ppr_default {
+        let stock = ParaProps.default()
+        stock.space_after = .Some(8.0)
+        stock.line_spacing = .Some(278.0 / 240.0)
+        stock.line_rule = .Some(0u8)
+        stock.line_points = .Some(0.0)
+        styles.default_para = styles.default_para.merge(stock)
+    }
+
+    match dom.descendant(root, "rPrDefault") {
+        .Some(default) => {
+            match dom.child(default, "rPr") {
+                .Some(rpr) => {
+                    let parsed = parse_run_props(dom, rpr, catalog)
+                    styles.default_run = styles.default_run.merge(parsed)
+                },
+                .None => {},
+            }
+        },
+        .None => {},
+    }
+    match dom.descendant(root, "pPrDefault") {
+        .Some(default) => {
+            match dom.child(default, "pPr") {
+                .Some(ppr) => {
+                    let parsed = parse_para_props(dom, ppr)
+                    styles.default_para = styles.default_para.merge(parsed)
+                },
+                .None => {},
+            }
+        },
+        .None => {},
+    }
+
+    let style_nodes = dom.children(root, "style")
+    for node in style_nodes {
+        let id = dom.attr(node, "styleId") ?? continue
+        let style_type = dom.attr(node, "type") ?? ""
+        if style_type == "table" {
+            styles.tables.push(parse_table_style(dom, node, id))
+            continue
+        }
+        let based_on = match dom.child(node, "basedOn") {
+            .Some(value) => dom.attr(value, "val") ?? "",
+            .None => "",
+        }
+        let run: RunProps = match dom.child(node, "rPr") {
+            .Some(rpr) => parse_run_props(dom, rpr, catalog),
+            .None => RunProps.default(),
+        }
+        let para: ParaProps = match dom.child(node, "pPr") {
+            .Some(ppr) => parse_para_props(dom, ppr),
+            .None => ParaProps.default(),
+        }
+        let tabs: Vec<TabStop> = match dom.child(node, "pPr") {
+            .Some(ppr) => parse_tabs(dom, ppr),
+            .None => [],
+        }
+        styles.defs.push(StyleDef { id, based_on, run, para, tabs })
+    }
+
+    styles
+}
+
+fn ensure_abstract_levels(mut num: AbstractNum, level: u64) -> () {
+    while num.levels.len() <= level {
+        num.levels.push(NumLevel { format: "decimal", text: "%1.", start: 1u64, indent_left: 0.0, hanging: 0.0 })
+    }
+}
+
+fn parse_level_definition(dom: Dom, level_node: u32) -> NumLevel {
+    let format = match dom.child(level_node, "numFmt") {
+        .Some(value) => dom.attr(value, "val") ?? "decimal",
+        .None => "decimal",
+    }
+    let text = match dom.child(level_node, "lvlText") {
+        .Some(value) => dom.attr(value, "val") ?? "",
+        .None => "",
+    }
+    let start = match dom.child(level_node, "start") {
+        .Some(value) => parse_u64_attr(dom, value, "val") ?? 1u64,
+        .None => 1u64,
+    }
+    let indent_left: f32 = 0.0
+    let hanging: f32 = 0.0
+    match dom.child(level_node, "pPr") {
+        .Some(level_ppr) => {
+            match dom.child(level_ppr, "ind") {
+                .Some(ind) => {
+                    match parse_f32_attr(dom, ind, "left") {
+                        .Some(value) => indent_left = value / 20.0,
+                        .None => {
+                            match parse_f32_attr(dom, ind, "start") {
+                                .Some(value) => indent_left = value / 20.0,
+                                .None => {},
+                            }
+                        },
+                    }
+                    match parse_f32_attr(dom, ind, "hanging") {
+                        .Some(value) => hanging = value / 20.0,
+                        .None => {},
+                    }
+                },
+                .None => {},
+            }
+        },
+        .None => {},
+    }
+    NumLevel { format, text, start, indent_left, hanging }
+}
+
+fn parse_numbering(dom: Dom) -> Numbering {
+    let numbering = Numbering.default()
+    let root = dom.root()
+    let abstract_nodes = dom.children(root, "abstractNum")
+    for node in abstract_nodes {
+        let id = parse_u64_attr(dom, node, "abstractNumId") ?? 0u64
+        let abstract = AbstractNum { id, levels: [] }
+        let levels = dom.children(node, "lvl")
+        for level_node in levels {
+            let ilvl = parse_u64_attr(dom, level_node, "ilvl") ?? 0u64
+            ensure_abstract_levels(mut abstract, ilvl)
+            abstract.levels[ilvl] = parse_level_definition(dom, level_node)
+        }
+        numbering.abstracts.push(abstract)
+    }
+    let num_nodes = dom.children(root, "num")
+    for node in num_nodes {
+        let num_id = parse_u64_attr(dom, node, "numId") ?? 0u64
+        match dom.child(node, "abstractNumId") {
+            .Some(value) => {
+                let abstract_id = parse_u64_attr(dom, value, "val") ?? 0u64
+                let overrides: Vec<NumOverride> = []
+                for override_node in dom.children(node, "lvlOverride") {
+                    let level = (parse_u64_attr(dom, override_node, "ilvl") ?? 0u64).to_u8()
+                    let start_override: Option<u64> = match dom.child(override_node, "startOverride") {
+                        .Some(start_node) => parse_u64_attr(dom, start_node, "val"),
+                        .None => .None,
+                    }
+                    let definition: Option<NumLevel> = match dom.child(override_node, "lvl") {
+                        .Some(level_node) => .Some(parse_level_definition(dom, level_node)),
+                        .None => .None,
+                    }
+                    overrides.push(NumOverride { level, start_override, definition })
+                }
+                numbering.refs.push(NumRef { num_id, abstract_id, overrides })
+            },
+            .None => {},
+        }
+    }
+    numbering
+}
+
+fn resolve_style_props(styles: Styles, id: str) -> (RunProps, ParaProps) {
+    let run = styles.default_run
+    let para = styles.default_para
+    if id.len() == 0 {
+        return (run, para)
+    }
+    let chain: Vec<u64> = []
+    let current = id.clone()
+    let depth: u64 = 0
+    while depth < 12u64 && current.len() > 0 {
+        let found: Option<u64> = .None
+        let i: u64 = 0
+        while i < styles.defs.len() {
+            if styles.defs[i].id == current {
+                found = .Some(i)
+                break
+            }
+            i += 1
+        }
+        match found {
+            .Some(index) => {
+                chain.push(index)
+                current = styles.defs[index].based_on.clone()
+            },
+            .None => break,
+        }
+    }
+    let i: u64 = chain.len()
+    while i > 0 {
+        let index = chain[i - 1u64]
+        run = run.merge(styles.defs[index].run)
+        para = para.merge(styles.defs[index].para)
+        i -= 1u64
+    }
+    (run, para)
+}
+
+fn heading_fallback(id: str) -> RunProps {
+    let props = RunProps.default()
+    if id == "Heading1" || id == "Heading 1" {
+        props.size = .Some(18.0)
+        props.bold = .Some(true)
+    } else if id == "Heading2" || id == "Heading 2" {
+        props.size = .Some(15.0)
+        props.bold = .Some(true)
+    } else if id == "Heading3" || id == "Heading 3" {
+        props.size = .Some(13.0)
+        props.bold = .Some(true)
+    } else if id == "Heading4" || id == "Heading 4" {
+        props.size = .Some(12.0)
+        props.bold = .Some(true)
+    } else if id == "Heading5" || id == "Heading 5" || id == "Heading6" || id == "Heading 6" {
+        props.size = .Some(11.0)
+        props.bold = .Some(true)
+    }
+    props
+}
+
+fn style_exists(styles: Styles, id: str) -> bool {
+    let i: u64 = 0
+    while i < styles.defs.len() {
+        if styles.defs[i].id == id {
+            return true
+        }
+        i += 1
+    }
+    false
+}
+
+fn parse_rels(dom: Dom) -> Vec<Rel> {
+    let rels: Vec<Rel> = []
+    let root = dom.root()
+    let nodes = dom.children(root, "Relationship")
+    for node in nodes {
+        let id = dom.attr(node, "Id") ?? continue
+        let target = dom.attr(node, "Target") ?? continue
+        let kind = dom.attr(node, "Type") ?? ""
+        let external = match dom.attr(node, "TargetMode") {
+            .Some(value) => value == "External",
+            .None => false,
+        }
+        rels.push(Rel { id, target: resolve_target(target), kind, external })
+    }
+    rels
+}
+
+fn resolve_target(target: str) -> str {
+    let normalized = target.replace("\\", "/")
+    if normalized.starts_with("/") {
+        return normalized[1u64..normalized.len()].clone()
+    }
+    let parts: Vec<str> = ["word"]
+    for piece in normalized.split("/") {
+        if piece.len() == 0 || piece == "." {
+            continue
+        }
+        if piece == ".." {
+            let _ = parts.pop() ?? ""
+        } else {
+            parts.push(piece.clone())
+        }
+    }
+    std.text.join(parts, "/")
+}
+
+fn find_rel(rels: Vec<Rel>, id: str) -> Option<Rel> {
+    for rel in rels {
+        if rel.id == id {
+            return .Some(rel.clone())
+        }
+    }
+    .None
+}
+
+fn rel_target(rels: Vec<Rel>, kind_suffix: str, fallback: str) -> str {
+    for rel in rels {
+        if !rel.external && rel.kind.ends_with(kind_suffix) {
+            return rel.target.clone()
+        }
+    }
+    fallback.clone()
+}
+
+fn part_rels_path(part: str) -> str {
+    let last: u64 = 0
+    let found = false
+    let i: u64 = 0
+    while i < part.len() {
+        if part.byte(i) == '/' {
+            last = i
+            found = true
+        }
+        i += 1u64
+    }
+    if found {
+        "${part[0u64..last + 1u64]}_rels/${part[last + 1u64..part.len()]}.rels"
+    } else {
+        "_rels/${part}.rels"
+    }
+}
+
+fn load_theme_fonts(p: Parser) -> (str, str) fails { Error } {
+    let minor: str = "Calibri"
+    let major: str = "Cambria"
+    let path = rel_target(p.rels, "/theme", "word/theme/theme1.xml")
+    if !has_part(p.archive, path) {
+        return (minor, major)
+    }
+    let bytes = read_part(p.archive, path, p.opts)?
+    let dom = Dom.parse(bytes)?
+    let root = dom.root()
+    match dom.descendant(root, "minorFont") {
+        .Some(node) => {
+            match dom.child(node, "latin") {
+                .Some(latin) => {
+                    match dom.attr(latin, "typeface") {
+                        .Some(value) => if value.len() > 0 { minor = value.clone() },
+                        .None => {},
+                    }
+                },
+                .None => {},
+            }
+        },
+        .None => {},
+    }
+    match dom.descendant(root, "majorFont") {
+        .Some(node) => {
+            match dom.child(node, "latin") {
+                .Some(latin) => {
+                    match dom.attr(latin, "typeface") {
+                        .Some(value) => if value.len() > 0 { major = value.clone() },
+                        .None => {},
+                    }
+                },
+                .None => {},
+            }
+        },
+        .None => {},
+    }
+    (minor, major)
+}
+
+fn load_font_catalog(mut p: Parser, theme_minor: str, theme_major: str) -> FontCatalog fails { Error } {
+    let catalog = FontCatalog.default()
+    catalog.minor_font = theme_minor.clone()
+    catalog.major_font = theme_major.clone()
+    let path = rel_target(p.rels, "/fontTable", "word/fontTable.xml")
+    if !has_part(p.archive, path) {
+        return catalog
+    }
+    let font_rels_path = part_rels_path(path)
+    if has_part(p.archive, font_rels_path) {
+        let rels_bytes = read_part(p.archive, font_rels_path, p.opts)?
+        let rels_dom = Dom.parse(rels_bytes)?
+        let extra_rels = parse_rels(rels_dom)
+        for rel in extra_rels {
+            p.rels.push(rel.clone())
+        }
+    }
+    let bytes = read_part(p.archive, path, p.opts)?
+    let dom = Dom.parse(bytes)?
+    let root = dom.root()
+    let font_nodes = dom.children(root, "font")
+    let kinds: [str; 4] = ["embedRegular", "embedBold", "embedItalic", "embedBoldItalic"]
+    for node in font_nodes {
+        let name = dom.attr(node, "name") ?? continue
+        let alt_name = match dom.child(node, "altName") {
+            .Some(n) => dom.attr(n, "val") ?? "",
+            .None => "",
+        }
+        let faces: [u32; 4] = [NONE_FACE, NONE_FACE, NONE_FACE, NONE_FACE]
+        let slot: u64 = 0
+        while slot < 4u64 {
+            match dom.child(node, kinds[slot]) {
+                .Some(embed_node) => {
+                    match dom.attr_qualified(embed_node, "r:id") {
+                        .Some(rid) => {
+                            match find_rel(p.rels, rid) {
+                                .Some(rel) => {
+                                    if !rel.external && has_part(p.archive, rel.target) {
+                                        let raw = read_part(p.archive, rel.target, p.opts)?
+                                        let key = dom.attr(embed_node, "fontKey") ?? ""
+                                        let decoded = deobfuscate_font(mut raw, key)
+                                        let slice = decoded.view_of()
+                                        let style_suffix = if slot == 0u64 {
+                                            ""
+                                        } else if slot == 1u64 {
+                                            "-Bold"
+                                        } else if slot == 2u64 {
+                                            "-Italic"
+                                        } else {
+                                            "-BoldItalic"
+                                        }
+                                        let pdf_family = "${name}${style_suffix}"
+                                        match parse_embedded_font(slice, pdf_family) {
+                                            .Some(pair) => {
+                                                let face_id = p.doc.face_metrics.len().to_u32()
+                                                let (embedded, metric) = pair
+                                                embedded.start = p.doc.font_bytes.len().to_u32()
+                                                p.doc.font_bytes.push_bytes(slice)
+                                                p.doc.embedded_fonts.push(embedded)
+                                                p.doc.face_metrics.push(metric)
+                                                faces[slot] = face_id
+                                            },
+                                            .None => {},
+                                        }
+                                    }
+                                },
+                                .None => {},
+                            }
+                        },
+                        .None => {},
+                    }
+                },
+                .None => {},
+            }
+            slot += 1u64
+        }
+        catalog.families.push(FontFamilyEntry { name, alt_name, faces })
+    }
+    catalog
+}
+
+pub fn parse(bytes: [u8]) -> Doc fails { Error } {
+    let archive = try {
+        zip.Archive.from_bytes(bytes)?
+    } catch {
+        _ => fail .InvalidDocx,
+    }
+    let opts = zip_opts()
+    if !has_part(archive, "word/document.xml") {
+        fail .InvalidDocx
+    }
+    let p = Parser {
+        archive,
+        opts,
+        styles: Styles.default(),
+        numbering: Numbering.default(),
+        rels: [],
+        media_cache: [],
+        doc: Doc.new(),
+        num_counters: [],
+        catalog: FontCatalog.default(),
+        note_defs: [],
+    }
+    run(move p)?
+}
+
+fn load_note_defs(mut p: Parser, path: str, endnote: bool) fails { Error } {
+    if !has_part(p.archive, path) {
+        return
+    }
+    let bytes = read_part(p.archive, path, p.opts)?
+    let dom = Dom.parse(bytes)?
+    let root = dom.root()
+    let node_name = if endnote { "endnote" } else { "footnote" }
+    for node in dom.children(root, node_name) {
+        let kind = dom.attr(node, "type") ?? ""
+        if kind == "separator" || kind == "continuationSeparator" || kind == "continuationNotice" {
+            continue
+        }
+        let id = dom.attr(node, "id") ?? continue
+        let blocks: Vec<Block> = []
+        parse_blocks(mut p, dom, node, mut blocks)?
+        p.note_defs.push(NoteBlock { id, number: 0u32, endnote, blocks })
+    }
+}
+
+fn add_note_reference(mut p: Parser, id: str, endnote: bool) -> Option<u32> {
+    for note in p.doc.notes {
+        if note.endnote == endnote && note.id == id {
+            return .Some(note.number)
+        }
+    }
+    let found = false
+    let blocks: Vec<Block> = []
+    for def in p.note_defs {
+        if def.endnote == endnote && def.id == id {
+            blocks = def.blocks.clone()
+            found = true
+            break
+        }
+    }
+    if !found {
+        return .None
+    }
+    let number: u32 = 1u32
+    for note in p.doc.notes {
+        if note.endnote == endnote {
+            number += 1u32
+        }
+    }
+    p.doc.notes.push(NoteBlock { id: id.clone(), number, endnote, blocks })
+    .Some(number)
+}
+
+fn run(move p: Parser) -> Doc fails { Error } {
+    if has_part(p.archive, "word/_rels/document.xml.rels") {
+        let rels_bytes = read_part(p.archive, "word/_rels/document.xml.rels", p.opts)?
+        let rels_dom = Dom.parse(rels_bytes)?
+        p.rels = parse_rels(rels_dom)
+    }
+    let theme = load_theme_fonts(p)?
+    p.catalog = load_font_catalog(mut p, theme.0, theme.1)?
+    if has_part(p.archive, "word/styles.xml") {
+        let bytes = read_part(p.archive, "word/styles.xml", p.opts)?
+        let dom = Dom.parse(bytes)?
+        p.styles = parse_styles(dom, p.catalog)
+    } else {
+        p.styles = stock_styles()
+    }
+    if has_part(p.archive, "word/numbering.xml") {
+        let bytes = read_part(p.archive, "word/numbering.xml", p.opts)?
+        let dom = Dom.parse(bytes)?
+        p.numbering = parse_numbering(dom)
+    }
+    if has_part(p.archive, "word/settings.xml") {
+        let bytes = read_part(p.archive, "word/settings.xml", p.opts)?
+        let parsed_settings: Result<Dom, Error> = try {
+            .Ok(Dom.parse(bytes)?)
+        } catch {
+            error => .Err(error)
+        }
+        match parsed_settings {
+            .Ok(sdom) => {
+                match sdom.child(sdom.root(), "defaultTabStop") {
+                    .Some(node) => {
+                        match parse_f32_attr(sdom, node, "val") {
+                            .Some(value) => if value > 0.0 { p.doc.default_tab_stop = value / 20.0 },
+                            .None => {},
+                        }
+                    },
+                    .None => {},
+                }
+            },
+            .Err(_) => {},
+        }
+    }
+
+    load_note_defs(mut p, "word/footnotes.xml", false)?
+    load_note_defs(mut p, "word/endnotes.xml", true)?
+
+    let doc_bytes = read_part(p.archive, "word/document.xml", p.opts)?
+    let dom = Dom.parse(doc_bytes)?
+    let root = dom.root()
+    let body = dom.child(root, "body") ?? root
+
+    parse_body_sections(mut p, dom, body)?
+    p.doc
+}
+
+fn finish_section(
+    mut p: Parser,
+    dom: Dom,
+    sect: Option<u32>,
+    mut blocks: Vec<Block>,
+) -> DocumentSection fails { Error } {
+    match sect {
+        .Some(node) => {
+            parse_page_setup(mut p, dom, node)
+            parse_header_footer_refs(mut p, dom, node)?
+        },
+        .None => {},
+    }
+    DocumentSection {
+        page_width: p.doc.page_width,
+        page_height: p.doc.page_height,
+        margin_left: p.doc.margin_left,
+        margin_right: p.doc.margin_right,
+        margin_top: p.doc.margin_top,
+        margin_bottom: p.doc.margin_bottom,
+        header_distance: p.doc.header_distance,
+        footer_distance: p.doc.footer_distance,
+        columns: p.doc.columns,
+        column_gap: p.doc.column_gap,
+        blocks: std.mem.take(mut blocks),
+        headers: p.doc.headers.clone(),
+        footers: p.doc.footers.clone(),
+    }
+}
+
+fn parse_body_sections(mut p: Parser, dom: Dom, body: u32) fails { Error } {
+    let sections: Vec<DocumentSection> = []
+    let blocks: Vec<Block> = []
+    let final_sect: Option<u32> = .None
+    let children = dom.all_children(body)
+    for child in children {
+        let name = dom.name(child)
+        if name == "p" {
+            let paragraph_blocks = parse_paragraph(mut p, dom, child)?
+            for block in paragraph_blocks {
+                blocks.push(block.clone())
+            }
+            let section_break: Option<u32> = match dom.child(child, "pPr") {
+                .Some(ppr) => dom.child(ppr, "sectPr"),
+                .None => .None,
+            }
+            match section_break {
+                .Some(sect) => {
+                    let section = finish_section(mut p, dom, .Some(sect), mut blocks)?
+                    sections.push(section)
+                    blocks = []
+                },
+                .None => {},
+            }
+        } else if name == "tbl" {
+            let table = parse_table(mut p, dom, child)?
+            blocks.push(Block.Table { table })
+        } else if name == "sdt" {
+            match dom.child(child, "sdtContent") {
+                .Some(content) => parse_blocks(mut p, dom, content, mut blocks)?,
+                .None => {},
+            }
+        } else if name == "customXml" || name == "ins" || name == "moveTo" {
+            parse_blocks(mut p, dom, child, mut blocks)?
+        } else if name == "sectPr" {
+            final_sect = .Some(child)
+        }
+    }
+    let last = finish_section(mut p, dom, final_sect, mut blocks)?
+    sections.push(last)
+    p.doc.sections = sections
+}
+
+fn parse_page_setup(mut p: Parser, dom: Dom, sect: u32) {
+    match dom.child(sect, "pgSz") {
+        .Some(size) => {
+            match parse_f32_attr(dom, size, "w") {
+                .Some(value) => p.doc.page_width = value / 20.0,
+                .None => {},
+            }
+            match parse_f32_attr(dom, size, "h") {
+                .Some(value) => p.doc.page_height = value / 20.0,
+                .None => {},
+            }
+        },
+        .None => {},
+    }
+    match dom.child(sect, "pgMar") {
+        .Some(margins) => {
+            match parse_f32_attr(dom, margins, "left") {
+                .Some(value) => p.doc.margin_left = value / 20.0,
+                .None => {},
+            }
+            match parse_f32_attr(dom, margins, "right") {
+                .Some(value) => p.doc.margin_right = value / 20.0,
+                .None => {},
+            }
+            match parse_f32_attr(dom, margins, "top") {
+                .Some(value) => p.doc.margin_top = value / 20.0,
+                .None => {},
+            }
+            match parse_f32_attr(dom, margins, "bottom") {
+                .Some(value) => p.doc.margin_bottom = value / 20.0,
+                .None => {},
+            }
+            match parse_f32_attr(dom, margins, "header") {
+                .Some(value) => p.doc.header_distance = value / 20.0,
+                .None => {},
+            }
+            match parse_f32_attr(dom, margins, "footer") {
+                .Some(value) => p.doc.footer_distance = value / 20.0,
+                .None => {},
+            }
+        },
+        .None => {},
+    }
+    match dom.child(sect, "cols") {
+        .Some(cols) => {
+            match parse_u64_attr(dom, cols, "num") {
+                .Some(value) => {
+                    let count = if value < 1u64 { 1u64 } else if value > 16u64 { 16u64 } else { value }
+                    p.doc.columns = count.to_u32()
+                },
+                .None => {},
+            }
+            match parse_f32_attr(dom, cols, "space") {
+                .Some(value) => p.doc.column_gap = std.f32.max(value / 20.0, 0.0),
+                .None => {},
+            }
+        },
+        .None => {},
+    }
+}
+
+fn parse_header_footer_refs(mut p: Parser, dom: Dom, sect: u32) fails { Error } {
+    let header_refs = dom.children(sect, "headerReference")
+    let chosen_header: Option<str> = .None
+    for node in header_refs {
+        let kind = dom.attr(node, "type") ?? "default"
+        let rid = dom.attr_qualified(node, "r:id") ?? continue
+        if kind == "default" || chosen_header is .None {
+            chosen_header = .Some(rid)
+        }
+    }
+    match chosen_header {
+        .Some(rid) => {
+            match find_rel(p.rels, rid) {
+                .Some(rel) => {
+                    if !rel.external && has_part(p.archive, rel.target) {
+                        let bytes = read_part(p.archive, rel.target, p.opts)?
+                        let hdom = Dom.parse(bytes)?
+                        let hroot = hdom.root()
+                        let blocks: Vec<Block> = []
+                        parse_blocks(mut p, hdom, hroot, mut blocks)?
+                        p.doc.headers = blocks
+                    }
+                },
+                .None => {},
+            }
+        },
+        .None => {},
+    }
+
+    let footer_refs = dom.children(sect, "footerReference")
+    let chosen_footer: Option<str> = .None
+    for node in footer_refs {
+        let kind = dom.attr(node, "type") ?? "default"
+        let rid = dom.attr_qualified(node, "r:id") ?? continue
+        if kind == "default" || chosen_footer is .None {
+            chosen_footer = .Some(rid)
+        }
+    }
+    match chosen_footer {
+        .Some(rid) => {
+            match find_rel(p.rels, rid) {
+                .Some(rel) => {
+                    if !rel.external && has_part(p.archive, rel.target) {
+                        let bytes = read_part(p.archive, rel.target, p.opts)?
+                        let fdom = Dom.parse(bytes)?
+                        let froot = fdom.root()
+                        let blocks: Vec<Block> = []
+                        parse_blocks(mut p, fdom, froot, mut blocks)?
+                        p.doc.footers = blocks
+                    }
+                },
+                .None => {},
+            }
+        },
+        .None => {},
+    }
+}
+
+fn parse_blocks(mut p: Parser, dom: Dom, container: u32, mut out: Vec<Block>) fails { Error } {
+    let children = dom.all_children(container)
+    for child in children {
+        let name = dom.name(child)
+        if name == "p" {
+            let blocks = parse_paragraph(mut p, dom, child)?
+            for block in blocks {
+                out.push(block.clone())
+            }
+        } else if name == "tbl" {
+            let table = parse_table(mut p, dom, child)?
+            out.push(Block.Table { table })
+        } else if name == "sdt" {
+            match dom.child(child, "sdtContent") {
+                .Some(content) => parse_blocks(mut p, dom, content, mut out)?,
+                .None => {},
+            }
+        } else if name == "customXml" || name == "ins" || name == "moveTo" {
+            parse_blocks(mut p, dom, child, mut out)?
+        }
+    }
+}
+
+fn parse_paragraph(mut p: Parser, dom: Dom, node: u32) -> Vec<Block> fails { Error } {
+    let ppr = dom.child(node, "pPr")
+    let style_id = ""
+    let direct_para = ParaProps.default()
+    let direct_tabs: Vec<TabStop> = []
+    match ppr {
+        .Some(props_node) => {
+            direct_para = parse_para_props(dom, props_node)
+            direct_tabs = parse_tabs(dom, props_node)
+            match dom.child(props_node, "pStyle") {
+                .Some(style_node) => style_id = dom.attr(style_node, "val") ?? "",
+                .None => {},
+            }
+        },
+        .None => {},
+    }
+    let style_props = resolve_style_props(p.styles, style_id)
+    let tabs = merge_tab_stops(resolve_style_tabs(p.styles, style_id), direct_tabs)
+    let para_props = style_props.1.merge(direct_para)
+    let resolved = para_props.resolve(ResolvedPara.default())
+    match resolved.num_id {
+        .Some(num_id) => {
+            match find_numbering_level(p.numbering, num_id, resolved.num_level) {
+                .Some(level_def) => {
+                    let has_direct_indent = direct_para.margin_left is .Some(_) || direct_para.indent_first is .Some(_)
+                    let has_style_indent = style_props.1.margin_left is .Some(_) || style_props.1.indent_first is .Some(_)
+                    if !has_direct_indent && !has_style_indent && (level_def.indent_left > 0.0 || level_def.hanging > 0.0) {
+                        resolved.margin_left = level_def.indent_left
+                        resolved.indent_first = -level_def.hanging
+                    }
+                },
+                .None => {},
+            }
+        },
+        .None => {},
+    }
+    let run_base_props = style_props.0
+    if !style_exists(p.styles, style_id) && style_id.len() > 0 {
+        run_base_props = run_base_props.merge(heading_fallback(style_id))
+    }
+    let base_run = run_base_props.resolve(ResolvedRun.default())
+    let base_face = p.catalog.face_for(base_run.font, base_run.bold, base_run.italic)
+
+    let bullet: Option<str> = match resolved.num_id {
+        .Some(num_id) => next_bullet_label(mut p, num_id, resolved.num_level),
+        .None => .None,
+    }
+
+    let state = ParaState {
+        runs: [],
+        blocks: [],
+        base_run,
+        base_face,
+        para: resolved,
+        bullet,
+        first_chunk: true,
+        in_field: false,
+        field_instr: "",
+        field_skip_result: false,
+        tabs,
+    }
+
+    parse_paragraph_children(mut p, dom, node, mut state)?
+    flush_para_state(dom, mut state)
+    state.blocks
+}
+
+struct ParaState {
+    runs: Vec<Run>
+    blocks: Vec<Block>
+    base_run: ResolvedRun
+    base_face: u32
+    para: ResolvedPara
+    bullet: Option<str>
+    first_chunk: bool
+    in_field: bool
+    field_instr: str
+    field_skip_result: bool
+    tabs: Vec<TabStop>
+}
+
+fn flush_para_state(dom: Dom, mut state: ParaState) {
+    let _ = dom
+    if state.runs.len() == 0 {
+        return
+    }
+    let paragraph = Paragraph {
+        runs: std.mem.take(mut state.runs),
+        align: state.para.align,
+        space_before: if state.first_chunk { state.para.space_before } else { 0.0 },
+        space_after: if state.first_chunk { state.para.space_after } else { 0.0 },
+        line_spacing: state.para.line_spacing,
+        line_rule: state.para.line_rule,
+        line_points: state.para.line_points,
+        margin_left: state.para.margin_left,
+        indent_first: if state.first_chunk { state.para.indent_first } else { 0.0 },
+        bullet: if state.first_chunk { state.bullet.clone() } else { .None },
+        page_break_before: if state.first_chunk { state.para.page_break_before } else { false },
+        mark_size: state.base_run.size,
+        mark_face: state.base_face,
+        tabs: state.tabs.clone(),
+    }
+    state.blocks.push(Block.Para { paragraph })
+    state.first_chunk = false
+}
+
+fn parse_paragraph_children(
+    mut p: Parser,
+    dom: Dom,
+    paragraph: u32,
+    mut state: ParaState,
+) -> () fails { Error } {
+    let children = dom.all_children(paragraph)
+    for child in children {
+        let name = dom.name(child)
+        if name == "r" {
+            parse_run_node(mut p, dom, child, mut state)?
+        } else if name == "hyperlink" || name == "ins" || name == "smartTag" {
+            parse_paragraph_children(mut p, dom, child, mut state)?
+        } else if name == "fldSimple" {
+            let instr = dom.attr(child, "instr") ?? ""
+            let lowered = ascii_lower(instr)
+            if lowered.contains("numpages") {
+                push_field_run(mut state, .NumPages)
+            } else if lowered.contains("page") {
+                push_field_run(mut state, .Page)
+            } else {
+                parse_paragraph_children(mut p, dom, child, mut state)?
+            }
+        }
+    }
+}
+
+fn push_field_run(mut state: ParaState, field: FieldKind) {
+    state.runs.push(Run {
+        text: "",
+        size: state.base_run.size,
+        bold: state.base_run.bold,
+        italic: state.base_run.italic,
+        underline: state.base_run.underline,
+        color: state.base_run.color,
+        face: state.base_face,
+        field,
+        note_kind: 0u8,
+        note_number: 0u32,
+    })
+}
+
+fn parse_run_node(
+    mut p: Parser,
+    dom: Dom,
+    run_node: u32,
+    mut state: ParaState,
+) -> () fails { Error } {
+    let rpr = dom.child(run_node, "rPr")
+    let run_props = RunProps.default()
+    let char_style_id = ""
+    match rpr {
+        .Some(props_node) => {
+            run_props = parse_run_props(dom, props_node, p.catalog)
+            match dom.child(props_node, "rStyle") {
+                .Some(style_node) => char_style_id = dom.attr(style_node, "val") ?? "",
+                .None => {},
+            }
+        },
+        .None => {},
+    }
+    let char_props = RunProps.default()
+    if char_style_id.len() > 0 {
+        char_props = resolve_style_props(p.styles, char_style_id).0
+    }
+    let effective = run_props.merge(char_props).resolve(state.base_run)
+    let effective_face = p.catalog.face_for(effective.font, effective.bold, effective.italic)
+    let text: str = ""
+    let children = dom.all_children(run_node)
+    for child in children {
+        let name = dom.name(child)
+        if name == "rPr" {
+            continue
+        } else if name == "t" {
+            if !state.field_skip_result {
+                text.push(dom.text(child))
+            }
+        } else if name == "tab" {
+            if !state.field_skip_result {
+                text.push_char(std.text.Char(9u32))
+            }
+        } else if name == "br" {
+            if !state.field_skip_result {
+                match dom.attr(child, "type") {
+                    .Some(value) => {
+                        if value == "page" {
+                            text.push_char(std.text.Char(12u32))
+                        } else {
+                            text.push("\n")
+                        }
+                    },
+                    .None => text.push("\n"),
+                }
+            }
+        } else if name == "fldChar" {
+            match dom.attr(child, "fldCharType") {
+                .Some(value) => {
+                    if value == "begin" {
+                        state.in_field = true
+                        state.field_instr = ""
+                        state.field_skip_result = false
+                    } else if value == "separate" {
+                        let lowered = ascii_lower(state.field_instr)
+                        if lowered.contains("numpages") {
+                            if text.len() > 0 {
+                                push_text_run(mut state, move text, effective, effective_face)
+                                text = ""
+                            }
+                            push_field_run(mut state, .NumPages)
+                            state.field_skip_result = true
+                        } else if lowered.contains("page") {
+                            if text.len() > 0 {
+                                push_text_run(mut state, move text, effective, effective_face)
+                                text = ""
+                            }
+                            push_field_run(mut state, .Page)
+                            state.field_skip_result = true
+                        }
+                    } else if value == "end" {
+                        state.in_field = false
+                        state.field_instr = ""
+                        state.field_skip_result = false
+                    }
+                },
+                .None => {},
+            }
+        } else if name == "instrText" {
+            if state.in_field {
+                state.field_instr.push(dom.text(child))
+            }
+        } else if name == "footnoteReference" || name == "endnoteReference" {
+            let endnote = name == "endnoteReference"
+            let id = dom.attr(child, "id") ?? ""
+            match add_note_reference(mut p, id, endnote) {
+                .Some(number) => {
+                    if text.len() > 0 {
+                        push_text_run(mut state, move text, effective, effective_face)
+                        text = ""
+                    }
+                    state.runs.push(Run {
+                        text: "${number}",
+                        size: effective.size,
+                        bold: effective.bold,
+                        italic: effective.italic,
+                        underline: effective.underline,
+                        color: effective.color,
+                        face: effective_face,
+                        field: .None,
+                        note_kind: if endnote { 2u8 } else { 1u8 },
+                        note_number: number,
+                    })
+                },
+                .None => {},
+            }
+        } else if name == "drawing" || name == "pict" {
+            if text.len() > 0 {
+                push_text_run(mut state, move text, effective, effective_face)
+                text = ""
+            }
+            handle_shape_node(mut p, dom, child, name == "pict", mut state)?
+        } else if name == "alternateContent" {
+            let container: Option<u32> = match dom.child(child, "Choice") {
+                .Some(choice) => .Some(choice),
+                .None => dom.child(child, "Fallback"),
+            }
+            match container {
+                .Some(selected) => {
+                    let inner_nodes = dom.all_children(selected)
+                    for inner in inner_nodes {
+                        let inner_name = dom.name(inner)
+                        if inner_name == "drawing" || inner_name == "pict" {
+                            if text.len() > 0 {
+                                push_text_run(mut state, move text, effective, effective_face)
+                                text = ""
+                            }
+                            handle_shape_node(mut p, dom, inner, inner_name == "pict", mut state)?
+                        }
+                    }
+                },
+                .None => {},
+            }
+        }
+    }
+    if text.len() > 0 {
+        push_text_run(mut state, move text, effective, effective_face)
+    }
+}
+
+fn push_text_run(mut state: ParaState, move text: str, style: ResolvedRun, face: u32) {
+    if text.len() == 0 {
+        return
+    }
+    state.runs.push(Run {
+        text,
+        size: style.size,
+        bold: style.bold,
+        italic: style.italic,
+        underline: style.underline,
+        color: style.color,
+        face,
+        field: .None,
+        note_kind: 0u8,
+        note_number: 0u32,
+    })
+}
+
+@derive(Copy)
+priv struct AnchorInfo {
+    anchored: bool
+    h_rel: u8
+    h_mode: u8
+    h_offset: f32
+    v_rel: u8
+    v_mode: u8
+    v_offset: f32
+    behind: bool
+}
+
+fn parse_relative_kind(value: str) -> u8 {
+    let lower = ascii_lower(value)
+    if lower == "page" {
+        0u8
+    } else if lower == "column" || lower == "character" {
+        2u8
+    } else if lower == "paragraph" {
+        3u8
+    } else if lower == "line" {
+        4u8
+    } else {
+        1u8
+    }
+}
+
+fn parse_position_value(dom: Dom, anchor: u32, node_name: str) -> (u8, u8, f32) {
+    let rel: u8 = 1u8
+    let mode: u8 = 0u8
+    let offset: f32 = 0.0
+    match dom.child(anchor, node_name) {
+        .Some(pos) => {
+            rel = parse_relative_kind(dom.attr(pos, "relativeFrom") ?? "margin")
+            match dom.child(pos, "posOffset") {
+                .Some(number) => {
+                    match parse_f32_text(dom.text(number)) {
+                        .Some(value) => {
+                            offset = value / 12_700.0
+                            mode = 0u8
+                        },
+                        .None => {},
+                    }
+                },
+                .None => {
+                    match dom.child(pos, "align") {
+                        .Some(align_node) => {
+                            let value = ascii_lower(dom.text(align_node).trim())
+                            if value == "center" || value == "middle" {
+                                mode = 2u8
+                            } else if value == "right" || value == "bottom" || value == "end" {
+                                mode = 3u8
+                            } else {
+                                mode = 1u8
+                            }
+                        },
+                        .None => {},
+                    }
+                },
+            }
+        },
+        .None => {},
+    }
+    (rel, mode, offset)
+}
+
+fn parse_anchor_info(dom: Dom, node: u32) -> AnchorInfo {
+    let info = AnchorInfo {
+        anchored: false,
+        h_rel: 2u8,
+        h_mode: 0u8,
+        h_offset: 0.0,
+        v_rel: 3u8,
+        v_mode: 0u8,
+        v_offset: 0.0,
+        behind: false,
+    }
+    match dom.child(node, "anchor") {
+        .Some(anchor) => {
+            info.anchored = true
+            match dom.attr(anchor, "behindDoc") {
+                .Some(value) => info.behind = value == "1" || value == "true",
+                .None => {},
+            }
+            let horizontal = parse_position_value(dom, anchor, "positionH")
+            info.h_rel = horizontal.0
+            info.h_mode = horizontal.1
+            info.h_offset = horizontal.2
+            let vertical = parse_position_value(dom, anchor, "positionV")
+            info.v_rel = vertical.0
+            info.v_mode = vertical.1
+            info.v_offset = vertical.2
+        },
+        .None => {},
+    }
+    info
+}
+
+fn style_value(style: str, key: str) -> Option<str> {
+    let wanted = ascii_lower(key)
+    for part in style.split(";") {
+        let trimmed = part.trim()
+        let colon = trimmed.find(":") catch {
+            std.NotFound => continue,
+        }
+        let name = ascii_lower(trimmed[0u64..colon].trim())
+        if name == wanted {
+            return .Some(trimmed[colon + 1u64..trimmed.len()].trim().clone())
+        }
+    }
+    .None
+}
+
+fn parse_css_length(value: str) -> Option<f32> {
+    let trimmed = value.trim()
+    let lower = ascii_lower(trimmed)
+    let scale: f32 = 1.0
+    let number = lower.clone()
+    if lower.ends_with("pt") {
+        number = lower[0u64..lower.len() - 2u64].trim().clone()
+        scale = 1.0
+    } else if lower.ends_with("px") {
+        number = lower[0u64..lower.len() - 2u64].trim().clone()
+        scale = 0.75
+    } else if lower.ends_with("in") {
+        number = lower[0u64..lower.len() - 2u64].trim().clone()
+        scale = 72.0
+    } else if lower.ends_with("cm") {
+        number = lower[0u64..lower.len() - 2u64].trim().clone()
+        scale = 28.346_457
+    } else if lower.ends_with("mm") {
+        number = lower[0u64..lower.len() - 2u64].trim().clone()
+        scale = 2.834_646
+    }
+    match parse_f32_text(number) {
+        .Some(parsed) => .Some(parsed * scale),
+        .None => .None,
+    }
+}
+
+fn parse_style_length(style: str, key: str) -> Option<f32> {
+    let value = style_value(style, key)?
+    parse_css_length(value)
+}
+
+fn parse_drawing_shape(mut p: Parser, dom: Dom, node: u32) -> Option<ShapeBlock> fails { Error } {
+    let extent = dom.descendant(node, "extent")?
+    let cx = parse_f32_attr(dom, extent, "cx")?
+    let cy = parse_f32_attr(dom, extent, "cy")?
+    let width = std.f32.max(cx / 12_700.0, 1.0)
+    let height = std.f32.max(cy / 12_700.0, 1.0)
+    let info = parse_anchor_info(dom, node)
+    let wrap_mode: u8 = 0u8
+    let wrap_side: u8 = 0u8
+    let dist_l: f32 = 0.0
+    let dist_r: f32 = 0.0
+    let dist_t: f32 = 0.0
+    let dist_b: f32 = 0.0
+    match dom.child(node, "anchor") {
+        .Some(anchor) => {
+            dist_l = (parse_f32_attr(dom, anchor, "distL") ?? 0.0) / 12_700.0
+            dist_r = (parse_f32_attr(dom, anchor, "distR") ?? 0.0) / 12_700.0
+            dist_t = (parse_f32_attr(dom, anchor, "distT") ?? 0.0) / 12_700.0
+            dist_b = (parse_f32_attr(dom, anchor, "distB") ?? 0.0) / 12_700.0
+            let wrap_node: Option<u32> = match dom.child(anchor, "wrapSquare") {
+                .Some(value) => {
+                    wrap_mode = 1u8
+                    .Some(value)
+                },
+                .None => match dom.child(anchor, "wrapTopAndBottom") {
+                    .Some(value) => {
+                        wrap_mode = 2u8
+                        .Some(value)
+                    },
+                    .None => match dom.child(anchor, "wrapTight") {
+                        .Some(value) => {
+                            wrap_mode = 3u8
+                            .Some(value)
+                        },
+                        .None => match dom.child(anchor, "wrapThrough") {
+                            .Some(value) => {
+                                wrap_mode = 4u8
+                                .Some(value)
+                            },
+                            .None => .None,
+                        },
+                    },
+                },
+            }
+            match wrap_node {
+                .Some(wrap) => {
+                    let side = ascii_lower(dom.attr(wrap, "wrapText") ?? "bothSides")
+                    if side == "left" {
+                        wrap_side = 1u8
+                    } else if side == "right" {
+                        wrap_side = 2u8
+                    } else if side == "largest" {
+                        wrap_side = 3u8
+                    } else {
+                        wrap_side = 0u8
+                    }
+                },
+                .None => {},
+            }
+        },
+        .None => {},
+    }
+    let image: u32 = NO_SHAPE_IMAGE
+    let blocks: Vec<Block> = []
+    match dom.descendant(node, "txbxContent") {
+        .Some(content_node) => {
+            parse_blocks(mut p, dom, content_node, mut blocks)?
+        },
+        .None => {
+            match dom.descendant(node, "blip") {
+                .Some(blip) => {
+                    match dom.attr_qualified(blip, "r:embed") {
+                        .Some(embed) => {
+                            match find_rel(p.rels, embed) {
+                                .Some(rel) => {
+                                    if !rel.external {
+                                        match add_media(mut p, rel.target)? {
+                                            .Some(index) => image = index,
+                                            .None => {},
+                                        }
+                                    }
+                                },
+                                .None => {},
+                            }
+                        },
+                        .None => {},
+                    }
+                },
+                .None => {},
+            }
+        },
+    }
+    if image == NO_SHAPE_IMAGE && blocks.len() == 0u64 {
+        return .None
+    }
+    .Some(ShapeBlock {
+        image,
+        width,
+        height,
+        anchored: info.anchored,
+        h_rel: info.h_rel,
+        h_mode: info.h_mode,
+        h_offset: info.h_offset,
+        v_rel: info.v_rel,
+        v_mode: info.v_mode,
+        v_offset: info.v_offset,
+        behind: info.behind,
+        wrap_mode,
+        wrap_side,
+        dist_l,
+        dist_r,
+        dist_t,
+        dist_b,
+        align: .Left,
+        blocks,
+    })
+}
+
+fn parse_vml_shape(mut p: Parser, dom: Dom, node: u32) -> Option<ShapeBlock> fails { Error } {
+    let shape_node = dom.descendant(node, "shape") ?? node
+    let style = dom.attr(shape_node, "style") ?? ""
+    let width = std.f32.max(parse_style_length(style, "width") ?? 144.0, 1.0)
+    let height = std.f32.max(parse_style_length(style, "height") ?? 96.0, 1.0)
+    let position = ascii_lower(style_value(style, "position") ?? "")
+    let anchored = position == "absolute" || position == "fixed"
+    let h_offset = parse_style_length(style, "margin-left")
+        ?? parse_style_length(style, "left")
+        ?? 0.0
+    let v_offset = parse_style_length(style, "margin-top")
+        ?? parse_style_length(style, "top")
+        ?? 0.0
+    let wrap_value = ascii_lower(style_value(style, "mso-wrap-style") ?? "")
+    let wrap_mode: u8 = if wrap_value == "square" {
+        1u8
+    } else if wrap_value == "topandbottom" {
+        2u8
+    } else if wrap_value == "tight" {
+        3u8
+    } else if wrap_value == "through" {
+        4u8
+    } else {
+        0u8
+    }
+    let image: u32 = NO_SHAPE_IMAGE
+    let blocks: Vec<Block> = []
+    match dom.descendant(shape_node, "txbxContent") {
+        .Some(content_node) => {
+            parse_blocks(mut p, dom, content_node, mut blocks)?
+        },
+        .None => {
+            match dom.descendant(shape_node, "imagedata") {
+                .Some(imagedata) => {
+                    let rid = dom.attr_qualified(imagedata, "r:id")
+                        ?? dom.attr_qualified(imagedata, "o:relid")
+                        ?? ""
+                    if rid.len() > 0 {
+                        match find_rel(p.rels, rid) {
+                            .Some(rel) => {
+                                if !rel.external {
+                                    match add_media(mut p, rel.target)? {
+                                        .Some(index) => image = index,
+                                        .None => {},
+                                    }
+                                }
+                            },
+                            .None => {},
+                        }
+                    }
+                },
+                .None => {},
+            }
+        },
+    }
+    if image == NO_SHAPE_IMAGE && blocks.len() == 0u64 {
+        return .None
+    }
+    .Some(ShapeBlock {
+        image,
+        width,
+        height,
+        anchored,
+        h_rel: if anchored { 0u8 } else { 1u8 },
+        h_mode: 0u8,
+        h_offset,
+        v_rel: if anchored { 0u8 } else { 1u8 },
+        v_mode: 0u8,
+        v_offset,
+        behind: false,
+        wrap_mode,
+        wrap_side: 0u8,
+        dist_l: 0.0,
+        dist_r: 0.0,
+        dist_t: 0.0,
+        dist_b: 0.0,
+        align: .Left,
+        blocks,
+    })
+}
+
+fn handle_shape_node(
+    mut p: Parser,
+    dom: Dom,
+    node: u32,
+    vml: bool,
+    mut state: ParaState,
+) -> () fails { Error } {
+    let parsed = if vml {
+        parse_vml_shape(mut p, dom, node)?
+    } else {
+        parse_drawing_shape(mut p, dom, node)?
+    }
+    match parsed {
+        .Some(shape) => {
+            flush_para_state(dom, mut state)
+            if !shape.anchored && shape.image != NO_SHAPE_IMAGE && shape.blocks.len() == 0u64 {
+                state.blocks.push(Block.Image {
+                    image: shape.image,
+                    width: shape.width,
+                    height: shape.height,
+                    align: state.para.align,
+                })
+            } else {
+                shape.align = state.para.align
+                state.blocks.push(Block.Shape { shape })
+            }
+        },
+        .None => {},
+    }
+}
+
+fn add_media(mut p: Parser, path: str) -> Option<u32> fails { Error } {
+    for cached in p.media_cache {
+        if cached.path == path {
+            return .Some(cached.index)
+        }
+    }
+    if !has_part(p.archive, path) {
+        return .None
+    }
+    let bytes = read_part(p.archive, path, p.opts)?
+    let format: u8 = if bytes.len() >= 8
+        && bytes[0] == 0x89u8
+        && bytes[1] == 'P'
+        && bytes[2] == 'N'
+        && bytes[3] == 'G'
+    {
+        0u8
+    } else if bytes.len() >= 2 && bytes[0] == 0xFFu8 && bytes[1] == 0xD8u8 {
+        1u8
+    } else {
+        return .None
+    }
+    let caps = image.Caps { max_pixels: MAX_IMAGE_PIXELS, max_chunks: image.DEFAULT_MAX_CHUNKS }
+    let header = image.inspect(bytes.view_of(), caps) catch {
+        image.Error.PixelLimit { .. } => fail .InvalidDocx,
+        image.Error.Unsupported => fail .InvalidDocx,
+        image.Error.Malformed => fail .InvalidDocx,
+    }
+    let _ = header
+    let start: u32 = p.doc.media.len().to_u32()
+    let len: u32 = bytes.len().to_u32()
+    p.doc.media.push_bytes(bytes.view_of())
+    p.doc.media_spans.push(MediaSpan { start, len, format })
+    let index: u32 = p.doc.media_spans.len().to_u32() - 1u32
+    p.media_cache.push(MediaRef { path: path.clone(), index })
+    .Some(index)
+}
+
+fn parse_border(dom: Dom, node: u32) -> Option<LineStyle> {
+    match dom.attr(node, "val") {
+        .Some(value) => {
+            if value == "nil" || value == "none" || value == "clear" {
+                return .None
+            }
+        },
+        .None => {},
+    }
+    if dom.child(node, "nil") is .Some(_) || dom.child(node, "none") is .Some(_) {
+        return .None
+    }
+    let color = match dom.attr(node, "color") {
+        .Some(value) => {
+            if value == "auto" {
+                Color.black()
+            } else {
+                parse_hex_color(value) ?? Color.black()
+            }
+        },
+        .None => Color.black(),
+    }
+    let width = match parse_f32_attr(dom, node, "sz") {
+        .Some(value) => std.f32.max(value / 8.0, 0.25),
+        .None => 0.5,
+    }
+    .Some(LineStyle { color, width })
+}
+
+fn parse_table(mut p: Parser, dom: Dom, node: u32) -> TableBlock fails { Error } {
+    let column_widths: Vec<f32> = []
+    match dom.child(node, "tblGrid") {
+        .Some(grid) => {
+            let cols = dom.children(grid, "gridCol")
+            for col in cols {
+                match parse_f32_attr(dom, col, "w") {
+                    .Some(value) => column_widths.push(value / 20.0),
+                    .None => {},
+                }
+            }
+        },
+        .None => {},
+    }
+    let content_width = p.doc.content_width()
+    if column_widths.len() == 0 {
+        column_widths.push(content_width)
+    }
+    let total_width: f32 = 0.0
+    for width in column_widths {
+        total_width += width
+    }
+    if total_width > content_width && total_width > 0.0 {
+        let scale = content_width / total_width
+        let i: u64 = 0
+        while i < column_widths.len() {
+            column_widths[i] *= scale
+            i += 1
+        }
+    }
+
+    let tbl_pr = dom.child(node, "tblPr")
+    let style_id = match tbl_pr {
+        .Some(pr) => match dom.child(pr, "tblStyle") {
+            .Some(style_node) => dom.attr(style_node, "val") ?? "",
+            .None => "",
+        },
+        .None => "",
+    }
+    let table_style = find_table_style(p.styles, style_id)
+    let look = parse_tbl_look(dom, tbl_pr)
+    let direct_borders: Option<TableBorders> = match tbl_pr {
+        .Some(pr) => parse_table_borders(dom, pr),
+        .None => .None,
+    }
+    let table_borders: TableBorders = match direct_borders {
+        .Some(value) => value,
+        .None => match table_style {
+            .Some(def) => match def.borders {
+                .Some(value) => value,
+                .None => TableBorders.none(),
+            },
+            .None => TableBorders.none(),
+        },
+    }
+    let grid_columns: u32 = column_widths.len().to_u32()
+
+    let rows = dom.children(node, "tr")
+    let row_count: u32 = rows.len().to_u32()
+    let cells: Vec<TableCell> = []
+    let row_heights: Vec<f32> = Vec.filled(row_count.to_u64(), 0.0)
+    let column_count: u64 = column_widths.len()
+    let invalid_cell: u64 = 0xffff_ffff_ffff_ffffu64
+    let active_cell: Vec<u64> = Vec.filled(column_count, invalid_cell)
+    let active_row: Vec<u32> = Vec.filled(column_count, 0xffff_ffffu32)
+
+    let row_index: u32 = 0
+    for row in rows {
+        let column_index: u32 = 0
+        let row_cells = dom.children(row, "tc")
+        for cell in row_cells {
+            let properties = dom.child(cell, "tcPr")
+            let col_span: u32 = 1u32
+            let row_span: u32 = 1u32
+            let vmerge: u8 = 0u8
+            let fill: Option<Color> = .None
+            let border_l: Option<LineStyle> = .None
+            let border_r: Option<LineStyle> = .None
+            let border_t: Option<LineStyle> = .None
+            let border_b: Option<LineStyle> = .None
+            match properties {
+                .Some(props) => {
+                    match dom.child(props, "gridSpan") {
+                        .Some(span) => {
+                            col_span = (parse_u64_attr(dom, span, "val") ?? 1u64).to_u32()
+                            if col_span < 1u32 {
+                                col_span = 1u32
+                            }
+                        },
+                        .None => {},
+                    }
+                    match dom.child(props, "vMerge") {
+                        .Some(merge) => {
+                            let kind = dom.attr(merge, "val") ?? "continue"
+                            if kind == "restart" {
+                                vmerge = 1u8
+                            } else {
+                                vmerge = 2u8
+                            }
+                        },
+                        .None => {},
+                    }
+                    match dom.child(props, "shd") {
+                        .Some(shading) => {
+                            match dom.attr(shading, "fill") {
+                                .Some(value) => {
+                                    if value != "auto" {
+                                        fill = parse_hex_color(value)
+                                    }
+                                },
+                                .None => {},
+                            }
+                        },
+                        .None => {},
+                    }
+                    match dom.child(props, "tcBorders") {
+                        .Some(borders) => {
+                            match dom.child(borders, "lnL") {
+                                .Some(ln) => border_l = parse_border(dom, ln),
+                                .None => {},
+                            }
+                            match dom.child(borders, "lnR") {
+                                .Some(ln) => border_r = parse_border(dom, ln),
+                                .None => {},
+                            }
+                            match dom.child(borders, "lnT") {
+                                .Some(ln) => border_t = parse_border(dom, ln),
+                                .None => {},
+                            }
+                            match dom.child(borders, "lnB") {
+                                .Some(ln) => border_b = parse_border(dom, ln),
+                                .None => {},
+                            }
+                        },
+                        .None => {},
+                    }
+                },
+                .None => {},
+            }
+            // Apply table style conditions (bands, first/last row and column).
+            let cond_fill: Option<Color> = .None
+            let cond_borders: Option<CellBorders> = .None
+            let kinds: Vec<str> = []
+            if !look.no_h_band {
+                let start_row: u32 = if look.first_row && row_count > 1u32 { 1u32 } else { 0u32 }
+                let end_row: u32 = if look.last_row && row_count > 0u32 { row_count - 1u32 } else { row_count }
+                if row_index >= start_row && row_index < end_row {
+                    let band_index = row_index - start_row
+                    if band_index % 2u32 == 0u32 {
+                        kinds.push("band1Horz")
+                    } else {
+                        kinds.push("band2Horz")
+                    }
+                }
+            }
+            if !look.no_v_band {
+                let start_col: u32 = if look.first_col && grid_columns > 1u32 { 1u32 } else { 0u32 }
+                let end_col: u32 = if look.last_col && grid_columns > 0u32 { grid_columns - 1u32 } else { grid_columns }
+                if column_index >= start_col && column_index < end_col {
+                    let band_index = column_index - start_col
+                    if band_index % 2u32 == 0u32 {
+                        kinds.push("band1Vert")
+                    } else {
+                        kinds.push("band2Vert")
+                    }
+                }
+            }
+            if look.first_row && row_index == 0u32 {
+                kinds.push("firstRow")
+            }
+            if look.last_row && row_count > 0u32 && row_index + 1u32 == row_count {
+                kinds.push("lastRow")
+            }
+            if look.first_col && column_index == 0u32 {
+                kinds.push("firstCol")
+            }
+            if look.last_col && grid_columns > 0u32 && column_index + col_span >= grid_columns {
+                kinds.push("lastCol")
+            }
+            for kind in kinds {
+                match style_cond_for(table_style, kind) {
+                    .Some(cond) => {
+                        match cond.fill {
+                            .Some(value) => cond_fill = .Some(value),
+                            .None => {},
+                        }
+                        match cond.borders {
+                            .Some(value) => cond_borders = .Some(value),
+                            .None => {},
+                        }
+                    },
+                    .None => {},
+                }
+            }
+            if fill is .None {
+                fill = cond_fill
+            }
+            let table_edge = CellBorders {
+                top: if row_index == 0u32 { table_borders.top } else { table_borders.inside_h },
+                bottom: if row_index + 1u32 == row_count { table_borders.bottom } else { table_borders.inside_h },
+                left: if column_index == 0u32 { table_borders.left } else { table_borders.inside_v },
+                right: if column_index + col_span >= grid_columns { table_borders.right } else { table_borders.inside_v },
+            }
+            let cond_edges = match cond_borders {
+                .Some(value) => value,
+                .None => CellBorders.none(),
+            }
+            if border_t is .None {
+                border_t = cond_edges.top
+                if border_t is .None { border_t = table_edge.top }
+            }
+            if border_b is .None {
+                border_b = cond_edges.bottom
+                if border_b is .None { border_b = table_edge.bottom }
+            }
+            if border_l is .None {
+                border_l = cond_edges.left
+                if border_l is .None { border_l = table_edge.left }
+            }
+            if border_r is .None {
+                border_r = cond_edges.right
+                if border_r is .None { border_r = table_edge.right }
+            }
+
+            let merge_col = column_index.to_u64()
+            if vmerge == 2u8 {
+                if merge_col < active_cell.len() {
+                    let owner = active_cell[merge_col]
+                    if owner != invalid_cell && active_row[merge_col] + 1u32 == row_index {
+                        let at = owner
+                        let slice = cells.items.slice_mut(at, at + 1u64)
+                        slice[0].row_span += 1u32
+                        active_row[merge_col] = row_index
+                    }
+                }
+            } else {
+                if merge_col < active_cell.len() {
+                    active_cell[merge_col] = invalid_cell
+                }
+                let blocks: Vec<Block> = []
+                parse_blocks(mut p, dom, cell, mut blocks)?
+                let new_index = cells.len()
+                cells.push(TableCell {
+                    row: row_index,
+                    col: column_index,
+                    col_span,
+                    row_span,
+                    fill,
+                    border_l,
+                    border_r,
+                    border_t,
+                    border_b,
+                    blocks,
+                })
+                if vmerge == 1u8 && merge_col < active_cell.len() {
+                    active_cell[merge_col] = new_index
+                    active_row[merge_col] = row_index
+                }
+            }
+            column_index += col_span
+        }
+        row_index += 1u32
+    }
+
+    TableBlock { column_widths, row_count, row_heights, cells }
+}
+
+fn format_roman(value: u64, uppercase: bool) -> str {
+    let out: str = ""
+    let n = value
+    let values: [u64; 13] = [1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1]
+    let symbols: [str; 13] = ["m", "cm", "d", "cd", "c", "xc", "l", "xl", "x", "ix", "v", "iv", "i"]
+    let i: u64 = 0
+    while i < 13 {
+        while n >= values[i] {
+            out.push(symbols[i])
+            n -= values[i]
+        }
+        i += 1
+    }
+    if uppercase {
+        let upper: str = ""
+        for cp in out.chars() {
+            if cp >= 97u32 && cp <= 122u32 {
+                upper.push_char(std.text.Char(cp - 32u32))
+            } else {
+                upper.push_char(std.text.Char(cp))
+            }
+        }
+        return upper
+    }
+    out
+}
+
+fn format_letters(value: u64, uppercase: bool) -> str {
+    if value == 0 {
+        return ""
+    }
+    let out: str = ""
+    let n = value
+    while n > 0 {
+        n -= 1
+        let cp: u32 = if uppercase { 65u32 } else { 97u32 } + (n % 26u64).to_u32()
+        let ch: str = ""
+        ch.push_char(std.text.Char(cp))
+        out = "${ch}${out}"
+        n /= 26u64
+    }
+    out
+}
+
+fn format_number_label(format: str, value: u64) -> str {
+    if format == "lowerLetter" {
+        format_letters(value, false)
+    } else if format == "upperLetter" {
+        format_letters(value, true)
+    } else if format == "lowerRoman" {
+        format_roman(value, false)
+    } else if format == "upperRoman" {
+        format_roman(value, true)
+    } else if format == "decimalZero" {
+        if value < 10 { "0${value}" } else { "${value}" }
+    } else if format == "none" {
+        ""
+    } else {
+        "${value}"
+    }
+}
+
+fn find_abstract(numbering: Numbering, abstract_id: u64) -> Option<u64> {
+    let i: u64 = 0
+    while i < numbering.abstracts.len() {
+        if numbering.abstracts[i].id == abstract_id {
+            return .Some(i)
+        }
+        i += 1
+    }
+    .None
+}
+
+fn find_num_ref(numbering: Numbering, num_id: u64) -> Option<NumRef> {
+    let i: u64 = 0
+    while i < numbering.refs.len() {
+        if numbering.refs[i].num_id == num_id {
+            return .Some(numbering.refs[i].clone())
+        }
+        i += 1
+    }
+    .None
+}
+
+fn num_level_with_override(numbering: Numbering, reference: NumRef, level: u64) -> Option<NumLevel> {
+    for item in reference.overrides {
+        if item.level.to_u64() == level {
+            match item.definition {
+                .Some(definition) => return .Some(definition.clone()),
+                .None => {
+                    match item.start_override {
+                        .Some(start) => {
+                            let abstract_index = find_abstract(numbering, reference.abstract_id)?
+                            if level >= numbering.abstracts[abstract_index].levels.len() {
+                                return .None
+                            }
+                            let base = numbering.abstracts[abstract_index].levels[level].clone()
+                            base.start = start
+                            return .Some(base)
+                        },
+                        .None => {},
+                    }
+                },
+            }
+        }
+    }
+    let abstract_index = find_abstract(numbering, reference.abstract_id)?
+    if level >= numbering.abstracts[abstract_index].levels.len() {
+        return .None
+    }
+    .Some(numbering.abstracts[abstract_index].levels[level].clone())
+}
+
+fn find_numbering_level(numbering: Numbering, num_id: u64, level: u8) -> Option<NumLevel> {
+    let reference = find_num_ref(numbering, num_id)?
+    num_level_with_override(numbering, reference, level.to_u64())
+}
+
+fn next_bullet_label(mut p: Parser, num_id: u64, level: u8) -> Option<str> {
+    let reference = find_num_ref(p.numbering, num_id)?
+    let abstract_index = find_abstract(p.numbering, reference.abstract_id)?
+    let abstract = p.numbering.abstracts[abstract_index]
+    let level_index = level.to_u64()
+    if level_index >= abstract.levels.len() {
+        return .None
+    }
+    let level_def = num_level_with_override(p.numbering, reference, level_index)?
+    if level_def.format == "bullet" {
+        if level_def.text.len() > 0 {
+            if level_def.text == "●"
+                || level_def.text == "○"
+                || level_def.text == "■"
+                || level_def.text == "▪"
+                || level_def.text == "□"
+                || level_def.text == "◦"
+                || level_def.text == "❖"
+            {
+                return .Some("•")
+            }
+            return .Some(level_def.text.clone())
+        }
+        if level == 0u8 {
+            return .Some("•")
+        } else if level == 1u8 {
+            return .Some("◦")
+        }
+        return .Some("▪")
+    }
+
+    // Find or create the counter row for this numbering instance.
+    let counter_index: Option<u64> = .None
+    let i: u64 = 0
+    while i < p.num_counters.len() {
+        if p.num_counters[i].num_id == num_id {
+            counter_index = .Some(i)
+            break
+        }
+        i += 1
+    }
+    match counter_index {
+        .Some(index) => {},
+        .None => {
+            p.num_counters.push(NumCounter { num_id, counters: [0u64; 9] })
+            counter_index = .Some(p.num_counters.len() - 1u64)
+        },
+    }
+    let ci = counter_index ?? 0u64
+    let counters = p.num_counters[ci].counters
+    counters[level_index] += 1u64
+    let deeper: u64 = level_index + 1u64
+    while deeper < 9 {
+        counters[deeper] = 0u64
+        deeper += 1u64
+    }
+    p.num_counters[ci].counters = counters
+
+    let text = if level_def.text.len() > 0 { level_def.text } else { "%1." }
+    let out: str = ""
+    let chars = text.chars()
+    let pending_percent = false
+    for cp in chars {
+        if pending_percent {
+            pending_percent = false
+            if cp >= 49u32 && cp <= 57u32 {
+                let ref_level = (cp - 49u32).to_u64()
+                let ref_def: Option<NumLevel> = num_level_with_override(p.numbering, reference, ref_level)
+                let ref_start: u64 = 1u64
+                let fmt: str = "decimal"
+                let has_ref_def = false
+                match ref_def {
+                    .Some(value) => {
+                        ref_start = value.start
+                        fmt = value.format
+                        has_ref_def = true
+                    },
+                    .None => {},
+                }
+                let value = if ref_level < 9u64 {
+                    let raw = counters[ref_level]
+                    if raw == 0u64 {
+                        ref_start
+                    } else if has_ref_def {
+                        ref_start + raw - 1u64
+                    } else {
+                        raw
+                    }
+                } else {
+                    1u64
+                }
+                out.push(format_number_label(fmt, value))
+                continue
+            }
+            out.push("%")
+        }
+        if cp == 37u32 {
+            pending_percent = true
+        } else {
+            out.push_char(std.text.Char(cp))
+        }
+    }
+    if pending_percent {
+        out.push("%")
+    }
+    .Some(out)
+}

@@ -1,0 +1,96 @@
+namespace tiff_core;
+
+fn write_bytes(bytes: [u8], mut output: [u8]) -> u64 {
+    let needed: u64 = bytes.len()
+    if needed > output.len() {
+        return (1u64 << 32u64) | needed
+    }
+    let _ = std.slice.copy_bytes(mut output, bytes)
+    needed
+}
+
+@overflow(wrap)
+@export("tiff_encode")
+pub fn tiff_encode(rgba: [u8], width: u32, height: u32, mut output: [u8]) -> u64 {
+    let w: u64 = width.to_u64()
+    let h: u64 = height.to_u64()
+    if w == 0u64 || h == 0u64 || w > 65_535u64 || h > 65_535u64 || w > std.u64.MAX / h {
+        return 2u64 << 32u64
+    }
+    let pixels: u64 = w * h
+    if pixels > MAX_TIFF_PIXELS {
+        return 3u64 << 32u64
+    }
+    let needed: u64 = 166u64 + pixels * 4u64
+    if needed > output.len() {
+        return (1u64 << 32u64) | needed
+    }
+    let bytes = encode_tiff(rgba, width, height) catch {
+        Error.InvalidDimensions => return 2u64 << 32u64,
+        Error.InvalidPixelCount => return 4u64 << 32u64,
+        Error.TooLarge => return 3u64 << 32u64,
+        Error.Truncated => return 4u64 << 32u64,
+        Error.InvalidTiff => return 5u64 << 32u64,
+        Error.Unsupported => return 5u64 << 32u64,
+        Error.InflateFailed => return 5u64 << 32u64,
+    }
+    write_bytes(bytes.view_of(), mut output)
+}
+
+@export("tiff_info")
+pub fn tiff_info(data: [u8], mut meta: [u32]) -> u32 {
+    let tags = parse_tags(data) catch {
+        Error.InvalidDimensions => return 0u32,
+        Error.InvalidPixelCount => return 0u32,
+        Error.InvalidTiff => return 0u32,
+        Error.Unsupported => return 0u32,
+        Error.Truncated => return 0u32,
+        Error.TooLarge => return 0u32,
+        Error.InflateFailed => return 0u32,
+    }
+    if meta.len() >= 2u64 {
+        meta[0u64] = tags.width.to_u32()
+        meta[1u64] = tags.height.to_u32()
+    }
+    1u32
+}
+
+@export("tiff_decode")
+pub fn tiff_decode(data: [u8], mut output: [u8]) -> u64 {
+    let tags = parse_tags(data) catch {
+        Error.InvalidDimensions => return 2u64 << 32u64,
+        Error.InvalidPixelCount => return 2u64 << 32u64,
+        Error.InvalidTiff => return 2u64 << 32u64,
+        Error.Unsupported => return 3u64 << 32u64,
+        Error.Truncated => return 4u64 << 32u64,
+        Error.TooLarge => return 5u64 << 32u64,
+        Error.InflateFailed => return 3u64 << 32u64,
+    }
+    let needed: u64 = tags.width * tags.height * 4u64
+    if needed > output.len() {
+        return (1u64 << 32u64) | needed
+    }
+    decode_tiff(data, mut output) catch {
+        Error.InvalidDimensions => return 2u64 << 32u64,
+        Error.InvalidPixelCount => return 2u64 << 32u64,
+        Error.InvalidTiff => return 2u64 << 32u64,
+        Error.Unsupported => return 3u64 << 32u64,
+        Error.Truncated => return 4u64 << 32u64,
+        Error.TooLarge => return 5u64 << 32u64,
+        Error.InflateFailed => return 3u64 << 32u64,
+    }
+}
+
+@export("tiff_core_root")
+pub fn root(flag: u32) -> u32 {
+    if flag == 0x5449_4646 {
+        let pixels: [u8; 16] = [255u8; 16]
+        let out: [u8; 128] = [0u8; 128]
+        let _ = tiff_encode(pixels, 2u32, 2u32, mut out)
+        let meta: [u32; 2] = [0u32; 2]
+        let _ = tiff_info(b"", mut meta)
+        let decoded: [u8; 16] = [0u8; 16]
+        let _ = tiff_decode(b"", mut decoded)
+    }
+    0x5449_4646
+}

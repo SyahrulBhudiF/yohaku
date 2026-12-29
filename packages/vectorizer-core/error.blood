@@ -1,0 +1,12 @@
+namespace vectorizer_core;
+
+pub const MAX_VECTOR_SIDE: u64 = 4_096
+pub const MAX_VECTOR_PIXELS: u64 = 16_000_000
+
+@derive(Copy, Eq, Show)
+pub enum Error {
+    InvalidDimensions
+    InvalidPixelCount
+    InvalidPreset
+    TooLarge
+}

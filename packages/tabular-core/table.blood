@@ -1,0 +1,259 @@
+namespace tabular_core;
+
+@derive(Copy)
+pub struct Cell {
+    offset: u32
+    len: u32
+    kind: u8
+}
+
+@derive(Copy)
+pub struct RowInfo {
+    start: u32
+    count: u32
+}
+
+pub struct Table {
+    arena: Vec<u8>
+    cells: Vec<Cell>
+    rows: Vec<RowInfo>
+}
+
+pub fn Table.new() -> Table {
+    Table {
+        arena: Vec.new(),
+        cells: Vec.new(),
+        rows: Vec.new(),
+    }
+}
+
+pub fn Table.row_count(t: Table) -> u64 {
+    t.rows.len()
+}
+
+pub fn Table.cell_count(t: Table, row: u64) -> u64 {
+    t.rows[row].count.to_u64()
+}
+
+pub fn Table.cell(t: Table, row: u64, col: u64) -> [u8] {
+    let info = t.rows[row]
+    if col >= info.count.to_u64() {
+        return b""
+    }
+    let cell = t.cells[info.start.to_u64() + col]
+    let start: u64 = cell.offset.to_u64()
+    let end: u64 = start + cell.len.to_u64()
+    let bytes: [u8] = t.arena.view_of()
+    bytes[start..end]
+}
+
+pub fn Table.cell_kind(t: Table, row: u64, col: u64) -> u8 {
+    let info = t.rows[row]
+    if col >= info.count.to_u64() {
+        return 0u8
+    }
+    t.cells[info.start.to_u64() + col].kind
+}
+
+pub fn Table.push_cell_bytes(mut t: Table, value: [u8]) {
+    let offset: u32 = t.arena.len().to_u32()
+    t.arena.push_bytes(value)
+    t.cells.push(Cell { offset, len: value.len().to_u32(), kind: 0u8 })
+}
+
+pub fn Table.push_cell_typed(mut t: Table, value: [u8], kind: u8) {
+    let offset: u32 = t.arena.len().to_u32()
+    t.arena.push_bytes(value)
+    t.cells.push(Cell { offset, len: value.len().to_u32(), kind })
+}
+
+pub fn Table.finish_row(mut t: Table, row_start: u64, count: u64, has_value: bool) {
+    if has_value {
+        t.rows.push(RowInfo { start: row_start.to_u32(), count: count.to_u32() })
+    } else {
+        while t.cells.len() > row_start {
+            let _ = t.cells.pop() ?? Cell { offset: 0u32, len: 0u32, kind: 0u8 }
+        }
+    }
+}
+
+@overflow(wrap)
+pub fn parse_csv(input: [u8]) -> Table fails { Error } {
+    let start: u64 = 0u64
+    if input.len >= 3u64 && input[0] == 0xefu8 && input[1] == 0xbbu8 && input[2] == 0xbfu8 {
+        start = 3u64
+    }
+    let bytes: [u8] = input[start..input.len]
+    std.bytes.validate_utf8(bytes) catch {
+        _ => fail .InvalidUtf8,
+    }
+
+    let arena: Vec<u8> = Vec.with_capacity(bytes.len())
+    let cells: Vec<Cell> = Vec.new()
+    let rows: Vec<RowInfo> = Vec.new()
+    let field_start: u64 = 0u64
+    let field_len: u64 = 0u64
+    let quoted: bool = false
+    let row_start_cells: u64 = 0u64
+    let row_cells: u64 = 0u64
+    let row_has_value: bool = false
+    let i: u64 = 0u64
+    let n: u64 = bytes.len
+
+    while i < n {
+        let ch: u8 = bytes[i]
+
+        if quoted {
+            if ch == 0x22u8 {
+                if i + 1u64 < n && bytes[i + 1u64] == 0x22u8 {
+                    arena.push(0x22u8)
+                    field_len += 1u64
+                    i += 2u64
+                } else {
+                    quoted = false
+                    i += 1u64
+                }
+            } else {
+                arena.push(ch)
+                field_len += 1u64
+                i += 1u64
+            }
+            continue
+        }
+
+        if ch == 0x22u8 && field_len == 0u64 {
+            quoted = true
+            i += 1u64
+        } else if ch == 0x2cu8 {
+            cells.push(Cell { offset: field_start.to_u32(), len: field_len.to_u32(), kind: 0u8 })
+            if field_len > 0u64 {
+                row_has_value = true
+            }
+            row_cells += 1u64
+            field_start = arena.len()
+            field_len = 0u64
+            i += 1u64
+        } else if ch == 0x0du8 || ch == 0x0au8 {
+            if ch == 0x0du8 && i + 1u64 < n && bytes[i + 1u64] == 0x0au8 {
+                i += 2u64
+            } else {
+                i += 1u64
+            }
+            cells.push(Cell { offset: field_start.to_u32(), len: field_len.to_u32(), kind: 0u8 })
+            if field_len > 0u64 {
+                row_has_value = true
+            }
+            row_cells += 1u64
+            if row_has_value {
+                rows.push(RowInfo { start: row_start_cells.to_u32(), count: row_cells.to_u32() })
+            } else {
+                while cells.len() > row_start_cells {
+                    let _ = cells.pop() ?? Cell { offset: 0u32, len: 0u32, kind: 0u8 }
+                }
+            }
+            row_start_cells = cells.len()
+            row_cells = 0u64
+            row_has_value = false
+            field_start = arena.len()
+            field_len = 0u64
+        } else {
+            arena.push(ch)
+            field_len += 1u64
+            i += 1u64
+        }
+    }
+
+    if quoted {
+        fail .CsvUnclosedQuote
+    }
+
+    if field_len > 0u64 || row_cells > 0u64 {
+        cells.push(Cell { offset: field_start.to_u32(), len: field_len.to_u32(), kind: 0u8 })
+        if field_len > 0u64 {
+            row_has_value = true
+        }
+        row_cells += 1u64
+        if row_has_value {
+            rows.push(RowInfo { start: row_start_cells.to_u32(), count: row_cells.to_u32() })
+        } else {
+            while cells.len() > row_start_cells {
+                let _ = cells.pop() ?? Cell { offset: 0u32, len: 0u32, kind: 0u8 }
+            }
+        }
+    }
+
+    Table { arena, cells, rows }
+}
+
+pub fn is_ascii_space(b: u8) -> bool {
+    b == 0x20u8 || b == 0x09u8 || b == 0x0au8 || b == 0x0du8 || b == 0x0cu8 || b == 0x0bu8
+}
+
+pub fn trim_ascii(value: [u8]) -> [u8] {
+    let start: u64 = 0u64
+    let end: u64 = value.len
+    while start < end && is_ascii_space(value[start]) {
+        start += 1u64
+    }
+    while end > start && is_ascii_space(value[end - 1u64]) {
+        end -= 1u64
+    }
+    value[start..end]
+}
+
+pub fn bytes_eq(left: [u8], right: [u8]) -> bool {
+    std.bytes.eq(left, right)
+}
+
+pub fn write_csv_cell(mut out: Vec<u8>, value: [u8]) {
+    let needs_quote: bool = false
+    let i: u64 = 0u64
+    while i < value.len {
+        let b: u8 = value[i]
+        if b == 0x2cu8 || b == 0x22u8 || b == 0x0du8 || b == 0x0au8 {
+            needs_quote = true
+            break
+        }
+        i += 1u64
+    }
+
+    if !needs_quote {
+        out.push_bytes(value)
+        return
+    }
+
+    out.push(0x22u8)
+    let j: u64 = 0u64
+    while j < value.len {
+        let b: u8 = value[j]
+        if b == 0x22u8 {
+            out.push(0x22u8)
+        }
+        out.push(b)
+        j += 1u64
+    }
+    out.push(0x22u8)
+}
+
+pub fn write_csv_row(mut out: Vec<u8>, table: Table, row: u64, line_end: [u8]) {
+    let cols: u64 = table.cell_count(row)
+    let col: u64 = 0u64
+    while col < cols {
+        if col > 0u64 {
+            out.push(0x2cu8)
+        }
+        write_csv_cell(mut out, table.cell(row, col))
+        col += 1u64
+    }
+    out.push_bytes(line_end)
+}
+
+pub fn table_to_csv(table: Table, line_end: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(table.arena.len() + table.rows.len() * 2u64 + 16u64)
+    let row: u64 = 0u64
+    while row < table.row_count() {
+        write_csv_row(mut out, table, row, line_end)
+        row += 1u64
+    }
+    out
+}

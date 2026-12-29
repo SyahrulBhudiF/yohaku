@@ -1,0 +1,99 @@
+namespace vectorizer_core;
+
+priv fn solid(width: u64, height: u64, r: u8, g: u8, b: u8) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(width * height * 4u64)
+    let i: u64 = 0u64
+    while i < width * height {
+        out.push(r)
+        out.push(g)
+        out.push(b)
+        out.push(255u8)
+        i += 1u64
+    }
+    out
+}
+
+test "traces a solid image into an svg with a path" {
+    let pixels = solid(16u64, 12u64, 20u8, 120u8, 220u8)
+    let svg = vectorize_image(pixels.view_of(), 16u32, 12u32, 0u32)?
+    let text = std.text.from_utf8_slice(svg.view_of()) ?? ""
+
+    assert text.contains("<svg width=\"16\" height=\"12\"")
+    assert text.contains("<path ")
+    assert text.contains("fill=\"rgb(20,120,220)\"")
+    assert text.ends_with("</svg>")
+}
+
+test "keeps two colours as separate layers for the line preset" {
+    let pixels = solid(20u64, 20u64, 255u8, 255u8, 255u8)
+    let x: u64 = 0u64
+    while x < 10u64 {
+        let y: u64 = 0u64
+        while y < 20u64 {
+            let index: u64 = (y * 20u64 + x) * 4u64
+            pixels[index] = 10u8
+            pixels[index + 1u64] = 10u8
+            pixels[index + 2u64] = 10u8
+            y += 1u64
+        }
+        x += 1u64
+    }
+
+    let svg = vectorize_image(pixels.view_of(), 20u32, 20u32, 2u32)?
+    let text = std.text.from_utf8_slice(svg.view_of()) ?? ""
+    assert text.contains("fill=\"rgb(255,255,255)\"")
+    assert text.contains("fill=\"rgb(10,10,10)\"")
+}
+
+test "line keeps a border when both samples land inside the subject" {
+    let pixels = solid(24u64, 16u64, 255u8, 255u8, 255u8)
+    let y: u64 = 3u64
+    while y < 13u64 {
+        let x: u64 = 4u64
+        while x < 20u64 {
+            pixels[(y * 24u64 + x) * 4u64] = 12u8
+            x += 1u64
+        }
+        y += 1u64
+    }
+    let svg = vectorize_image(pixels.view_of(), 24u32, 16u32, 2u32)?
+    let text = std.text.from_utf8_slice(svg.view_of()) ?? ""
+    assert text.contains("fill=\"rgb(12,255,255)\"")
+    assert text.contains("fill=\"rgb(255,255,255)\"")
+}
+
+test "preserves mixed alpha colors and opacity" {
+    let pixels = solid(16u64, 8u64, 250u8, 250u8, 250u8)
+    let x: u64 = 0u64
+    while x < 8u64 {
+        let y: u64 = 0u64
+        while y < 8u64 {
+            let index: u64 = (y * 16u64 + x) * 4u64
+            pixels[index] = 10u8
+            pixels[index + 1u64] = 10u8
+            pixels[index + 2u64] = 10u8
+            pixels[index + 3u64] = 128u8
+            y += 1u64
+        }
+        x += 1u64
+    }
+    let svg = vectorize_image(pixels.view_of(), 16u32, 8u32, 0u32)?
+    let text = std.text.from_utf8_slice(svg.view_of()) ?? ""
+    assert text.contains("fill=\"rgb(10,10,10)\"")
+    assert text.contains("opacity=\"0.502\"")
+    assert text.contains("fill=\"rgb(250,250,250)\"")
+}
+
+test "traces a single pixel image" {
+    let pixels = solid(1u64, 1u64, 255u8, 0u8, 0u8)
+    let svg = vectorize_image(pixels.view_of(), 1u32, 1u32, 0u32)?
+    let text = std.text.from_utf8_slice(svg.view_of()) ?? ""
+    assert text.contains("<path ")
+    assert text.contains("fill=\"rgb(255,0,0)\"")
+}
+
+test "rejects bad dimensions, presets, and buffers" {
+    assert (try vectorize_image([], 0u32, 4u32, 0u32)).err() is .Some(Error.InvalidDimensions)
+    assert (try vectorize_image([0u8; 16], 2u32, 2u32, 9u32)).err() is .Some(Error.InvalidPreset)
+    assert (try vectorize_image([0u8; 4], 2u32, 2u32, 0u32)).err() is .Some(Error.InvalidPixelCount)
+}

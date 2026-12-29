@@ -1,0 +1,88 @@
+namespace social_media_core;
+
+priv fn push_hex_digit(mut out: std.bytes.Bytes, value: u8) {
+    if value < 10u8 {
+        out.push_byte(48u8 + value)
+    } else {
+        out.push_byte(87u8 + value)
+    }
+}
+
+pub fn push_json_string(mut out: std.bytes.Bytes, value: str) {
+    out.push_byte('"')
+    for cp in value.chars() {
+        if cp == '"' {
+            out.push_str("\\\"")
+        } else if cp == '\\' {
+            out.push_str("\\\\")
+        } else if cp == 10u32 {
+            out.push_str("\\n")
+        } else if cp == 13u32 {
+            out.push_str("\\r")
+        } else if cp == 9u32 {
+            out.push_str("\\t")
+        } else if cp < 32u32 {
+            out.push_str("\\u00")
+            let code: u8 = cp.to_u8()
+            push_hex_digit(mut out, code >> 4u8)
+            push_hex_digit(mut out, code & 15u8)
+        } else {
+            let ch: str = ""
+            ch.push_char(std.text.Char(cp))
+            out.push_str(ch)
+        }
+    }
+    out.push_byte('"')
+}
+
+pub fn push_json_key(mut out: std.bytes.Bytes, key: str) {
+    push_json_string(mut out, key)
+    out.push_byte(':')
+}
+
+pub fn push_json_opt_string(mut out: std.bytes.Bytes, value: Option<str>) {
+    match value {
+        .Some(text) => push_json_string(mut out, text),
+        .None => out.push_str("null"),
+    }
+}
+
+pub fn push_json_opt_u64(mut out: std.bytes.Bytes, value: Option<u64>) {
+    match value {
+        .Some(number) => out.push_u64(number),
+        .None => out.push_str("null"),
+    }
+}
+
+pub fn push_json_opt_f64(mut out: std.bytes.Bytes, value: Option<f64>) {
+    match value {
+        .Some(number) => {
+            let text: str = ""
+            std.text.push_f64_shortest(mut text, number)
+            out.push_str(text)
+        },
+        .None => out.push_str("null"),
+    }
+}
+
+pub fn push_json_u64(mut out: std.bytes.Bytes, value: u64) {
+    out.push_u64(value)
+}
+
+pub fn push_json_bool(mut out: std.bytes.Bytes, value: bool) {
+    if value {
+        out.push_str("true")
+    } else {
+        out.push_str("false")
+    }
+}
+
+pub fn push_json_error(mut out: std.bytes.Bytes, message: str) {
+    out.push_str("{\"error\":")
+    push_json_string(mut out, message)
+    out.push_byte('}')
+}
+
+pub fn json_bytes_to_str(bytes: [u8]) -> str {
+    std.text.from_utf8_slice(bytes) ?? ""
+}

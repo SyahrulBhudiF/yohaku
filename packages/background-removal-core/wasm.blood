@@ -1,0 +1,30 @@
+/// WebAssembly C-ABI exports. `[u8]` crosses the boundary as `(ptr, len)`.
+namespace background_removal_core;
+
+/// Updates the Wasm copy of the pixels and returns its length, or 0 when the input is
+/// invalid or has no border-connected background.
+@export("remove_background")
+pub fn remove_background_export(mut data: [u8], width: u32, height: u32) -> u32 {
+    let result = try {
+        remove_background_in_place(mut data, width, height)?
+    } catch {
+        InvalidInput.EmptyImage => return 0,
+        InvalidInput.TooLarge => return 0,
+        InvalidInput.ShortBuffer => return 0,
+        InvalidInput.NoBackground => return 0,
+    }
+
+    result.to_u32()
+}
+
+/// Keep-alive anchor for the `@export` set (a cdylib rooted at a function closes only over what
+/// that function calls).
+@export("background_removal_root")
+pub fn root(flag: u32) -> u32 {
+    if flag == 0x4247_524d {
+        let one: [u8; 4] = [0u8, 0, 0, 255]
+        let _ = remove_background_export(mut one, 1u32, 1u32)
+    }
+
+    0x4247_524d
+}

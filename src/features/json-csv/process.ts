@@ -50,8 +50,9 @@ const program = Effect.fn("JsonCsv.convert")(function* (input: ConvertJsonCsvInp
     try: () => input.file.text(),
     catch: (cause) => new JsonCsvError({ message: "Could not read this file.", cause }),
   })
-  const converted = yield* Effect.try({
-    try: () => (input.mode === "json-to-csv" ? jsonToCsv(source) : csvToJson(source)),
+  const converted = yield* Effect.tryPromise({
+    try: async () =>
+      input.mode === "json-to-csv" ? await jsonToCsv(source) : await csvToJson(source),
     catch: (cause) =>
       cause instanceof JsonCsvError
         ? cause

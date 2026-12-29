@@ -1,0 +1,514 @@
+namespace tabular_core;
+
+pub struct TextResult {
+    ok: bool
+    bytes: Vec<u8>
+    message: Vec<u8>
+    rows: u64
+    columns: u64
+}
+
+fn empty_result(ok: bool) -> TextResult {
+    TextResult {
+        ok,
+        bytes: Vec.new(),
+        message: Vec.new(),
+        rows: 0u64,
+        columns: 0u64,
+    }
+}
+
+fn text_error(message: str) -> TextResult {
+    let result = empty_result(false)
+    result.message.push_str(message)
+    result
+}
+
+fn text_error_bytes(message: [u8]) -> TextResult {
+    let result = empty_result(false)
+    result.message.push_bytes(message)
+    result
+}
+
+fn hex_digit(value: u32) -> u8 {
+    let v: u32 = value & 15u32
+    if v < 10u32 { 0x30u8 + v.to_u8() } else { 0x61u8 + (v - 10u32).to_u8() }
+}
+
+pub fn json_escape(mut out: Vec<u8>, value: [u8]) {
+    let i: u64 = 0u64
+    while i < value.len {
+        let b: u8 = value[i]
+        if b == 0x22u8 {
+            out.push(0x5cu8)
+            out.push(0x22u8)
+        } else if b == 0x5cu8 {
+            out.push(0x5cu8)
+            out.push(0x5cu8)
+        } else if b == 0x08u8 {
+            out.push(0x5cu8)
+            out.push(0x62u8)
+        } else if b == 0x0cu8 {
+            out.push(0x5cu8)
+            out.push(0x66u8)
+        } else if b == 0x0au8 {
+            out.push(0x5cu8)
+            out.push(0x6eu8)
+        } else if b == 0x0du8 {
+            out.push(0x5cu8)
+            out.push(0x72u8)
+        } else if b == 0x09u8 {
+            out.push(0x5cu8)
+            out.push(0x74u8)
+        } else if b < 0x20u8 {
+            out.push(0x5cu8)
+            out.push(0x75u8)
+            out.push(0x30u8)
+            out.push(0x30u8)
+            out.push(hex_digit(b.to_u32() >> 4u32))
+            out.push(hex_digit(b.to_u32()))
+        } else {
+            out.push(b)
+        }
+        i += 1u64
+    }
+}
+
+fn csv_error_text(error: Error) -> TextResult {
+    match error {
+        Error.InvalidUtf8 => text_error("This file is not valid UTF-8 text."),
+        Error.CsvUnclosedQuote => text_error("CSV contains an unclosed quoted field."),
+        Error.CsvNoHeader => text_error("The CSV needs a header row."),
+        Error.TooLarge => text_error("This file is too large."),
+        _ => text_error("Could not read this CSV file."),
+    }
+}
+
+@overflow(wrap)
+pub fn csv_to_json(input: [u8]) -> TextResult {
+    let table = parse_csv(input) catch {
+        error => return csv_error_text(error),
+    }
+    let row_count: u64 = table.row_count()
+
+    if row_count == 0u64 || table.cell_count(0u64) == 0u64 {
+        return text_error("The CSV needs a header row.")
+    }
+
+    let header_count: u64 = table.cell_count(0u64)
+    let header_arena: Vec<u8> = Vec.with_capacity(header_count * 8u64 + 16u64)
+    let headers: Vec<Cell> = Vec.with_capacity(header_count)
+    let col: u64 = 0u64
+
+    while col < header_count {
+        let raw = trim_ascii(table.cell(0u64, col))
+        let offset: u64 = header_arena.len()
+
+        if raw.len == 0u64 {
+            let temp = std.bytes.Bytes.new()
+            temp.push_str("column_")
+            temp.push_u64(col + 1u64)
+            header_arena.push_bytes(temp.view_of())
+        } else {
+            header_arena.push_bytes(raw)
+        }
+
+        let length: u64 = header_arena.len() - offset
+        let candidate: [u8] = header_arena.view_of()[offset..offset + length]
+        let prev: u64 = 0u64
+        while prev < col {
+            let prior_cell = headers[prev]
+            let prior: [u8] = header_arena.view_of()[prior_cell.offset.to_u64()..prior_cell.offset.to_u64() + prior_cell.len.to_u64()]
+            if std.bytes.eq(prior, candidate) {
+                let message = std.bytes.Bytes.new()
+                message.push_str("The CSV header repeats \"")
+                message.push_bytes(candidate)
+                message.push_str("\".")
+                return text_error_bytes(message.view_of())
+            }
+            prev += 1u64
+        }
+
+        headers.push(Cell { offset: offset.to_u32(), len: length.to_u32(), kind: 0u8 })
+        col += 1u64
+    }
+
+    let data_rows: u64 = row_count - 1u64
+    let row: u64 = 1u64
+    while row < row_count {
+        if table.cell_count(row) > header_count {
+            let message = std.bytes.Bytes.new()
+            message.push_str("CSV row ")
+            message.push_u64(row + 1u64)
+            message.push_str(" has more columns than the header.")
+            return text_error_bytes(message.view_of())
+        }
+        row += 1u64
+    }
+
+    let out: Vec<u8> = Vec.with_capacity(input.len() * 3u64 + 64u64)
+    let header_bytes: [u8] = header_arena.view_of()
+
+    if data_rows == 0u64 {
+        out.push_str("[]\n")
+    } else {
+        out.push_str("[\n")
+        row = 1u64
+        while row < row_count {
+            if row > 1u64 {
+                out.push_str(",\n")
+            }
+            out.push_str("  {\n")
+            col = 0u64
+            while col < header_count {
+                let header = headers[col]
+                out.push_str("    \"")
+                json_escape(mut out, header_bytes[header.offset.to_u64()..header.offset.to_u64() + header.len.to_u64()])
+                out.push_str("\": \"")
+                let value = if col < table.cell_count(row) { table.cell(row, col) } else { b"" }
+                json_escape(mut out, value)
+                out.push(0x22u8)
+                if col + 1u64 < header_count {
+                    out.push(0x2cu8)
+                }
+                out.push(0x0au8)
+                col += 1u64
+            }
+            out.push_str("  }")
+            row += 1u64
+        }
+        out.push_str("\n]\n")
+    }
+
+    TextResult {
+        ok: true,
+        bytes: out,
+        message: Vec.new(),
+        rows: data_rows,
+        columns: header_count,
+    }
+}
+
+fn unescape_json_key(raw: [u8]) -> Option<Vec<u8>> {
+    let wrapped: Vec<u8> = Vec.with_capacity(raw.len + 2u64)
+    wrapped.push(0x22u8)
+    wrapped.push_bytes(raw)
+    wrapped.push(0x22u8)
+    let cursor = std.json.Cursor.new(wrapped.view_of())
+    let text = cursor.as_str() catch {
+        std.json.Bad { .. } => return .None,
+    }
+    let out: Vec<u8> = Vec.with_capacity(text.len)
+    out.push_str(text)
+    .Some(out)
+}
+
+fn format_json_number(raw: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(raw.len)
+    let value = std.num.parse_f64_bytes(raw) catch {
+        std.Malformed { .. } => {
+            out.push_bytes(raw)
+            return out
+        },
+    }
+
+    if value == 0.0f64 {
+        out.push(0x30u8)
+        return out
+    }
+
+    if value == value && value > -9.0e15f64 && value < 9.0e15f64 {
+        let truncated = value.to_i64()
+        if truncated.to_f64() == value {
+            let temp = std.bytes.Bytes.new()
+            temp.push_i64(truncated)
+            out.push_bytes(temp.view_of())
+            return out
+        }
+    }
+
+    out.push_bytes(raw)
+    out
+}
+
+fn write_compact_json(mut out: Vec<u8>, cursor: std.json.Cursor) -> bool {
+    let kind = cursor.kind() catch {
+        std.json.Bad { .. } => return false,
+    }
+
+    match kind {
+        .Null => {
+            out.push_str("null")
+        },
+        .Bool => {
+            let value = cursor.as_bool() catch {
+                std.json.Bad { .. } => return false,
+            }
+            out.push_str(if value { "true" } else { "false" })
+        },
+        .Number => {
+            let raw = cursor.raw() catch {
+                std.json.Bad { .. } => return false,
+            }
+            out.push_bytes(format_json_number(raw).view_of())
+        },
+        .Str => {
+            let value = cursor.as_str() catch {
+                std.json.Bad { .. } => return false,
+            }
+            out.push(0x22u8)
+            json_escape(mut out, value)
+            out.push(0x22u8)
+        },
+        .Array => {
+            out.push(0x5bu8)
+            let iterator = cursor
+            let first = true
+            loop {
+                let next = iterator.next_elem() catch {
+                    std.json.Bad { .. } => return false,
+                }
+                match next {
+                    .None => break,
+                    .Some(element) => {
+                        if !first {
+                            out.push(0x2cu8)
+                        }
+                        first = false
+                        if !write_compact_json(mut out, element) {
+                            return false
+                        }
+                    },
+                }
+            }
+            out.push(0x5du8)
+        },
+        .Object => {
+            out.push(0x7bu8)
+            let iterator = cursor
+            let first = true
+            loop {
+                let next = iterator.next_field() catch {
+                    std.json.Bad { .. } => return false,
+                }
+                match next {
+                    .None => break,
+                    .Some(field) => {
+                        if !first {
+                            out.push(0x2cu8)
+                        }
+                        first = false
+                        out.push(0x22u8)
+                        out.push_bytes(field.key_raw)
+                        out.push(0x22u8)
+                        out.push(0x3au8)
+                        if !write_compact_json(mut out, field.value) {
+                            return false
+                        }
+                    },
+                }
+            }
+            out.push(0x7du8)
+        },
+    }
+
+    true
+}
+
+fn write_json_cell(mut out: Vec<u8>, cursor: std.json.Cursor) -> bool {
+    let kind = cursor.kind() catch {
+        std.json.Bad { .. } => return false,
+    }
+
+    match kind {
+        .Null => (),
+        .Bool => {
+            let value = cursor.as_bool() catch {
+                std.json.Bad { .. } => return false,
+            }
+            out.push_str(if value { "true" } else { "false" })
+        },
+        .Number => {
+            let raw = cursor.raw() catch {
+                std.json.Bad { .. } => return false,
+            }
+            out.push_bytes(format_json_number(raw).view_of())
+        },
+        .Str => {
+            let value = cursor.as_str() catch {
+                std.json.Bad { .. } => return false,
+            }
+            out.push_str(value)
+        },
+        .Array => {
+            if !write_compact_json(mut out, cursor) {
+                return false
+            }
+        },
+        .Object => {
+            if !write_compact_json(mut out, cursor) {
+                return false
+            }
+        },
+    }
+
+    true
+}
+
+@overflow(wrap)
+pub fn json_to_csv(input: [u8]) -> TextResult {
+    let start: u64 = 0u64
+    if input.len >= 3u64 && input[0] == 0xefu8 && input[1] == 0xbbu8 && input[2] == 0xbfu8 {
+        start = 3u64
+    }
+    let bytes: [u8] = input[start..input.len]
+    std.bytes.validate_utf8(bytes) catch {
+        std.Malformed { .. } => return text_error("This file is not valid JSON."),
+    }
+
+    let root = std.json.Cursor.new(bytes)
+    let validator = root
+    validator.skip_value() catch {
+        std.json.Bad { .. } => return text_error("This file is not valid JSON."),
+    }
+    if !validator.at_end() {
+        return text_error("This file is not valid JSON.")
+    }
+    let root_kind = root.kind() catch {
+        std.json.Bad { .. } => return text_error("This file is not valid JSON."),
+    }
+    if root_kind != .Array {
+        return text_error("JSON must be an array of objects.")
+    }
+
+    let columns: Vec<Vec<u8>> = Vec.new()
+    let iterator = root
+    let object_count: u64 = 0u64
+
+    loop {
+        let next = iterator.next_elem() catch {
+            std.json.Bad { .. } => return text_error("This file is not valid JSON."),
+        }
+        match next {
+            .None => break,
+            .Some(element) => {
+                let kind = element.kind() catch {
+                    std.json.Bad { .. } => return text_error("This file is not valid JSON."),
+                }
+                if kind != .Object {
+                    return text_error("Every item in the JSON array must be an object.")
+                }
+                object_count += 1u64
+                let fields = element
+                loop {
+                    let next_field = fields.next_field() catch {
+                        std.json.Bad { .. } => return text_error("This file is not valid JSON."),
+                    }
+                    match next_field {
+                        .None => break,
+                        .Some(field) => {
+                            let key = unescape_json_key(field.key_raw) ?? Vec.new()
+                            let existing: bool = false
+                            let c: u64 = 0u64
+                            while c < columns.len() {
+                                if std.bytes.eq(columns[c].view_of(), key.view_of()) {
+                                    existing = true
+                                    break
+                                }
+                                c += 1u64
+                            }
+                            if !existing {
+                                columns.push(key)
+                            }
+                        },
+                    }
+                }
+            },
+        }
+    }
+
+    if object_count == 0u64 {
+        return text_error("The JSON array is empty.")
+    }
+
+    if columns.len() == 0u64 {
+        return text_error("The JSON objects have no fields.")
+    }
+
+    let out: Vec<u8> = Vec.with_capacity(input.len() * 2u64 + 64u64)
+    let c: u64 = 0u64
+    while c < columns.len() {
+        if c > 0u64 {
+            out.push(0x2cu8)
+        }
+        write_csv_cell(mut out, columns[c].view_of())
+        c += 1u64
+    }
+    out.push(0x0du8)
+    out.push(0x0au8)
+
+    let iterator2 = root
+    loop {
+        let next = iterator2.next_elem() catch {
+            std.json.Bad { .. } => return text_error("This file is not valid JSON."),
+        }
+        match next {
+            .None => break,
+            .Some(element) => {
+                let row_arena: Vec<u8> = Vec.new()
+                let row_cells: Vec<Cell> = Vec.filled(columns.len(), Cell { offset: 0u32, len: 0u32, kind: 0u8 })
+                let fields = element
+                loop {
+                    let next_field = fields.next_field() catch {
+                        std.json.Bad { .. } => return text_error("This file is not valid JSON."),
+                    }
+                    match next_field {
+                        .None => break,
+                        .Some(field) => {
+                            let key = unescape_json_key(field.key_raw) ?? Vec.new()
+                            let index: u64 = 0u64
+                            let found: bool = false
+                            while index < columns.len() {
+                                if std.bytes.eq(columns[index].view_of(), key.view_of()) {
+                                    found = true
+                                    break
+                                }
+                                index += 1u64
+                            }
+                            if found {
+                                let offset: u64 = row_arena.len()
+                                if !write_json_cell(mut row_arena, field.value) {
+                                    return text_error("This file is not valid JSON.")
+                                }
+                                let length: u64 = row_arena.len() - offset
+                                row_cells[index] = Cell { offset: offset.to_u32(), len: length.to_u32(), kind: 0u8 }
+                            }
+                        },
+                    }
+                }
+
+                let arena_view: [u8] = row_arena.view_of()
+                let col: u64 = 0u64
+                while col < columns.len() {
+                    if col > 0u64 {
+                        out.push(0x2cu8)
+                    }
+                    let cell = row_cells[col]
+                    let value: [u8] = arena_view[cell.offset.to_u64()..cell.offset.to_u64() + cell.len.to_u64()]
+                    write_csv_cell(mut out, value)
+                    col += 1u64
+                }
+                out.push(0x0du8)
+                out.push(0x0au8)
+            },
+        }
+    }
+
+    TextResult {
+        ok: true,
+        bytes: out,
+        message: Vec.new(),
+        rows: object_count,
+        columns: columns.len(),
+    }
+}

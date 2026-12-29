@@ -160,7 +160,7 @@ describe("parseSocialMediaUrl", () => {
 })
 
 describe("media selection and labels", () => {
-  it("decodes Rust metadata when optional stream details are omitted", () => {
+  it("decodes Blood metadata when optional stream details are omitted", () => {
     const format = makeFormat({
       filesize: undefined,
       audio: { codec: "mp4a.40.2", sample_rate: 44_100, channels: 2 },
@@ -173,7 +173,7 @@ describe("media selection and labels", () => {
     expect(decoded && selectAudioSource(decoded)?.audio?.bitrate).toBeUndefined()
   })
 
-  it("does not select a stream when Rust omits its optional media details", () => {
+  it("does not select a stream when Blood omits its optional media details", () => {
     const formats = [makeFormat({ audio: undefined, video: undefined })]
 
     expect(selectProgressiveVideo(makeInfo(formats))).toBeNull()

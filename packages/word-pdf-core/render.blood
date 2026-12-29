@@ -1,0 +1,2551 @@
+namespace word_pdf_core;
+
+priv fn font_base(index: u64) -> str {
+    if index == 0 {
+        "Helvetica"
+    } else if index == 1 {
+        "Helvetica-Bold"
+    } else if index == 2 {
+        "Helvetica-Oblique"
+    } else if index == 3 {
+        "Helvetica-BoldOblique"
+    } else if index == 4 {
+        "Times-Roman"
+    } else if index == 5 {
+        "Times-Bold"
+    } else if index == 6 {
+        "Times-Italic"
+    } else if index == 7 {
+        "Times-BoldItalic"
+    } else if index == 8 {
+        "Courier"
+    } else if index == 9 {
+        "Courier-Bold"
+    } else if index == 10 {
+        "Courier-Oblique"
+    } else {
+        "Courier-BoldOblique"
+    }
+}
+
+priv fn font_name(face: u32) -> str {
+    if face >= BUILTIN_FACE_COUNT {
+        return "FE${face - BUILTIN_FACE_COUNT}"
+    }
+    let family = face / 4u32
+    let variant = face % 4u32
+    let base: u64 = 0
+    if family == FONT_FAMILY_SERIF {
+        base = 4
+    } else if family == FONT_FAMILY_MONO {
+        base = 8
+    }
+    let number = base + variant.to_u64() + 1u64
+    "F${number}"
+}
+
+priv fn push_num(mut out: std.bytes.Bytes, value: f32) {
+    let s: str = ""
+    std.text.push_f32_shortest(mut s, value)
+    out.push_str(s)
+}
+
+priv fn push_pdf_string(mut out: std.bytes.Bytes, text: str) {
+    out.push_byte('(')
+    for cp in text.chars() {
+        let byte = winansi_byte(cp)
+        if byte == '(' || byte == ')' || byte == '\\' {
+            out.push_byte('\\')
+        }
+        out.push_byte(byte)
+    }
+    out.push_byte(')')
+}
+
+priv fn begin_obj(mut out: std.bytes.Bytes, mut offsets: Vec<(u32, u64)>, id: u32) {
+    offsets.push((id, out.len()))
+    out.push_u64(id.to_u64())
+    out.push_str(" 0 obj\n")
+}
+
+priv fn end_obj(mut out: std.bytes.Bytes) {
+    out.push_str("endobj\n")
+}
+
+priv fn push_stream(mut out: std.bytes.Bytes, data: [u8]) {
+    out.push_str("stream\n")
+    out.push_bytes(data)
+    out.push_str("\nendstream\n")
+}
+
+priv fn is_whitespace(cp: u32) -> bool {
+    cp == 32u32 || cp == 9u32 || cp == 11u32 || cp == 13u32 || cp == 0xa0u32
+}
+
+@derive(Copy)
+priv struct TextStyle {
+    size: f32
+    bold: bool
+    italic: bool
+    underline: bool
+    color: Color
+    face: u32
+    note_kind: u8
+    note_number: u32
+}
+
+priv struct Token {
+    text: str
+    width: f32
+    style: TextStyle
+    whitespace: bool
+    kind: u8
+}
+
+priv struct Segment {
+    text: str
+    width: f32
+    style: TextStyle
+}
+
+priv struct Line {
+    segments: Vec<Segment>
+    width: f32
+    size: f32
+    align: Align
+    natural: f32
+    ascent: f32
+    page_break: bool
+    left_shift: f32
+    width_limit: f32
+}
+
+@derive(Copy)
+priv struct WrapFloat {
+    left: f32
+    right: f32
+    top: f32
+    bottom: f32
+    wrap_side: u8
+}
+
+priv fn flush_word(
+    mut tokens: Vec<Token>,
+    word_text: str,
+    word_width: f32,
+    style: TextStyle,
+) -> (str, f32) {
+    if word_text.len() > 0 {
+        tokens.push(Token { text: word_text.clone(), width: word_width, style, whitespace: false, kind: 0u8 })
+    }
+    ("", 0.0)
+}
+
+priv fn tokenize_runs(doc: Doc, paragraph: Paragraph, mut tokens: Vec<Token>, field_page: u64, field_total: u64) {
+    for run in paragraph.runs {
+        let style = TextStyle {
+            size: run.size,
+            bold: run.bold,
+            italic: run.italic,
+            underline: run.underline,
+            color: run.color,
+            face: run.face,
+            note_kind: run.note_kind,
+            note_number: run.note_number,
+        }
+        if run.field is .Page {
+            let text = "{{PAGE}}"
+            if field_page > 0u64 {
+                text = "${field_page}"
+            }
+            tokens.push(Token { text: text.clone(), width: measure_text(doc, text, run.size, run.face), style, whitespace: false, kind: 0u8 })
+            continue
+        }
+        if run.field is .NumPages {
+            let text = "{{NUMPAGES}}"
+            if field_total > 0u64 {
+                text = "${field_total}"
+            }
+            tokens.push(Token { text: text.clone(), width: measure_text(doc, text, run.size, run.face), style, whitespace: false, kind: 0u8 })
+            continue
+        }
+        let word_text: str = ""
+        let word_width: f32 = 0.0
+        for cp in run.text.chars() {
+            if cp == 9u32 {
+                let flushed = flush_word(mut tokens, word_text, word_width, style)
+                word_text = flushed.0
+                word_width = flushed.1
+                tokens.push(Token { text: "", width: 0.0, style, whitespace: false, kind: 4u8 })
+                continue
+            }
+            if cp == 12u32 {
+                let flushed = flush_word(mut tokens, word_text, word_width, style)
+                word_text = flushed.0
+                word_width = flushed.1
+                tokens.push(Token { text: "", width: 0.0, style, whitespace: false, kind: 3u8 })
+                continue
+            }
+            if cp == 10u32 {
+                let flushed = flush_word(mut tokens, word_text, word_width, style)
+                word_text = flushed.0
+                word_width = flushed.1
+                tokens.push(Token { text: "\n", width: 0.0, style, whitespace: false, kind: 2u8 })
+                continue
+            }
+            let width = measure_cp(doc, cp, run.size, run.face)
+            if is_whitespace(cp) || font_is_cjk(cp) {
+                let flushed = flush_word(mut tokens, word_text, word_width, style)
+                word_text = flushed.0
+                word_width = flushed.1
+                let ch: str = ""
+                ch.push_char(std.text.Char(cp))
+                tokens.push(Token {
+                    text: ch,
+                    width,
+                    style,
+                    whitespace: is_whitespace(cp),
+                    kind: 0u8,
+                })
+            } else {
+                word_text.push_char(std.text.Char(cp))
+                word_width += width
+            }
+        }
+        let flushed = flush_word(mut tokens, word_text, word_width, style)
+        let _ = flushed
+    }
+}
+
+priv fn push_line(mut lines: Vec<Line>, move line: Line) -> Line {
+    let next = Line {
+        segments: [],
+        width: 0.0,
+        size: line.size,
+        align: line.align,
+        natural: 0.0,
+        ascent: 0.0,
+        page_break: false,
+        left_shift: 0.0,
+        width_limit: 0.0,
+    }
+    lines.push(line)
+    next
+}
+
+priv fn next_tab_stop(paragraph: Paragraph, pos: f32, default_step: f32) -> (f32, u8) {
+    let best_pos: f32 = 0.0
+    let best_align: u8 = 0u8
+    let found = false
+    for tab in paragraph.tabs {
+        if tab.pos > pos + 0.05 && (!found || tab.pos < best_pos) {
+            best_pos = tab.pos
+            best_align = tab.align
+            found = true
+        }
+    }
+    if found {
+        return (best_pos, best_align)
+    }
+    let step = if default_step > 1.0 { default_step } else { 36.0 }
+    let next_index = (pos / step).to_u64() + 1u64
+    (next_index.to_f32() * step, 0u8)
+}
+
+priv fn tab_chunk_metrics(doc: Doc, tokens: Vec<Token>, start: u64) -> (f32, f32) {
+    let total: f32 = 0.0
+    let decimal_prefix: f32 = -1.0
+    let i: u64 = start
+    while i < tokens.len() {
+        let token = tokens[i].clone()
+        if token.kind == 2u8 || token.kind == 3u8 || token.kind == 4u8 {
+            break
+        }
+        if decimal_prefix < 0.0 {
+            let local: f32 = 0.0
+            for cp in token.text.chars() {
+                if cp == 46u32 {
+                    decimal_prefix = total + local
+                    break
+                }
+                local += measure_cp(doc, cp, token.style.size, token.style.face)
+            }
+        }
+        total += token.width
+        i += 1u64
+    }
+    if decimal_prefix < 0.0 {
+        decimal_prefix = total
+    }
+    (total, decimal_prefix)
+}
+
+priv fn whitespace_count(line: Line) -> u64 {
+    let count: u64 = 0
+    for segment in line.segments {
+        if segment.text.len() == 1u64 && is_whitespace(segment.text.byte(0u64).to_u32()) {
+            count += 1u64
+        }
+    }
+    count
+}
+
+priv fn wrap_line_geometry(
+    base_left: f32,
+    base_width: f32,
+    y_top: f32,
+    y_bottom: f32,
+    floats: Vec<WrapFloat>,
+) -> (f32, f32) {
+    let left = base_left
+    let right = base_left + base_width
+    for item in floats {
+        if item.top <= y_bottom + 0.01 || item.bottom >= y_top - 0.01 {
+            continue
+        }
+        let left_space = std.f32.max(item.left - base_left, 0.0)
+        let right_space = std.f32.max(base_left + base_width - item.right, 0.0)
+        if item.wrap_side == 1u8 {
+            if item.left < right { right = item.left }
+        } else if item.wrap_side == 2u8 {
+            if item.right > left { left = item.right }
+        } else if item.wrap_side == 3u8 {
+            if left_space >= right_space {
+                if item.left < right { right = item.left }
+            } else {
+                if item.right > left { left = item.right }
+            }
+        } else if item.left <= base_left + 0.5 {
+            if item.right > left { left = item.right }
+        } else if item.right >= base_left + base_width - 0.5 {
+            if item.left < right { right = item.left }
+        } else if left_space >= right_space {
+            if item.left < right { right = item.left }
+        } else {
+            if item.right > left { left = item.right }
+        }
+    }
+    let width = right - left
+    if width < base_width && width > 0.0 {
+        (left - base_left, width)
+    } else {
+        (0.0, base_width)
+    }
+}
+
+priv fn layout_paragraph_lines(
+    doc: Doc,
+    paragraph: Paragraph,
+    available_width: f32,
+    field_page: u64,
+    field_total: u64,
+    floats: Vec<WrapFloat>,
+    wrap_left: f32,
+    wrap_top: f32,
+) -> Vec<Line> {
+    let lines: Vec<Line> = []
+    let tokens: Vec<Token> = []
+    tokenize_runs(doc, paragraph, mut tokens, field_page, field_total)
+    if tokens.len() == 0 {
+        lines.push(Line {
+            segments: [],
+            width: 0.0,
+            size: paragraph.mark_size,
+            align: paragraph.align,
+            natural: 0.0,
+            ascent: 0.0,
+            page_break: false,
+            left_shift: 0.0,
+            width_limit: available_width,
+        })
+        return lines
+    }
+    let line_y: f32 = wrap_top
+    let mut_line_size: f32 = 0.0
+    let current = Line {
+        segments: [],
+        width: 0.0,
+        size: 0.0,
+        align: paragraph.align,
+        natural: 0.0,
+        ascent: 0.0,
+        page_break: false,
+        left_shift: 0.0,
+        width_limit: available_width,
+    }
+    let first = true
+    let token_index: u64 = 0
+    while token_index < tokens.len() {
+        let token = tokens[token_index].clone()
+        token_index += 1u64
+        let est_natural = if current.natural > 0.0 {
+            current.natural
+        } else {
+            let mark_metric = doc.face_metric(paragraph.mark_face)
+            let mark_size = if paragraph.mark_size > 0.0 { paragraph.mark_size } else { 10.0 }
+            mark_metric.line_height * mark_size
+        }
+        if floats.len() > 0u64 {
+            let geom = wrap_line_geometry(wrap_left, available_width, line_y, line_y - est_natural, floats)
+            current.left_shift = geom.0
+            current.width_limit = geom.1
+        } else {
+            current.left_shift = 0.0
+            current.width_limit = available_width
+        }
+        if token.kind == 2u8 {
+            line_y -= line_metrics(doc, paragraph, current).0
+            current = push_line(mut lines, move current)
+            current.size = if current.size > 0.0 { current.size } else { mut_line_size }
+            first = false
+            continue
+        }
+        if token.kind == 3u8 {
+            line_y -= line_metrics(doc, paragraph, current).0
+            current = push_line(mut lines, move current)
+            lines.push(Line {
+                segments: [],
+                width: 0.0,
+                size: 0.0,
+                align: paragraph.align,
+                natural: 0.0,
+                ascent: 0.0,
+                page_break: true,
+                left_shift: 0.0,
+                width_limit: available_width,
+            })
+            current.size = 0.0
+            current.natural = 0.0
+            current.ascent = 0.0
+            first = false
+            continue
+        }
+        if token.kind == 4u8 {
+            let metrics = tab_chunk_metrics(doc, tokens, token_index)
+            let chunk_width = metrics.0
+            let decimal_prefix = metrics.1
+            let search: f32 = current.width
+            let gap_style = TextStyle {
+                size: token.style.size,
+                bold: token.style.bold,
+                italic: token.style.italic,
+                underline: token.style.underline,
+                color: token.style.color,
+                face: token.style.face,
+                note_kind: token.style.note_kind,
+                note_number: token.style.note_number,
+            }
+            let gap_width: f32 = 0.0
+            let attempts: u64 = 0
+            while attempts < 16u64 {
+                let next = next_tab_stop(paragraph, search, doc.default_tab_stop)
+                let stop_pos = next.0
+                let align_kind = next.1
+                let target: f32 = if align_kind == 1u8 {
+                    stop_pos - chunk_width / 2.0
+                } else if align_kind == 2u8 {
+                    stop_pos - chunk_width
+                } else if align_kind == 3u8 {
+                    stop_pos - decimal_prefix
+                } else {
+                    stop_pos
+                }
+                if target >= current.width - 0.05 || align_kind == 0u8 {
+                    gap_width = std.f32.max(target - current.width, 0.0)
+                    break
+                }
+                search = stop_pos + 0.05
+                attempts += 1u64
+            }
+            current.width += gap_width
+            if gap_style.size > current.size {
+                current.size = gap_style.size
+            }
+            let metric = doc.face_metric(gap_style.face)
+            let natural = metric.line_height * gap_style.size
+            let ascent = metric.ascent * gap_style.size
+            if natural > current.natural {
+                current.natural = natural
+            }
+            if ascent > current.ascent {
+                current.ascent = ascent
+            }
+            current.segments.push(Segment { text: "", width: gap_width, style: gap_style })
+            first = false
+            continue
+        }
+        if token.width > 0.0
+            && current.width + token.width > current.width_limit
+            && current.segments.len() > 0
+        {
+            line_y -= line_metrics(doc, paragraph, current).0
+            current = push_line(mut lines, move current)
+            if floats.len() > 0u64 {
+                let token_metric = doc.face_metric(token.style.face)
+                let token_natural = token_metric.line_height * token.style.size
+                let geom = wrap_line_geometry(wrap_left, available_width, line_y, line_y - token_natural, floats)
+                current.left_shift = geom.0
+                current.width_limit = geom.1
+            }
+        }
+        if token.whitespace && current.segments.len() == 0 {
+            continue
+        }
+        current.width += token.width
+        if token.style.size > current.size {
+            current.size = token.style.size
+        }
+        let metric = doc.face_metric(token.style.face)
+        let token_natural = metric.line_height * token.style.size
+        let token_ascent = metric.ascent * token.style.size
+        if token_natural > current.natural {
+            current.natural = token_natural
+        }
+        if token_ascent > current.ascent {
+            current.ascent = token_ascent
+        }
+        current.segments.push(Segment { text: token.text.clone(), width: token.width, style: token.style })
+        first = false
+    }
+    if current.segments.len() > 0 || first || current.size > 0.0 || current.natural > 0.0 {
+        lines.push(current)
+    }
+    lines
+}
+
+priv fn line_metrics(doc: Doc, paragraph: Paragraph, line: Line) -> (f32, f32) {
+    let natural: f32 = line.natural
+    let ascent: f32 = line.ascent
+    if line.segments.len() == 0 || natural <= 0.0 {
+        let metric = doc.face_metric(paragraph.mark_face)
+        let size = if paragraph.mark_size > 0.0 { paragraph.mark_size } else { 10.0 }
+        natural = metric.line_height * size
+        ascent = metric.ascent * size
+    }
+    if paragraph.line_rule == 1u8 {
+        let box = paragraph.line_points
+        return (box, box * 0.8)
+    }
+    if paragraph.line_rule == 2u8 {
+        let box = std.f32.max(natural, paragraph.line_points)
+        let drop = ascent + std.f32.max(box - natural, 0.0)
+        return (box, drop)
+    }
+    let box = natural * paragraph.line_spacing
+    let drop = ascent
+    if box < natural {
+        drop = std.f32.max(ascent - (natural - box), 0.0)
+    }
+    (box, drop)
+}
+
+priv fn layout_paragraphs_height(doc: Doc, paragraphs: Vec<Paragraph>, width: f32) -> f32 {
+    let total: f32 = 0.0
+    let prev_after: f32 = 0.0
+    let first = true
+    for paragraph in paragraphs {
+        if first {
+            total += paragraph.space_before
+        } else {
+            total += std.f32.max(prev_after, paragraph.space_before)
+        }
+        let lines = layout_paragraph_lines(doc, paragraph, width, 0u64, 0u64, [], 0.0, 0.0)
+        for line in lines {
+            if line.page_break {
+                continue
+            }
+            let (box, _) = line_metrics(doc, paragraph, line)
+            total += box
+        }
+        prev_after = paragraph.space_after
+        first = false
+    }
+    total += prev_after
+    total
+}
+
+priv fn set_fill(mut content: std.bytes.Bytes, color: Color) {
+    push_num(mut content, color.r.to_f32() / 255.0)
+    content.push_byte(' ')
+    push_num(mut content, color.g.to_f32() / 255.0)
+    content.push_byte(' ')
+    push_num(mut content, color.b.to_f32() / 255.0)
+    content.push_str(" rg\n")
+}
+
+priv fn set_stroke(mut content: std.bytes.Bytes, color: Color) {
+    push_num(mut content, color.r.to_f32() / 255.0)
+    content.push_byte(' ')
+    push_num(mut content, color.g.to_f32() / 255.0)
+    content.push_byte(' ')
+    push_num(mut content, color.b.to_f32() / 255.0)
+    content.push_str(" RG\n")
+}
+
+priv fn move_to(mut content: std.bytes.Bytes, x: f32, y: f32) {
+    push_num(mut content, x)
+    content.push_byte(' ')
+    push_num(mut content, y)
+    content.push_str(" m\n")
+}
+
+priv fn line_to(mut content: std.bytes.Bytes, x: f32, y: f32) {
+    push_num(mut content, x)
+    content.push_byte(' ')
+    push_num(mut content, y)
+    content.push_str(" l\n")
+}
+
+priv fn rect_op(mut content: std.bytes.Bytes, x: f32, y: f32, width: f32, height: f32) {
+    push_num(mut content, x)
+    content.push_byte(' ')
+    push_num(mut content, y)
+    content.push_byte(' ')
+    push_num(mut content, width)
+    content.push_byte(' ')
+    push_num(mut content, height)
+    content.push_str(" re\n")
+}
+
+priv fn type1_text_width(text: str, size: f32, face: u32) -> f32 {
+    let total: u32 = 0u32
+    for cp in text.chars() {
+        let code = winansi_byte(cp)
+        total += type1_width_units(face, code).to_u32()
+    }
+    total.to_f32() * size / 1000.0
+}
+
+priv fn draw_text_run(
+    mut content: std.bytes.Bytes,
+    doc: Doc,
+    text: str,
+    x: f32,
+    baseline: f32,
+    style: TextStyle,
+) {
+    if text.len() == 0 {
+        return
+    }
+    let target_width = measure_text(doc, text, style.size, style.face)
+    let scale: f32 = 100.0
+    if style.face < BUILTIN_FACE_COUNT {
+        let natural = type1_text_width(text, style.size, style.face)
+        if natural > 0.0 {
+            scale = target_width / natural * 100.0
+        }
+    }
+    let font = font_name(style.face)
+    content.push_str("BT\n/")
+    content.push_str(font)
+    content.push_byte(' ')
+    push_num(mut content, style.size)
+    content.push_str(" Tf\n")
+    push_num(mut content, scale)
+    content.push_str(" Tz\n")
+    set_fill(mut content, style.color)
+    content.push_str("1 0 0 1 ")
+    push_num(mut content, x)
+    content.push_byte(' ')
+    push_num(mut content, baseline)
+    content.push_str(" Tm\n")
+    push_pdf_string(mut content, text)
+    content.push_str(" Tj\nET\n")
+    if style.underline {
+        set_stroke(mut content, style.color)
+        push_num(mut content, std.f32.max(style.size * 0.06, 0.4))
+        content.push_str(" w\n")
+        move_to(mut content, x, baseline - style.size * 0.1)
+        line_to(mut content, x + target_width, baseline - style.size * 0.1)
+        content.push_str("S\n")
+    }
+}
+
+priv struct Layout {
+    pages: Vec<std.bytes.Bytes>
+    content: std.bytes.Bytes
+    y: f32
+    has_content: bool
+    page_width: f32
+    page_height: f32
+    margin_left: f32
+    margin_right: f32
+    margin_top: f32
+    margin_bottom: f32
+    columns: u32
+    column_gap: f32
+    column_width: f32
+    column_left: f32
+    column_index: u32
+    floats: Vec<WrapFloat>
+    note_pages: Vec<Vec<u32>>
+    current_notes: Vec<u32>
+}
+
+priv fn apply_section(mut doc: Doc, section: DocumentSection) {
+    doc.page_width = section.page_width
+    doc.page_height = section.page_height
+    doc.margin_left = section.margin_left
+    doc.margin_right = section.margin_right
+    doc.margin_top = section.margin_top
+    doc.margin_bottom = section.margin_bottom
+    doc.header_distance = section.header_distance
+    doc.footer_distance = section.footer_distance
+    doc.columns = section.columns
+    doc.column_gap = section.column_gap
+    doc.headers = section.headers.clone()
+    doc.footers = section.footers.clone()
+}
+
+priv fn Layout.new(doc: Doc) -> Layout {
+    let columns: u32 = if doc.columns < 1u32 { 1u32 } else { doc.columns }
+    let full_width = std.f32.max(doc.page_width - doc.margin_left - doc.margin_right, 36.0)
+    let gaps = if columns > 1u32 { (columns - 1u32).to_f32() * doc.column_gap } else { 0.0 }
+    let column_width = std.f32.max((full_width - gaps) / columns.to_f32(), 36.0)
+    Layout {
+        pages: [],
+        content: std.bytes.Bytes.with_capacity(8192),
+        y: doc.page_height - doc.margin_top,
+        has_content: false,
+        page_width: doc.page_width,
+        page_height: doc.page_height,
+        margin_left: doc.margin_left,
+        margin_right: doc.margin_right,
+        margin_top: doc.margin_top,
+        margin_bottom: doc.margin_bottom,
+        columns,
+        column_gap: doc.column_gap,
+        column_width,
+        column_left: doc.margin_left,
+        column_index: 0u32,
+        floats: [],
+        note_pages: [],
+        current_notes: [],
+    }
+}
+
+priv fn Layout.new_page(mut layout: Layout) {
+    layout.pages.push(std.mem.take(mut layout.content))
+    layout.note_pages.push(std.mem.take(mut layout.current_notes))
+    layout.content = std.bytes.Bytes.with_capacity(8192)
+    layout.y = layout.page_height - layout.margin_top
+    layout.has_content = false
+    layout.floats = []
+    layout.column_index = 0u32
+    layout.column_left = layout.margin_left
+}
+
+priv fn Layout.next_column(mut layout: Layout) -> bool {
+    if layout.column_index + 1u32 >= layout.columns {
+        return false
+    }
+    layout.column_index += 1u32
+    layout.column_left = layout.margin_left
+        + layout.column_index.to_f32() * (layout.column_width + layout.column_gap)
+    layout.y = layout.page_height - layout.margin_top
+    layout.has_content = false
+    layout.floats = []
+    true
+}
+
+priv fn Layout.ensure_space(mut layout: Layout, height: f32) {
+    if layout.has_content && layout.y - height < layout.margin_bottom {
+        if !layout.next_column() {
+            layout.new_page()
+        }
+    }
+}
+
+priv fn Layout.content_width(layout: Layout) -> f32 {
+    layout.column_width
+}
+
+priv fn Layout.content_left(layout: Layout) -> f32 {
+    layout.column_left
+}
+
+priv fn Layout.content_right(layout: Layout) -> f32 {
+    layout.column_left + layout.column_width
+}
+
+priv fn draw_line_segments(
+    mut content: std.bytes.Bytes,
+    doc: Doc,
+    line: Line,
+    x: f32,
+    baseline: f32,
+    page_height: f32,
+    justify_extra: f32,
+) {
+    let _ = page_height
+    let spaces = whitespace_count(line)
+    let space_extra = if spaces > 0u64 && justify_extra > 0.0 {
+        justify_extra / spaces.to_f32()
+    } else {
+        0.0
+    }
+    let cursor = x
+    for segment in line.segments {
+        draw_text_run(mut content, doc, segment.text, cursor, baseline, segment.style)
+        cursor += segment.width
+        if space_extra > 0.0
+            && segment.text.len() == 1u64
+            && is_whitespace(segment.text.byte(0u64).to_u32())
+        {
+            cursor += space_extra
+        }
+    }
+}
+
+priv fn collect_footnote_numbers(line: Line) -> Vec<u32> {
+    let numbers: Vec<u32> = []
+    for segment in line.segments {
+        if segment.style.note_kind == 1u8 && segment.style.note_number > 0u32 {
+            let exists = false
+            for existing in numbers {
+                if existing == segment.style.note_number {
+                    exists = true
+                    break
+                }
+            }
+            if !exists {
+                numbers.push(segment.style.note_number)
+            }
+        }
+    }
+    numbers
+}
+
+priv fn find_footnote(doc: Doc, number: u32) -> Option<NoteBlock> {
+    for note in doc.notes {
+        if !note.endnote && note.number == number {
+            return .Some(note.clone())
+        }
+    }
+    .None
+}
+
+priv fn display_note_blocks(note: NoteBlock) -> Vec<Block> {
+    let blocks: Vec<Block> = []
+    let prefix_text = if note.endnote {
+        "Endnote ${note.number}: "
+    } else {
+        "${note.number}. "
+    }
+    let first_para = true
+    for block in note.blocks {
+        match block.clone() {
+            .Para { paragraph } => {
+                let adjusted = paragraph.clone()
+                if first_para {
+                    let prefix = Run {
+                        text: prefix_text.clone(),
+                        size: paragraph.mark_size,
+                        bold: false,
+                        italic: false,
+                        underline: false,
+                        color: Color.black(),
+                        face: paragraph.mark_face,
+                        field: .None,
+                        note_kind: 0u8,
+                        note_number: 0u32,
+                    }
+                    let runs: Vec<Run> = Vec.with_capacity(adjusted.runs.len() + 1u64)
+                    runs.push(prefix)
+                    for item in adjusted.runs {
+                        runs.push(item.clone())
+                    }
+                    adjusted.runs = runs
+                    first_para = false
+                }
+                blocks.push(Block.Para { paragraph: adjusted })
+            },
+            _ => blocks.push(block.clone()),
+        }
+    }
+    blocks
+}
+
+priv fn footnote_area_height(doc: Doc, numbers: Vec<u32>, width: f32) -> f32 {
+    if numbers.len() == 0u64 {
+        return 0.0
+    }
+    let total: f32 = 12.0
+    for number in numbers {
+        match find_footnote(doc, number) {
+            .Some(note) => {
+                let blocks = display_note_blocks(note)
+                total += blocks_height(doc, blocks, width)
+            },
+            .None => {},
+        }
+    }
+    total
+}
+
+priv fn add_page_note(mut layout: Layout, number: u32) {
+    for existing in layout.current_notes {
+        if existing == number {
+            return
+        }
+    }
+    layout.current_notes.push(number)
+}
+
+priv fn render_paragraph(
+    mut layout: Layout,
+    doc: Doc,
+    paragraph: Paragraph,
+) {
+    if paragraph.page_break_before && layout.has_content {
+        layout.new_page()
+    }
+    let bullet = paragraph.bullet
+    let left = layout.content_left() + paragraph.margin_left
+    let bullet_width: f32 = match bullet {
+        .Some(label) => measure_text(doc, label, paragraph.mark_size, paragraph.mark_face) + 5.0,
+        .None => 0.0,
+    }
+    let hanging = paragraph.indent_first < 0.0
+    let text_left: f32 = if hanging {
+        left + std.f32.max(paragraph.indent_first, 0.0)
+    } else {
+        left + std.f32.max(paragraph.indent_first, bullet_width)
+    }
+    let available = std.f32.max(layout.content_right() - text_left, 24.0)
+    let lines = layout_paragraph_lines(doc, paragraph, available, 0u64, 0u64, layout.floats, text_left, layout.y - paragraph.space_before)
+    if lines.len() == 0 {
+        return
+    }
+    if layout.has_content || layout.pages.len() == 0u64 {
+        layout.ensure_space(paragraph.space_before)
+    }
+    if layout.has_content || layout.pages.len() == 0u64 {
+        layout.y -= paragraph.space_before
+    }
+
+    let mut_first_line = true
+    let line_count = lines.len()
+    let line_index: u64 = 0
+    while line_index < line_count {
+        let line = lines[line_index].clone()
+        if line.page_break {
+            layout.new_page()
+            mut_first_line = true
+            line_index += 1u64
+            continue
+        }
+        let (line_box, drop) = line_metrics(doc, paragraph, line)
+        let line_notes = collect_footnote_numbers(line)
+        let candidate_notes = layout.current_notes.clone()
+        for number in line_notes.clone() {
+            let exists = false
+            for existing in candidate_notes {
+                if existing == number {
+                    exists = true
+                    break
+                }
+            }
+            if !exists {
+                candidate_notes.push(number)
+            }
+        }
+        let notes_width = layout.content_width()
+        let pages_before = layout.pages.len()
+        layout.ensure_space(line_box)
+        if layout.pages.len() != pages_before {
+            candidate_notes = line_notes.clone()
+        }
+        let note_height = footnote_area_height(doc, candidate_notes, notes_width)
+        if layout.has_content && layout.y - line_box < layout.margin_bottom + note_height {
+            layout.new_page()
+            candidate_notes = line_notes.clone()
+            note_height = footnote_area_height(doc, candidate_notes, notes_width)
+        }
+        let _ = note_height
+        for number in candidate_notes {
+            add_page_note(mut layout, number)
+        }
+        let current_left = layout.content_left() + paragraph.margin_left
+        let current_bullet_x = if hanging { current_left + paragraph.indent_first } else { current_left }
+        let current_text_left: f32 = if hanging {
+            current_left + std.f32.max(paragraph.indent_first, 0.0)
+        } else {
+            current_left + std.f32.max(paragraph.indent_first, bullet_width)
+        }
+        let top = layout.y
+        layout.y -= line_box
+        layout.has_content = true
+        let baseline = top - drop
+        let base_line_x: f32 = if mut_first_line && hanging && bullet is .None {
+            current_left + paragraph.indent_first
+        } else {
+            current_text_left
+        }
+        let line_x = base_line_x + line.left_shift
+        let available_width = if line.width_limit > 0.0 {
+            line.width_limit
+        } else {
+            std.f32.max(layout.content_right() - line_x, 24.0)
+        }
+        let alignment_offset: f32 = if line.align is .Center {
+            std.f32.max(available_width - line.width, 0.0) / 2.0
+        } else if line.align is .Right {
+            std.f32.max(available_width - line.width, 0.0)
+        } else {
+            0.0
+        }
+        let next_break = line_index + 1u64 >= line_count
+            || lines[line_index + 1u64].page_break
+        let justify_extra: f32 = if line.align is .Justify && !next_break {
+            std.f32.max(available_width - line.width, 0.0)
+        } else {
+            0.0
+        }
+        let start_x = line_x + alignment_offset
+        match bullet {
+            .Some(label) => {
+                if mut_first_line {
+                    draw_text_run(
+                        mut layout.content,
+                        doc,
+                        label,
+                        current_bullet_x,
+                        baseline,
+                        TextStyle {
+                            size: paragraph.mark_size,
+                            bold: false,
+                            italic: false,
+                            underline: false,
+                            color: Color.black(),
+                            face: paragraph.mark_face,
+
+    note_kind: 0u8,
+
+    note_number: 0u32,
+                        },
+                    )
+                }
+            },
+            .None => {},
+        }
+        draw_line_segments(
+            mut layout.content,
+            doc,
+            line,
+            start_x,
+            baseline,
+            layout.page_height,
+            justify_extra,
+        )
+        mut_first_line = false
+        line_index += 1u64
+    }
+    layout.y -= paragraph.space_after
+}
+
+priv fn render_image(mut layout: Layout, doc: Doc, image: u32, width: f32, height: f32, align: Align, images: Vec<ImageObject>) {
+    let _ = doc
+    if image.to_u64() >= images.len() {
+        return
+    }
+    if !images[image.to_u64()].valid {
+        return
+    }
+    layout.ensure_space(height)
+    layout.y -= height
+    layout.has_content = true
+    let content_width = layout.content_width()
+    let content_left = layout.content_left()
+    let x = if align is .Center {
+        content_left + std.f32.max(content_width - width, 0.0) / 2.0
+    } else if align is .Right {
+        content_left + std.f32.max(content_width - width, 0.0)
+    } else {
+        content_left
+    }
+    layout.content.push_str("q\n")
+    push_num(mut layout.content, width)
+    layout.content.push_str(" 0 0 ")
+    push_num(mut layout.content, height)
+    layout.content.push_byte(' ')
+    push_num(mut layout.content, x)
+    layout.content.push_byte(' ')
+    push_num(mut layout.content, layout.y)
+    layout.content.push_str(" cm\n/Im${image} Do\nQ\n")
+}
+
+priv const TABLE_PADDING_X: f32 = 5.4
+priv const TABLE_PADDING_Y: f32 = 0.0
+priv const TABLE_MIN_ROW_HEIGHT: f32 = 14.0
+
+priv fn scaled_column_widths(table: TableBlock, max_width: f32) -> Vec<f32> {
+    let widths: Vec<f32> = Vec.with_capacity(table.column_widths.len())
+    let total: f32 = 0.0
+    for width in table.column_widths {
+        widths.push(width)
+        total += width
+    }
+    if widths.len() == 0 {
+        widths.push(std.f32.max(max_width, 36.0))
+    } else if total > max_width && total > 0.0 {
+        let scale = max_width / total
+        let i: u64 = 0
+        while i < widths.len() {
+            widths[i] *= scale
+            i += 1u64
+        }
+    }
+    widths
+}
+
+priv fn cell_width_for(column_widths: Vec<f32>, cell: TableCell) -> f32 {
+    let width: f32 = 0.0
+    let col = cell.col.to_u64()
+    let end = std.num.min(col + cell.col_span.to_u64(), column_widths.len())
+    let i = col
+    while i < end {
+        width += column_widths[i]
+        i += 1u64
+    }
+    if width <= 0.0 {
+        return 36.0
+    }
+    width
+}
+
+priv fn draw_image_at(
+    mut content: std.bytes.Bytes,
+    images: Vec<ImageObject>,
+    image: u32,
+    x: f32,
+    y: f32,
+    width: f32,
+    height: f32,
+) {
+    if image.to_u64() >= images.len() || !images[image.to_u64()].valid {
+        return
+    }
+    content.push_str("q\n")
+    push_num(mut content, width)
+    content.push_str(" 0 0 ")
+    push_num(mut content, height)
+    content.push_byte(' ')
+    push_num(mut content, x)
+    content.push_byte(' ')
+    push_num(mut content, y)
+    content.push_str(" cm\n/Im${image} Do\nQ\n")
+}
+
+priv fn shape_horizontal_region(doc: Doc, h_rel: u8) -> (f32, f32) {
+    if h_rel == 0u8 {
+        (0.0, doc.page_width)
+    } else {
+        (doc.margin_left, doc.content_width())
+    }
+}
+
+priv fn shape_vertical_region(doc: Doc, v_rel: u8, anchor_top: f32) -> (f32, f32) {
+    if v_rel == 0u8 {
+        (doc.page_height, 0.0)
+    } else if v_rel == 1u8 {
+        (doc.page_height - doc.margin_top, doc.margin_bottom)
+    } else {
+        (anchor_top, 0.0)
+    }
+}
+
+priv fn shape_position(doc: Doc, shape: ShapeBlock, anchor_top: f32) -> (f32, f32) {
+    let width = std.f32.max(shape.width, 1.0)
+    let height = std.f32.max(shape.height, 1.0)
+    let x: f32 = 0.0
+    let top_edge: f32 = anchor_top
+    if shape.anchored {
+        let h_region = shape_horizontal_region(doc, shape.h_rel)
+        let region_left = h_region.0
+        let region_width = h_region.1
+        if shape.h_mode == 0u8 {
+            x = region_left + shape.h_offset
+        } else if shape.h_mode == 1u8 {
+            x = region_left
+        } else if shape.h_mode == 2u8 {
+            x = region_left + std.f32.max(region_width - width, 0.0) / 2.0
+        } else {
+            x = region_left + std.f32.max(region_width - width, 0.0)
+        }
+        let v_region = shape_vertical_region(doc, shape.v_rel, anchor_top)
+        let region_top = v_region.0
+        let region_bottom = v_region.1
+        if shape.v_mode == 0u8 {
+            top_edge = region_top - shape.v_offset
+        } else if shape.v_mode == 1u8 {
+            top_edge = region_top
+        } else if shape.v_mode == 2u8 {
+            top_edge = region_bottom + (region_top - region_bottom + height) / 2.0
+        } else {
+            top_edge = region_bottom + height
+        }
+    } else {
+        let content_width = doc.content_width()
+        if shape.align is .Center {
+            x = doc.margin_left + std.f32.max(content_width - width, 0.0) / 2.0
+        } else if shape.align is .Right {
+            x = doc.margin_left + std.f32.max(content_width - width, 0.0)
+        } else {
+            x = doc.margin_left
+        }
+    }
+    (x, top_edge)
+}
+
+priv fn render_shape(
+    mut content: std.bytes.Bytes,
+    doc: Doc,
+    shape: ShapeBlock,
+    images: Vec<ImageObject>,
+    anchor_top: f32,
+) -> f32 {
+    let width = std.f32.max(shape.width, 1.0)
+    let height = std.f32.max(shape.height, 1.0)
+    let position = shape_position(doc, shape, anchor_top)
+    let x = position.0
+    let top_edge = position.1
+    if shape.image != NO_SHAPE_IMAGE {
+        draw_image_at(mut content, images, shape.image, x, top_edge - height, width, height)
+    }
+    if shape.blocks.len() > 0u64 {
+        content.push_str("q\n")
+        rect_op(mut content, x, top_edge - height, width, height)
+        content.push_str("W n\n")
+        let _ = render_cell_blocks(
+            mut content,
+            doc,
+            shape.blocks,
+            x,
+            top_edge,
+            width,
+            images,
+        )
+        content.push_str("Q\n")
+    }
+    if shape.anchored {
+        0.0
+    } else {
+        height
+    }
+}
+
+priv fn table_span_height(row_heights: Vec<f32>, start_row: u32, span: u32) -> f32 {
+    let total: f32 = 0.0
+    let row = start_row.to_u64()
+    let end = std.num.min(row + span.to_u64(), row_heights.len())
+    while row < end {
+        total += row_heights[row]
+        row += 1u64
+    }
+    total
+}
+
+priv fn compute_row_heights(
+    doc: Doc,
+    table: TableBlock,
+    column_widths: Vec<f32>,
+) -> Vec<f32> {
+    let row_heights: Vec<f32> = Vec.filled(table.row_count.to_u64(), TABLE_MIN_ROW_HEIGHT)
+    for cell in table.cells {
+        if cell.row_span <= 1u32 {
+            let width = cell_width_for(column_widths, cell)
+            let inner_width = std.f32.max(width - TABLE_PADDING_X * 2.0, 12.0)
+            let height = blocks_height(doc, cell.blocks, inner_width) + TABLE_PADDING_Y * 2.0
+            let at = cell.row.to_u64()
+            if at < row_heights.len() && height > row_heights[at] {
+                row_heights[at] = height
+            }
+        }
+    }
+    for cell in table.cells {
+        if cell.row_span > 1u32 {
+            let width = cell_width_for(column_widths, cell)
+            let inner_width = std.f32.max(width - TABLE_PADDING_X * 2.0, 12.0)
+            let needed = blocks_height(doc, cell.blocks, inner_width) + TABLE_PADDING_Y * 2.0
+            let start_row = cell.row.to_u64()
+            let end_row = std.num.min(start_row + cell.row_span.to_u64(), row_heights.len())
+            let current = table_span_height(row_heights, cell.row, cell.row_span)
+            if needed > current && end_row > start_row {
+                let each = (needed - current) / (end_row - start_row).to_f32()
+                let r = start_row
+                while r < end_row {
+                    row_heights[r] += each
+                    r += 1u64
+                }
+            }
+        }
+    }
+    row_heights
+}
+
+priv fn table_total_height(doc: Doc, table: TableBlock, max_width: f32) -> f32 {
+    let column_widths = scaled_column_widths(table, max_width)
+    let row_heights = compute_row_heights(doc, table, column_widths)
+    let total: f32 = 0.0
+    for height in row_heights {
+        total += height
+    }
+    total
+}
+
+priv fn render_table_fixed(
+    mut content: std.bytes.Bytes,
+    doc: Doc,
+    table: TableBlock,
+    x_start: f32,
+    top_y: f32,
+    max_width: f32,
+    images: Vec<ImageObject>,
+) -> f32 {
+    let column_widths = scaled_column_widths(table, max_width)
+    let col_offsets: Vec<f32> = Vec.with_capacity(column_widths.len())
+    let cursor_x = x_start
+    for width in column_widths {
+        col_offsets.push(cursor_x)
+        cursor_x += width
+    }
+    let row_heights = compute_row_heights(doc, table, column_widths)
+    let mut_row_top = top_y
+    let row_index: u32 = 0
+    while row_index < table.row_count {
+        let row_height = row_heights[row_index.to_u64()]
+        let row_bottom = mut_row_top - row_height
+        for cell in table.cells {
+            if cell.row == row_index {
+                let col = cell.col.to_u64()
+                if col >= col_offsets.len() {
+                    continue
+                }
+                let x = col_offsets[col]
+                let width = cell_width_for(column_widths, cell)
+                let cell_height = if cell.row_span > 1u32 {
+                    table_span_height(row_heights, cell.row, cell.row_span)
+                } else {
+                    row_height
+                }
+                let cell_top = mut_row_top
+                let cell_bottom = cell_top - cell_height
+                if cell.fill is .Some(_) {
+                    match cell.fill {
+                        .Some(color) => {
+                            set_fill(mut content, color)
+                            rect_op(mut content, x, cell_bottom, width, cell_height)
+                            content.push_str("f\n")
+                        },
+                        .None => {},
+                    }
+                }
+                match cell.border_l {
+                    .Some(border) => {
+                        set_stroke(mut content, border.color)
+                        push_num(mut content, border.width)
+                        content.push_str(" w\n")
+                        move_to(mut content, x, cell_top)
+                        line_to(mut content, x, cell_bottom)
+                        content.push_str("S\n")
+                    },
+                    .None => {},
+                }
+                match cell.border_r {
+                    .Some(border) => {
+                        set_stroke(mut content, border.color)
+                        push_num(mut content, border.width)
+                        content.push_str(" w\n")
+                        move_to(mut content, x + width, cell_top)
+                        line_to(mut content, x + width, cell_bottom)
+                        content.push_str("S\n")
+                    },
+                    .None => {},
+                }
+                match cell.border_t {
+                    .Some(border) => {
+                        set_stroke(mut content, border.color)
+                        push_num(mut content, border.width)
+                        content.push_str(" w\n")
+                        move_to(mut content, x, cell_top)
+                        line_to(mut content, x + width, cell_top)
+                        content.push_str("S\n")
+                    },
+                    .None => {},
+                }
+                match cell.border_b {
+                    .Some(border) => {
+                        set_stroke(mut content, border.color)
+                        push_num(mut content, border.width)
+                        content.push_str(" w\n")
+                        move_to(mut content, x, cell_bottom)
+                        line_to(mut content, x + width, cell_bottom)
+                        content.push_str("S\n")
+                    },
+                    .None => {},
+                }
+                let inner_x = x + TABLE_PADDING_X
+                let inner_width = std.f32.max(width - TABLE_PADDING_X * 2.0, 12.0)
+                let cell_content_top = cell_top - TABLE_PADDING_Y
+                content.push_str("q\n")
+                rect_op(mut content, x, cell_bottom, width, cell_height)
+                content.push_str("W n\n")
+                let _ = render_cell_blocks(
+                    mut content,
+                    doc,
+                    cell.blocks,
+                    inner_x,
+                    cell_content_top,
+                    inner_width,
+                    images,
+                )
+                content.push_str("Q\n")
+            }
+        }
+        mut_row_top = row_bottom
+        row_index += 1u32
+    }
+    top_y - mut_row_top
+}
+
+priv fn render_cell_blocks(
+    mut content: std.bytes.Bytes,
+    doc: Doc,
+    blocks: Vec<Block>,
+    x: f32,
+    top: f32,
+    width: f32,
+    images: Vec<ImageObject>,
+) -> f32 {
+    let cursor = top
+    let prev_after: f32 = 0.0
+    let first_block = true
+    for block in blocks {
+        match block.clone() {
+            .Para { paragraph } => {
+                if first_block {
+                    cursor -= paragraph.space_before
+                } else {
+                    cursor -= std.f32.max(prev_after, paragraph.space_before)
+                }
+                let lines = layout_paragraph_lines(doc, paragraph, width, 0u64, 0u64, [], 0.0, 0.0)
+                let line_count = lines.len()
+                let line_index: u64 = 0
+                while line_index < line_count {
+                    let line = lines[line_index].clone()
+                    if line.page_break {
+                        line_index += 1u64
+                        continue
+                    }
+                    let (line_box, drop) = line_metrics(doc, paragraph, line)
+                    let line_top = cursor
+                    cursor -= line_box
+                    let baseline = line_top - drop
+                    let line_x = x + line.left_shift
+                    let line_width = if line.width_limit > 0.0 { line.width_limit } else { width }
+                    let alignment_offset: f32 = if line.align is .Center {
+                        std.f32.max(line_width - line.width, 0.0) / 2.0
+                    } else if line.align is .Right {
+                        std.f32.max(line_width - line.width, 0.0)
+                    } else {
+                        0.0
+                    }
+                    let next_break = line_index + 1u64 >= line_count
+                        || lines[line_index + 1u64].page_break
+                    let justify_extra: f32 = if line.align is .Justify && !next_break {
+                        std.f32.max(line_width - line.width, 0.0)
+                    } else {
+                        0.0
+                    }
+                    draw_line_segments(
+                        mut content,
+                        doc,
+                        line,
+                        line_x + alignment_offset,
+                        baseline,
+                        doc.page_height,
+                        justify_extra,
+                    )
+                    line_index += 1u64
+                }
+                prev_after = paragraph.space_after
+                first_block = false
+            },
+            .Image { image, width: image_width, height: image_height, align } => {
+                cursor -= image_height
+                let image_x = if align is .Center {
+                    x + std.f32.max(width - image_width, 0.0) / 2.0
+                } else if align is .Right {
+                    x + std.f32.max(width - image_width, 0.0)
+                } else {
+                    x
+                }
+                draw_image_at(mut content, images, image, image_x, cursor, image_width, image_height)
+                prev_after = 0.0
+                first_block = false
+            },
+            .Table { table } => {
+                let height = render_table_fixed(mut content, doc, table, x, cursor, width, images)
+                cursor -= height
+                prev_after = 0.0
+                first_block = false
+            },
+            .Shape { shape } => {
+                if shape.anchored {
+                    let _ = render_shape(mut content, doc, shape, images, cursor)
+                } else {
+                    let shape_top = cursor
+                    cursor -= shape.height
+                    let _ = render_shape(mut content, doc, shape, images, shape_top)
+                }
+                prev_after = 0.0
+                first_block = false
+            },
+        }
+    }
+    if !first_block {
+        cursor -= prev_after
+    }
+    cursor
+}
+
+priv fn render_table(
+    mut layout: Layout,
+    doc: Doc,
+    table: TableBlock,
+    images: Vec<ImageObject>,
+) {
+    let column_widths = scaled_column_widths(table, layout.content_width())
+    let col_offsets: Vec<f32> = Vec.with_capacity(column_widths.len())
+    let cursor_x = layout.content_left()
+    for width in column_widths {
+        col_offsets.push(cursor_x)
+        cursor_x += width
+    }
+    let row_heights = compute_row_heights(doc, table, column_widths)
+
+    let row_index: u32 = 0
+    while row_index < table.row_count {
+        let row_height: f32 = row_heights[row_index.to_u64()]
+        let cells_in_row: Vec<TableCell> = []
+        let row_need: f32 = row_height
+        for cell in table.cells {
+            if cell.row == row_index {
+                let height = if cell.row_span > 1u32 {
+                    table_span_height(row_heights, cell.row, cell.row_span)
+                } else {
+                    row_height
+                }
+                if height > row_need {
+                    row_need = height
+                }
+                cells_in_row.push(cell.clone())
+            }
+        }
+        layout.ensure_space(row_need)
+        let row_top = layout.y
+        layout.y -= row_height
+        layout.has_content = true
+
+        for cell in cells_in_row {
+            let col = cell.col.to_u64()
+            if col >= col_offsets.len() {
+                continue
+            }
+            let x = col_offsets[col]
+            let width = cell_width_for(column_widths, cell)
+            let cell_height = if cell.row_span > 1u32 {
+                table_span_height(row_heights, cell.row, cell.row_span)
+            } else {
+                row_height
+            }
+            let top_pdf = row_top
+            let bottom_pdf = row_top - cell_height
+            if cell.fill is .Some(_) {
+                match cell.fill {
+                    .Some(color) => {
+                        set_fill(mut layout.content, color)
+                        rect_op(mut layout.content, x, bottom_pdf, width, cell_height)
+                        layout.content.push_str("f\n")
+                    },
+                    .None => {},
+                }
+            }
+            match cell.border_l {
+                .Some(border) => {
+                    set_stroke(mut layout.content, border.color)
+                    push_num(mut layout.content, border.width)
+                    layout.content.push_str(" w\n")
+                    move_to(mut layout.content, x, top_pdf)
+                    line_to(mut layout.content, x, bottom_pdf)
+                    layout.content.push_str("S\n")
+                },
+                .None => {},
+            }
+            match cell.border_r {
+                .Some(border) => {
+                    set_stroke(mut layout.content, border.color)
+                    push_num(mut layout.content, border.width)
+                    layout.content.push_str(" w\n")
+                    move_to(mut layout.content, x + width, top_pdf)
+                    line_to(mut layout.content, x + width, bottom_pdf)
+                    layout.content.push_str("S\n")
+                },
+                .None => {},
+            }
+            match cell.border_t {
+                .Some(border) => {
+                    set_stroke(mut layout.content, border.color)
+                    push_num(mut layout.content, border.width)
+                    layout.content.push_str(" w\n")
+                    move_to(mut layout.content, x, top_pdf)
+                    line_to(mut layout.content, x + width, top_pdf)
+                    layout.content.push_str("S\n")
+                },
+                .None => {},
+            }
+            match cell.border_b {
+                .Some(border) => {
+                    set_stroke(mut layout.content, border.color)
+                    push_num(mut layout.content, border.width)
+                    layout.content.push_str(" w\n")
+                    move_to(mut layout.content, x, bottom_pdf)
+                    line_to(mut layout.content, x + width, bottom_pdf)
+                    layout.content.push_str("S\n")
+                },
+                .None => {},
+            }
+
+            let inner_x = x + TABLE_PADDING_X
+            let inner_width = std.f32.max(width - TABLE_PADDING_X * 2.0, 12.0)
+            let cell_top = row_top - TABLE_PADDING_Y
+            layout.content.push_str("q\n")
+            rect_op(mut layout.content, x, bottom_pdf, width, cell_height)
+            layout.content.push_str("W n\n")
+            let _ = render_cell_blocks(
+                mut layout.content,
+                doc,
+                cell.blocks,
+                inner_x,
+                cell_top,
+                inner_width,
+                images,
+            )
+            layout.content.push_str("Q\n")
+        }
+        row_index += 1u32
+    }
+}
+
+@derive(Copy)
+priv struct ImageObject {
+    valid: bool
+    image_id: u32
+}
+
+priv struct PageData {
+    body: std.bytes.Bytes
+    section: u64
+    notes: Vec<u32>
+}
+
+priv fn write_image_object(
+    mut out: std.bytes.Bytes,
+    mut offsets: Vec<(u32, u64)>,
+    id: u32,
+    width: u32,
+    height: u32,
+    gray: bool,
+    filter: str,
+    smask_id: u32,
+    data: [u8],
+) {
+    begin_obj(mut out, mut offsets, id)
+    out.push_str("<< /Type /XObject /Subtype /Image /Width ")
+    out.push_u64(width.to_u64())
+    out.push_str(" /Height ")
+    out.push_u64(height.to_u64())
+    if gray {
+        out.push_str(" /ColorSpace /DeviceGray")
+    } else {
+        out.push_str(" /ColorSpace /DeviceRGB")
+    }
+    out.push_str(" /BitsPerComponent 8 /Filter /")
+    out.push_str(filter)
+    if smask_id != 0 {
+        out.push_str(" /SMask ")
+        out.push_u64(smask_id.to_u64())
+        out.push_str(" 0 R")
+    }
+    out.push_str(" /Length ")
+    out.push_u64(data.len())
+    out.push_str(" >>\n")
+    push_stream(mut out, data)
+    end_obj(mut out)
+}
+
+priv fn write_smask_object(
+    mut out: std.bytes.Bytes,
+    mut offsets: Vec<(u32, u64)>,
+    id: u32,
+    width: u32,
+    height: u32,
+    data: [u8],
+) {
+    begin_obj(mut out, mut offsets, id)
+    out.push_str("<< /Type /XObject /Subtype /Image /Width ")
+    out.push_u64(width.to_u64())
+    out.push_str(" /Height ")
+    out.push_u64(height.to_u64())
+    out.push_str(" /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode /Length ")
+    out.push_u64(data.len())
+    out.push_str(" >>\n")
+    push_stream(mut out, data)
+    end_obj(mut out)
+}
+
+priv fn inspect_image(bytes: [u8], caps: image.Caps) -> Option<image.Header> {
+    let header = image.inspect(bytes, caps) catch {
+        image.Error.Malformed => return .None,
+        image.Error.Unsupported => return .None,
+        image.Error.PixelLimit { .. } => return .None,
+    }
+    .Some(header)
+}
+
+priv fn decode_png_image(bytes: [u8], caps: image.Caps) -> Option<image.Image> {
+    let img = image.png_decode(bytes, caps, .Libpng) catch {
+        image.Error.Malformed => return .None,
+        image.Error.Unsupported => return .None,
+        image.Error.PixelLimit { .. } => return .None,
+    }
+    .Some(img)
+}
+
+priv fn prepare_images(
+    mut out: std.bytes.Bytes,
+    mut offsets: Vec<(u32, u64)>,
+    mut next_id: u32,
+    doc: Doc,
+) -> (Vec<ImageObject>, u32) {
+    let images: Vec<ImageObject> = []
+    let caps = image.Caps { max_pixels: MAX_IMAGE_PIXELS, max_chunks: image.DEFAULT_MAX_CHUNKS }
+    let index: u64 = 0
+    while index < doc.media_spans.len() {
+        let span = doc.media_spans[index]
+        let bytes = doc.media_bytes(index.to_u32())
+        let valid = false
+        let image_id: u32 = 0
+        if span.format == 0u8 {
+            match inspect_image(bytes, caps) {
+                .Some(header) => {
+                    match decode_png_image(bytes, caps) {
+                        .Some(img) => {
+                            let pixels: [u8] = img.pixels.view_of()
+                            let pixel_count: u64 = header.w.to_u64() * header.h.to_u64()
+                            if pixels.len() == pixel_count * 4u64 {
+                                let rgb: Vec<u8> = Vec.with_capacity(pixel_count * 3u64)
+                                let alpha: Vec<u8> = Vec.with_capacity(if header.has_alpha { pixel_count } else { 0u64 })
+                                let p: u64 = 0
+                                while p < pixel_count {
+                                    let at = p * 4u64
+                                    rgb.push(pixels[at])
+                                    rgb.push(pixels[at + 1u64])
+                                    rgb.push(pixels[at + 2u64])
+                                    if header.has_alpha {
+                                        alpha.push(pixels[at + 3u64])
+                                    }
+                                    p += 1
+                                }
+                                let encoded_rgb = std.compress.deflate.deflate_zlib_level(rgb.view_of(), 1u8)
+                                let assigned = next_id
+                                next_id += 1u32
+                                let smask_id: u32 = 0
+                                if header.has_alpha {
+                                    smask_id = next_id
+                                    next_id += 1u32
+                                    let encoded_alpha = std.compress.deflate.deflate_zlib_level(alpha.view_of(), 1u8)
+                                    write_smask_object(
+                                        mut out,
+                                        mut offsets,
+                                        smask_id,
+                                        header.w,
+                                        header.h,
+                                        encoded_alpha.view_of(),
+                                    )
+                                }
+                                write_image_object(
+                                    mut out,
+                                    mut offsets,
+                                    assigned,
+                                    header.w,
+                                    header.h,
+                                    false,
+                                    "FlateDecode",
+                                    smask_id,
+                                    encoded_rgb.view_of(),
+                                )
+                                valid = true
+                                image_id = assigned
+                            }
+                        },
+                        .None => {},
+                    }
+                },
+                .None => {},
+            }
+        } else {
+            match inspect_image(bytes, caps) {
+                .Some(header) => {
+                    let assigned = next_id
+                    next_id += 1u32
+                    write_image_object(
+                        mut out,
+                        mut offsets,
+                        assigned,
+                        header.w,
+                        header.h,
+                        header.channels == 1u8,
+                        "DCTDecode",
+                        0u32,
+                        bytes,
+                    )
+                    valid = true
+                    image_id = assigned
+                },
+                .None => {},
+            }
+        }
+        images.push(ImageObject { valid, image_id })
+        index += 1
+    }
+    (images, next_id)
+}
+
+priv fn blocks_height(doc: Doc, blocks: Vec<Block>, width: f32) -> f32 {
+    let total: f32 = 0.0
+    let prev_after: f32 = 0.0
+    let first = true
+    for block in blocks {
+        match block.clone() {
+            .Para { paragraph } => {
+                if first {
+                    total += paragraph.space_before
+                } else {
+                    total += std.f32.max(prev_after, paragraph.space_before)
+                }
+                let lines = layout_paragraph_lines(doc, paragraph, width, 0u64, 0u64, [], 0.0, 0.0)
+                for line in lines {
+                    if line.page_break {
+                        continue
+                    }
+                    let (box, _) = line_metrics(doc, paragraph, line)
+                    total += box
+                }
+                prev_after = paragraph.space_after
+                first = false
+            },
+            .Image { width: image_width, height, .. } => {
+                let _ = image_width
+                total += height
+                prev_after = 0.0
+                first = false
+            },
+            .Table { table } => {
+                total += table_total_height(doc, table, width)
+                prev_after = 0.0
+                first = false
+            },
+            .Shape { shape } => {
+                if !shape.anchored {
+                    total += shape.height
+                    prev_after = 0.0
+                    first = false
+                }
+            },
+        }
+    }
+    total += prev_after
+    total
+}
+
+priv fn render_blocks_fixed(
+    mut content: std.bytes.Bytes,
+    doc: Doc,
+    blocks: Vec<Block>,
+    mut y: f32,
+    images: Vec<ImageObject>,
+    page_number: u64,
+    page_count: u64,
+) {
+    let content_width = doc.content_width()
+    let _ = content_width
+    let prev_after: f32 = 0.0
+    let first_block = true
+    for block in blocks {
+        match block.clone() {
+            .Para { paragraph } => {
+                if first_block {
+                    y -= paragraph.space_before
+                } else {
+                    y -= std.f32.max(prev_after, paragraph.space_before)
+                }
+                let bullet_width: f32 = match paragraph.bullet {
+                    .Some(label) => measure_text(doc, label, paragraph.mark_size, paragraph.mark_face) + 5.0,
+                    .None => 0.0,
+                }
+                let left = doc.margin_left + paragraph.margin_left
+                let text_left = left + std.f32.max(paragraph.indent_first, bullet_width)
+                let available = std.f32.max(doc.page_width - doc.margin_right - text_left, 24.0)
+                let lines = layout_paragraph_lines(doc, paragraph, available, page_number, page_count, [], 0.0, 0.0)
+                let mut_first = true
+                let line_count = lines.len()
+                let line_index: u64 = 0
+                while line_index < line_count {
+                    let line = lines[line_index].clone()
+                    if line.page_break {
+                        line_index += 1u64
+                        continue
+                    }
+                    let (line_box, drop) = line_metrics(doc, paragraph, line)
+                    let line_top = y
+                    y -= line_box
+                    let baseline = line_top - drop
+                    let line_x = text_left + line.left_shift
+                    let line_width = if line.width_limit > 0.0 { line.width_limit } else { available }
+                    let alignment_offset: f32 = if line.align is .Center {
+                        std.f32.max(line_width - line.width, 0.0) / 2.0
+                    } else if line.align is .Right {
+                        std.f32.max(line_width - line.width, 0.0)
+                    } else {
+                        0.0
+                    }
+                    let next_break = line_index + 1u64 >= line_count
+                        || lines[line_index + 1u64].page_break
+                    let justify_extra: f32 = if line.align is .Justify && !next_break {
+                        std.f32.max(line_width - line.width, 0.0)
+                    } else {
+                        0.0
+                    }
+                    match paragraph.bullet {
+                        .Some(label) => {
+                            if mut_first {
+                                draw_text_run(
+                                    mut content,
+                                    doc,
+                                    label,
+                                    left,
+                                    baseline,
+                                    TextStyle {
+                                        size: paragraph.mark_size,
+                                        bold: false,
+                                        italic: false,
+                                        underline: false,
+                                        color: Color.black(),
+                                        face: paragraph.mark_face,
+
+                                        note_kind: 0u8,
+
+                                        note_number: 0u32,
+                                    },
+                                )
+                            }
+                        },
+                        .None => {},
+                    }
+                    draw_line_segments(
+                        mut content,
+                        doc,
+                        line,
+                        line_x + alignment_offset,
+                        baseline,
+                        doc.page_height,
+                        justify_extra,
+                    )
+                    mut_first = false
+                    line_index += 1u64
+                }
+                prev_after = paragraph.space_after
+                first_block = false
+            },
+            .Image { image, width, height, align } => {
+                y -= height
+                prev_after = 0.0
+                first_block = false
+                if image.to_u64() < images.len() && images[image.to_u64()].valid {
+                    let x = if align is .Center {
+                        doc.margin_left + std.f32.max(doc.content_width() - width, 0.0) / 2.0
+                    } else if align is .Right {
+                        doc.margin_left + std.f32.max(doc.content_width() - width, 0.0)
+                    } else {
+                        doc.margin_left
+                    }
+                    content.push_str("q\n")
+                    push_num(mut content, width)
+                    content.push_str(" 0 0 ")
+                    push_num(mut content, height)
+                    content.push_byte(' ')
+                    push_num(mut content, x)
+                    content.push_byte(' ')
+                    push_num(mut content, y)
+                    content.push_str(" cm\n/Im${image} Do\nQ\n")
+                }
+            },
+            .Table { table } => {
+                let height = render_table_fixed(
+                    mut content,
+                    doc,
+                    table,
+                    doc.margin_left,
+                    y,
+                    doc.content_width(),
+                    images,
+                )
+                y -= height
+                prev_after = 0.0
+                first_block = false
+            },
+            .Shape { shape } => {
+                if shape.anchored {
+                    let _ = render_shape(mut content, doc, shape, images, y)
+                } else {
+                    let top = y
+                    y -= shape.height
+                    let _ = render_shape(mut content, doc, shape, images, top)
+                    prev_after = 0.0
+                    first_block = false
+                }
+            },
+        }
+    }
+}
+
+priv fn replace_bytes(data: [u8], needle: [u8], replacement: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(data.len() + replacement.len())
+    if needle.len() == 0 {
+        for byte in data {
+            out.push(byte)
+        }
+        return out
+    }
+    let i: u64 = 0
+    while i < data.len() {
+        if i + needle.len() <= data.len() && std.bytes.eq(data[i..i + needle.len()], needle) {
+            for byte in replacement {
+                out.push(byte)
+            }
+            i += needle.len()
+        } else {
+            out.push(data[i])
+            i += 1u64
+        }
+    }
+    out
+}
+
+priv fn marker_bytes(value: u64) -> Vec<u8> {
+    let text: str = ""
+    std.text.push_u64(mut text, value)
+    std.bytes.of_str(text)
+}
+
+priv fn embedded_face_width(bytes: [u8], font: EmbeddedFont, code: u8) -> u32 {
+    let cp = winansi_codepoint(code)
+    if cp == 0u32 {
+        return 0u32
+    }
+    let glyph = ttf_glyph_id(bytes, font, cp)
+    if glyph == 0u32 {
+        return 0u32
+    }
+    let advance = ttf_advance_width(bytes, font, glyph)
+    advance * 1000u32 / font.upem.to_u32()
+}
+
+priv fn write_embedded_font_object(
+    mut out: std.bytes.Bytes,
+    mut offsets: Vec<(u32, u64)>,
+    doc: Doc,
+    index: u32,
+    font_id: u32,
+    desc_id: u32,
+    file_id: u32,
+) {
+    let font = doc.embedded_fonts[index.to_u64()]
+    let bytes = doc.font_bytes_at(index)
+    let upem = font.upem.to_u32()
+    begin_obj(mut out, mut offsets, font_id)
+    out.push_str("<< /Type /Font /Subtype /TrueType /BaseFont /")
+    out.push_str(font.pdf_name)
+    out.push_str(" /FirstChar 32 /LastChar 255 /Widths [")
+    let code: u32 = 32u32
+    while code <= 255u32 {
+        if code > 32u32 {
+            out.push_byte(' ')
+        }
+        let width = embedded_face_width(bytes, font, code.to_u8())
+        out.push_u64(width.to_u64())
+        code += 1u32
+    }
+    out.push_str("] /Encoding /WinAnsiEncoding /FontDescriptor ")
+    out.push_u64(desc_id.to_u64())
+    out.push_str(" 0 R >>\n")
+    end_obj(mut out)
+
+    let ascent_1000 = (font.pdf_ascent.to_i32() * 1000i32) / upem.to_i32()
+    let descent_1000 = (font.pdf_descent.to_i32() * 1000i32) / upem.to_i32()
+    let cap_1000 = (font.cap_height.to_i32() * 1000i32) / upem.to_i32()
+    begin_obj(mut out, mut offsets, desc_id)
+    out.push_str("<< /Type /FontDescriptor /FontName /")
+    out.push_str(font.pdf_name)
+    out.push_str(" /Flags ")
+    out.push_u64(font.flags.to_u64())
+    out.push_str(" /FontBBox [")
+    out.push_str("${font.x_min} ${font.y_min} ${font.x_max} ${font.y_max}")
+    out.push_str("] /ItalicAngle ")
+    push_num(mut out, font.italic_angle)
+    out.push_str(" /Ascent ")
+    out.push_str("${ascent_1000}")
+    out.push_str(" /Descent ")
+    out.push_str("${descent_1000}")
+    out.push_str(" /CapHeight ")
+    out.push_str("${cap_1000}")
+    out.push_str(" /StemV 80 /MissingWidth 500 /FontFile2 ")
+    out.push_u64(file_id.to_u64())
+    out.push_str(" 0 R >>\n")
+    end_obj(mut out)
+
+    let encoded = std.compress.deflate.deflate_zlib_level(bytes, 6u8)
+    begin_obj(mut out, mut offsets, file_id)
+    out.push_str("<< /Length1 ")
+    out.push_u64(font.len.to_u64())
+    out.push_str(" /Filter /FlateDecode /Length ")
+    out.push_u64(encoded.len())
+    out.push_str(" >>\n")
+    push_stream(mut out, encoded.view_of())
+    end_obj(mut out)
+}
+
+pub fn render(mut doc: Doc) -> Vec<u8> fails { Error } {
+    let out = std.bytes.Bytes.with_capacity(65_536)
+    out.push_str("%PDF-1.7\n")
+    out.push_bytes([37u8, 226, 227, 207, 211, 10])
+    let object_offsets: Vec<(u32, u64)> = []
+    let next_id: u32 = 1
+    let catalog_id = next_id
+    next_id += 1u32
+    let pages_id = next_id
+    next_id += 1u32
+
+    let fi: u64 = 0
+    while fi < 12 {
+        let id = next_id
+        next_id += 1u32
+        begin_obj(mut out, mut object_offsets, id)
+        out.push_str("<< /Type /Font /Subtype /Type1 /BaseFont /")
+        out.push_str(font_base(fi))
+        out.push_str(" /Encoding /WinAnsiEncoding >>\n")
+        end_obj(mut out)
+        fi += 1
+    }
+
+    let embedded_font_ids: Vec<u32> = Vec.with_capacity(doc.embedded_fonts.len())
+    let efi: u64 = 0
+    while efi < doc.embedded_fonts.len() {
+        let font_id = next_id
+        let desc_id = next_id + 1u32
+        let file_id = next_id + 2u32
+        next_id += 3u32
+        write_embedded_font_object(
+            mut out,
+            mut object_offsets,
+            doc,
+            efi.to_u32(),
+            font_id,
+            desc_id,
+            file_id,
+        )
+        embedded_font_ids.push(font_id)
+        efi += 1u64
+    }
+
+    let prepared = prepare_images(mut out, mut object_offsets, mut next_id, doc)
+    let images = prepared.0
+    next_id = prepared.1
+
+    let sections: Vec<DocumentSection> = if doc.sections.len() > 0u64 {
+        std.mem.take(mut doc.sections)
+    } else {
+        [DocumentSection {
+            page_width: doc.page_width,
+            page_height: doc.page_height,
+            margin_left: doc.margin_left,
+            margin_right: doc.margin_right,
+            margin_top: doc.margin_top,
+            margin_bottom: doc.margin_bottom,
+            header_distance: doc.header_distance,
+            footer_distance: doc.footer_distance,
+            columns: doc.columns,
+            column_gap: doc.column_gap,
+            blocks: std.mem.take(mut doc.blocks),
+            headers: doc.headers.clone(),
+            footers: doc.footers.clone(),
+        }]
+    }
+
+    let pages: Vec<PageData> = []
+    let section_count = sections.len()
+    let section_index: u64 = 0
+    while section_index < section_count {
+        let section = sections[section_index]
+        apply_section(mut doc, section)
+        let layout = Layout.new(doc)
+        let prev_after: f32 = 0.0
+        let first_block = true
+        for block in section.blocks {
+            match block.clone() {
+                .Para { paragraph } => {
+                    let adjusted = paragraph.clone()
+                    if first_block {
+                        adjusted.space_before = paragraph.space_before
+                    } else {
+                        adjusted.space_before = std.f32.max(prev_after, paragraph.space_before)
+                    }
+                    adjusted.space_after = 0.0
+                    render_paragraph(mut layout, doc, adjusted)
+                    prev_after = paragraph.space_after
+                    first_block = false
+                },
+                .Table { table } => {
+                    render_table(mut layout, doc, table, images)
+                    prev_after = 0.0
+                    first_block = false
+                },
+                .Image { image, width, height, align } => {
+                    render_image(mut layout, doc, image, width, height, align, images)
+                    prev_after = 0.0
+                    first_block = false
+                },
+                .Shape { shape } => {
+                    if shape.anchored {
+                        let position = shape_position(doc, shape, layout.y)
+                        if shape.wrap_mode == 2u8 {
+                            let bottom = position.1 - shape.height - shape.dist_b
+                            if bottom < layout.y {
+                                layout.y = bottom
+                            }
+                            layout.has_content = true
+                        } else if shape.wrap_mode == 1u8
+                            || shape.wrap_mode == 3u8
+                            || shape.wrap_mode == 4u8 {
+                            layout.floats.push(WrapFloat {
+                                left: position.0 - shape.dist_l,
+                                right: position.0 + shape.width + shape.dist_r,
+                                top: position.1 + shape.dist_t,
+                                bottom: position.1 - shape.height - shape.dist_b,
+                                wrap_side: shape.wrap_side,
+                            })
+                            layout.has_content = true
+                        }
+                        let _ = render_shape(
+                            mut layout.content,
+                            doc,
+                            shape,
+                            images,
+                            layout.y,
+                        )
+                    } else {
+                        layout.ensure_space(shape.height)
+                        let top = layout.y
+                        layout.y -= shape.height
+                        layout.has_content = true
+                        let _ = render_shape(mut layout.content, doc, shape, images, top)
+                        prev_after = 0.0
+                        first_block = false
+                    }
+                },
+            }
+        }
+        if section_index + 1u64 == section_count {
+            let note_pass: u64 = 1
+            while note_pass < 2u64 {
+                let want_endnote = true
+                for note in doc.notes {
+                    if note.endnote != want_endnote {
+                        continue
+                    }
+                    if layout.has_content {
+                        layout.ensure_space(18.0)
+                    }
+                    let prefix_text = if note.endnote {
+                        "Endnote ${note.number}: "
+                    } else {
+                        "${note.number}. "
+                    }
+                    let first_para = true
+                    for block in note.blocks {
+                        match block.clone() {
+                            .Para { paragraph } => {
+                                let adjusted = paragraph.clone()
+                                if first_para {
+                                    let prefix = Run {
+                                        text: prefix_text.clone(),
+                                        size: paragraph.mark_size,
+                                        bold: false,
+                                        italic: false,
+                                        underline: false,
+                                        color: Color.black(),
+                                        face: paragraph.mark_face,
+                                        field: .None,
+                                        note_kind: 0u8,
+                                        note_number: 0u32,
+                                    }
+                                    let runs: Vec<Run> = Vec.with_capacity(adjusted.runs.len() + 1u64)
+                                    runs.push(prefix)
+                                    for item in adjusted.runs {
+                                        runs.push(item.clone())
+                                    }
+                                    adjusted.runs = runs
+                                    first_para = false
+                                }
+                                render_paragraph(mut layout, doc, adjusted)
+                            },
+                            .Table { table } => {
+                                render_table(mut layout, doc, table, images)
+                            },
+                            .Image { image, width, height, align } => {
+                                render_image(mut layout, doc, image, width, height, align, images)
+                            },
+                            .Shape { shape } => {
+                                if shape.anchored {
+                                    let _ = render_shape(
+                                        mut layout.content,
+                                        doc,
+                                        shape,
+                                        images,
+                                        layout.y,
+                                    )
+                                } else {
+                                    layout.ensure_space(shape.height)
+                                    let top = layout.y
+                                    layout.y -= shape.height
+                                    layout.has_content = true
+                                    let _ = render_shape(mut layout.content, doc, shape, images, top)
+                                }
+                            },
+                        }
+                    }
+                }
+                note_pass += 1u64
+            }
+        }
+        if layout.has_content || layout.pages.len() == 0 {
+            layout.pages.push(std.mem.take(mut layout.content))
+            layout.note_pages.push(std.mem.take(mut layout.current_notes))
+        }
+        let page_in_section: u64 = 0
+        while page_in_section < layout.pages.len() {
+            pages.push(PageData {
+                body: layout.pages[page_in_section].clone(),
+                section: section_index,
+                notes: layout.note_pages[page_in_section].clone(),
+            })
+            page_in_section += 1u64
+        }
+        section_index += 1u64
+    }
+    let page_count = pages.len()
+
+    let page_ids: Vec<u32> = Vec.with_capacity(page_count)
+    let page_index: u64 = 0
+    while page_index < page_count {
+        let page = pages[page_index]
+        let section = sections[page.section]
+        apply_section(mut doc, section)
+        let body_content = page.body
+        let content = std.bytes.Bytes.with_capacity(body_content.len() + 2048u64)
+        content.push_bytes(body_content.view_of())
+
+        if page.notes.len() > 0u64 {
+            let area_width = doc.content_width()
+            let area_height = footnote_area_height(doc, page.notes, area_width)
+            let area_top = doc.margin_bottom + area_height
+            set_stroke(mut content, Color { r: 0u8, g: 0u8, b: 0u8 })
+            push_num(mut content, 0.5)
+            content.push_str(" w\n")
+            move_to(mut content, doc.margin_left, area_top - 6.0)
+            line_to(mut content, doc.margin_left + 144.0, area_top - 6.0)
+            content.push_str("S\n")
+            let note_blocks: Vec<Block> = []
+            for number in page.notes.clone() {
+                match find_footnote(doc, number) {
+                    .Some(note) => {
+                        let blocks = display_note_blocks(note)
+                        for block in blocks {
+                            note_blocks.push(block.clone())
+                        }
+                    },
+                    .None => {},
+                }
+            }
+            let note_y = area_top - 12.0
+            render_blocks_fixed(
+                mut content,
+                doc,
+                note_blocks,
+                mut note_y,
+                images,
+                page_index + 1u64,
+                page_count,
+            )
+        }
+
+        if section.headers.len() > 0u64 {
+            let header_blocks = section.headers.clone()
+            let header_height = blocks_height(doc, header_blocks, doc.content_width())
+            let _ = header_height
+            let header_y = doc.page_height - doc.header_distance
+            render_blocks_fixed(
+                mut content,
+                doc,
+                header_blocks,
+                mut header_y,
+                images,
+                page_index + 1u64,
+                page_count,
+            )
+        }
+        if section.footers.len() > 0u64 {
+            let footer_blocks = section.footers.clone()
+            let footer_height = blocks_height(doc, footer_blocks, doc.content_width())
+            let footer_top = doc.footer_distance + footer_height
+            render_blocks_fixed(
+                mut content,
+                doc,
+                footer_blocks,
+                mut footer_top,
+                images,
+                page_index + 1u64,
+                page_count,
+            )
+        }
+
+        let page_marker = marker_bytes(page_index + 1u64)
+        let total_marker = marker_bytes(page_count)
+        let with_page = replace_bytes(content.view_of(), std.bytes.of_str("{{PAGE}}").view_of(), page_marker.view_of())
+        let with_total = replace_bytes(with_page.view_of(), std.bytes.of_str("{{NUMPAGES}}").view_of(), total_marker.view_of())
+        let encoded = std.compress.deflate.deflate_zlib_level(with_total.view_of(), 1u8)
+
+        let page_id = next_id
+        let content_id = next_id + 1u32
+        next_id += 2u32
+        page_ids.push(page_id)
+
+        begin_obj(mut out, mut object_offsets, content_id)
+        out.push_str("<< /Filter /FlateDecode /Length ")
+        out.push_u64(encoded.len())
+        out.push_str(" >>\n")
+        push_stream(mut out, encoded.view_of())
+        end_obj(mut out)
+
+        begin_obj(mut out, mut object_offsets, page_id)
+        out.push_str("<< /Type /Page /Parent ")
+        out.push_u64(pages_id.to_u64())
+        out.push_str(" 0 R /MediaBox [0 0 ")
+        push_num(mut out, doc.page_width)
+        out.push_byte(' ')
+        push_num(mut out, doc.page_height)
+        out.push_str("] /Contents ")
+        out.push_u64(content_id.to_u64())
+        out.push_str(" 0 R /Resources << /Font << ")
+        let f: u64 = 0
+        while f < 12u64 {
+            out.push_str("/F")
+            out.push_u64(f + 1u64)
+            out.push_byte(' ')
+            out.push_u64(3u64 + f)
+            out.push_str(" 0 R ")
+            f += 1
+        }
+        let ef: u64 = 0
+        while ef < embedded_font_ids.len() {
+            out.push_str("/FE")
+            out.push_u64(ef)
+            out.push_byte(' ')
+            out.push_u64(embedded_font_ids[ef].to_u64())
+            out.push_str(" 0 R ")
+            ef += 1u64
+        }
+        out.push_str(">>")
+        let has_images = false
+        for image in images {
+            if image.valid {
+                has_images = true
+                break
+            }
+        }
+        if has_images {
+            out.push_str(" /XObject << ")
+            let ii: u64 = 0
+            while ii < images.len() {
+                if images[ii].valid {
+                    out.push_str("/Im")
+                    out.push_u64(ii)
+                    out.push_byte(' ')
+                    out.push_u64(images[ii].image_id.to_u64())
+                    out.push_str(" 0 R ")
+                }
+                ii += 1
+            }
+            out.push_str(">>")
+        }
+        out.push_str(" >> >>\n")
+        end_obj(mut out)
+        page_index += 1u64
+    }
+
+    begin_obj(mut out, mut object_offsets, pages_id)
+    out.push_str("<< /Type /Pages /Kids [")
+    for page_id in page_ids {
+        out.push_u64(page_id.to_u64())
+        out.push_str(" 0 R ")
+    }
+    out.push_str("] /Count ")
+    out.push_u64(page_count)
+    out.push_str(" >>\n")
+    end_obj(mut out)
+
+    begin_obj(mut out, mut object_offsets, catalog_id)
+    out.push_str("<< /Type /Catalog /Pages ")
+    out.push_u64(pages_id.to_u64())
+    out.push_str(" 0 R >>\n")
+    end_obj(mut out)
+
+    let total_ids: u64 = next_id.to_u64()
+    let offsets = Vec.filled(total_ids, 0u64)
+    for entry in object_offsets {
+        if entry.0.to_u64() < offsets.len() {
+            offsets[entry.0.to_u64()] = entry.1
+        }
+    }
+
+    let xref_at: u64 = out.len()
+    out.push_str("xref\n0 ")
+    out.push_u64(total_ids)
+    out.push_str("\n0000000000 65535 f \n")
+    let id: u64 = 1
+    while id < total_ids {
+        let padded: str = ""
+        std.text.push_u64_pad_start(mut padded, offsets[id], 10u64, std.text.Char(48u32))
+        out.push_str(padded)
+        out.push_str(" 00000 n \n")
+        id += 1
+    }
+    out.push_str("trailer\n<< /Size ")
+    out.push_u64(total_ids)
+    out.push_str(" /Root 1 0 R >>\nstartxref\n")
+    out.push_u64(xref_at)
+    out.push_str("\n%%EOF\n")
+    out.into_vec()
+}

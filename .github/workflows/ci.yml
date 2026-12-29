@@ -19,9 +19,14 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
         with:
-          components: rustfmt
+          fetch-depth: 0
+      - name: Install Blood
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/anomalyco/blood/v0.0.25/tools/install/install.sh | sh -s -- --version 0.0.25
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - name: Install Clang and LLD
+        run: sudo apt-get update && sudo apt-get install -y clang lld
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
@@ -29,6 +34,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm wasm:test
+      - run: pnpm fuzz:wasm
       - run: sudo sysctl vm.overcommit_memory=1
       - run: pnpm check
       - run: pnpm test:run

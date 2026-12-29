@@ -1,0 +1,167 @@
+namespace tabular_core;
+
+fn write_bytes(bytes: [u8], mut output: [u8]) -> u64 {
+    let needed: u64 = bytes.len()
+    if needed > output.len() {
+        return (1u64 << 32u64) | needed
+    }
+    let _ = std.slice.copy_bytes(mut output, bytes)
+    needed
+}
+
+fn error_code(error: Error) -> u32 {
+    match error {
+        Error.InvalidUtf8 => 1u32,
+        Error.CsvUnclosedQuote => 2u32,
+        Error.CsvNoHeader => 3u32,
+        Error.CsvDuplicateHeader => 4u32,
+        Error.CsvRowTooManyColumns => 5u32,
+        Error.JsonInvalid => 6u32,
+        Error.JsonNotArray => 7u32,
+        Error.JsonEmptyArray => 8u32,
+        Error.JsonItemNotObject => 9u32,
+        Error.JsonNoFields => 10u32,
+        Error.JsonBadShape => 11u32,
+        Error.InvalidWorkbook => 12u32,
+        Error.NoSheets => 13u32,
+        Error.SheetNotFound => 14u32,
+        Error.TooLarge => 15u32,
+        Error.ZipFailed => 16u32,
+        Error.TooManyRows => 17u32,
+        Error.TooManyColumns => 18u32,
+    }
+}
+
+fn finish_text(result: TextResult, mut output: [u8], mut meta: [u32]) -> u64 {
+    if result.ok {
+        if meta.len() >= 2u64 {
+            meta[0u64] = result.rows.to_u32()
+            meta[1u64] = result.columns.to_u32()
+        }
+        write_bytes(result.bytes.view_of(), mut output)
+    } else {
+        let needed: u64 = result.message.len()
+        if needed > output.len() {
+            return (1u64 << 32u64) | needed
+        }
+        let _ = std.slice.copy_bytes(mut output, result.message.view_of())
+        (2u64 << 32u64) | needed
+    }
+}
+
+@export("tabular_csv_to_json")
+pub fn tabular_csv_to_json(input: [u8], mut output: [u8], mut meta: [u32]) -> u64 {
+    let result = csv_to_json(input)
+    finish_text(result, mut output, mut meta)
+}
+
+@export("tabular_json_to_csv")
+pub fn tabular_json_to_csv(input: [u8], mut output: [u8], mut meta: [u32]) -> u64 {
+    let result = json_to_csv(input)
+    finish_text(result, mut output, mut meta)
+}
+
+@export("tabular_csv_to_xlsx")
+pub fn tabular_csv_to_xlsx(input: [u8], sheet_name: [u8], mut output: [u8]) -> u64 {
+    let bytes = csv_to_xlsx(input, sheet_name) catch {
+        error => return (3u64 << 32u64) | error_code(error).to_u64(),
+    }
+    write_bytes(bytes.view_of(), mut output)
+}
+
+@export("tabular_json_to_xlsx")
+pub fn tabular_json_to_xlsx(input: [u8], mut output: [u8]) -> u64 {
+    let bytes = json_to_xlsx(input) catch {
+        error => return (3u64 << 32u64) | error_code(error).to_u64(),
+    }
+    write_bytes(bytes.view_of(), mut output)
+}
+
+@export("tabular_xlsx_open")
+pub fn tabular_xlsx_open(data: [u8]) -> u64 {
+    let book = parse_workbook(data) catch {
+        Error.InvalidUtf8 => return 0u64,
+        Error.CsvUnclosedQuote => return 0u64,
+        Error.CsvNoHeader => return 0u64,
+        Error.CsvDuplicateHeader => return 0u64,
+        Error.CsvRowTooManyColumns => return 0u64,
+        Error.JsonInvalid => return 0u64,
+        Error.JsonNotArray => return 0u64,
+        Error.JsonEmptyArray => return 0u64,
+        Error.JsonItemNotObject => return 0u64,
+        Error.JsonNoFields => return 0u64,
+        Error.JsonBadShape => return 0u64,
+        Error.InvalidWorkbook => return 0u64,
+        Error.NoSheets => return 0u64,
+        Error.SheetNotFound => return 0u64,
+        Error.TooLarge => return 0u64,
+        Error.ZipFailed => return 0u64,
+        Error.TooManyRows => return 0u64,
+        Error.TooManyColumns => return 0u64,
+    }
+    match std.hot.try_box_new<XlsxBook>(move book) {
+        .Ok(handle) => handle,
+        .Err(_) => 0u64,
+    }
+}
+
+@export("tabular_xlsx_sheet_count")
+pub fn tabular_xlsx_sheet_count(handle: u64) -> u32 {
+    let book = match std.hot.try_box_take<XlsxBook>(handle) {
+        .Some(value) => value,
+        .None => return 0u32,
+    }
+    let count: u32 = book.sheet_count().to_u32()
+    let _ = std.hot.try_box_put<XlsxBook>(handle, move book)
+    count
+}
+
+@export("tabular_xlsx_sheet_name")
+pub fn tabular_xlsx_sheet_name(handle: u64, index: u32, mut output: [u8]) -> u64 {
+    let book = match std.hot.try_box_take<XlsxBook>(handle) {
+        .Some(value) => value,
+        .None => return (3u64 << 32u64) | error_code(Error.SheetNotFound).to_u64(),
+    }
+    if index.to_u64() >= book.sheet_count() {
+        let _ = std.hot.try_box_put<XlsxBook>(handle, move book)
+        return (3u64 << 32u64) | error_code(Error.SheetNotFound).to_u64()
+    }
+    let name: str = book.sheet_name(index.to_u64())
+    let bytes: [u8] = name
+    let result = write_bytes(bytes, mut output)
+    let _ = std.hot.try_box_put<XlsxBook>(handle, move book)
+    result
+}
+
+@export("tabular_xlsx_sheet_csv")
+pub fn tabular_xlsx_sheet_csv(handle: u64, index: u32, mut output: [u8]) -> u64 {
+    let book = match std.hot.try_box_take<XlsxBook>(handle) {
+        .Some(value) => value,
+        .None => return (3u64 << 32u64) | error_code(Error.SheetNotFound).to_u64(),
+    }
+    if index.to_u64() >= book.sheet_count() {
+        let _ = std.hot.try_box_put<XlsxBook>(handle, move book)
+        return (3u64 << 32u64) | error_code(Error.SheetNotFound).to_u64()
+    }
+    let csv: Vec<u8> = book.sheet_csv(index.to_u64())
+    let result = write_bytes(csv.view_of(), mut output)
+    let _ = std.hot.try_box_put<XlsxBook>(handle, move book)
+    result
+}
+
+@export("tabular_xlsx_free")
+pub fn tabular_xlsx_free(handle: u64) -> u32 {
+    if std.hot.try_box_drop<XlsxBook>(handle) { 0u32 } else { 1u32 }
+}
+
+/// Keep-alive anchor for the `@export` set.
+@export("tabular_core_root")
+pub fn root(flag: u32) -> u32 {
+    if flag == 0x5441_424c {
+        let _ = parse_csv(b"a,b\n1,2\n") ?? Table.new()
+        let _ = csv_to_json(b"a\n1\n")
+        let _ = json_to_csv(b"[]")
+        let _ = parse_workbook(b"") ?? XlsxBook { sheets: Vec.new() }
+    }
+    0x5441_424c
+}

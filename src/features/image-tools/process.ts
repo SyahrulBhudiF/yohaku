@@ -14,6 +14,7 @@ import {
   MAX_IMAGE_TOTAL_BYTES,
   type ImageFormat,
   type ImageToolFormValues,
+  type VectorPreset,
 } from "@/libs/schemas/image"
 import { vectorizeImageProgram } from "./vectorize"
 
@@ -178,6 +179,7 @@ export interface ProcessImageToolInput {
   readonly file: File
   readonly format: ImageToolFormValues["format"]
   readonly quality: number
+  readonly vectorPreset: VectorPreset
 }
 
 export const preloadImageToolFormat = (format: ImageToolFormValues["format"]) => {
@@ -189,7 +191,10 @@ export const preloadImageToolFormat = (format: ImageToolFormValues["format"]) =>
 export const processImageToolEffect = (input: ProcessImageToolInput) => {
   if (input.format === "svg") {
     return Effect.gen(function* () {
-      const output = yield* vectorizeImageProgram({ file: input.file, preset: "high" })
+      const output = yield* vectorizeImageProgram({
+        file: input.file,
+        preset: input.vectorPreset,
+      })
 
       return {
         blob: output.blob,

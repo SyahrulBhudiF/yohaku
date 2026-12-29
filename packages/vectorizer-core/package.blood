@@ -1,0 +1,11 @@
+/// `vectorizer-core`: traces RGBA images into compact SVG paths.
+Package {
+    name: "vectorizer-core"
+    version: "0.1.0"
+    toolchain: "0.0.25"
+    src: "."
+    entry: "vectorizer_core.root"
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["vectorize_image", "vectorizer_copy", "vectorizer_free", "vectorizer_core_root"] }
+}

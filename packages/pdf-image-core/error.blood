@@ -1,0 +1,13 @@
+namespace pdf_image_core;
+
+pub const MAX_PIXELS: u64 = 24_000_000
+
+@derive(Copy, Eq, Show)
+pub enum Error {
+    InvalidDimensions
+    UnsupportedPredictor
+    InflateFailed
+    Truncated
+    TooLarge
+    InvalidPalette
+}

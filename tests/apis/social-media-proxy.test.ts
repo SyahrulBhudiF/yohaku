@@ -52,6 +52,8 @@ describe("social media proxy", () => {
           cookie: "session=secret",
           authorization: "Bearer secret",
           "x-goog-api-key": "allowed-platform-key",
+          "x-csrftoken": "csrf-token",
+          "sec-fetch-mode": "cors",
           "x-forwarded-for": "203.0.113.1",
         },
       },
@@ -64,6 +66,8 @@ describe("social media proxy", () => {
     expect(upstreamHeaders?.get("authorization")).toBeNull()
     expect(upstreamHeaders?.get("x-forwarded-for")).toBeNull()
     expect(upstreamHeaders?.get("x-goog-api-key")).toBe("allowed-platform-key")
+    expect(upstreamHeaders?.get("x-csrftoken")).toBe("csrf-token")
+    expect(upstreamHeaders?.get("sec-fetch-mode")).toBe("cors")
     expect(upstreamHeaders?.get("referer")).toBe("https://www.youtube.com/")
   })
 

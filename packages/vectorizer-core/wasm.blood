@@ -1,0 +1,55 @@
+namespace vectorizer_core;
+
+@overflow(wrap)
+@export("vectorize_image")
+pub fn vectorize_image_export(
+    rgba: [u8],
+    width: u32,
+    height: u32,
+    preset: u32,
+    mut result: [u8],
+) -> u64 {
+    if result.len() < 8u64 { return 5u64 << 32u64 }
+    let svg = vectorize_image(rgba, width, height, preset) catch {
+        Error.InvalidDimensions => return 2u64 << 32u64,
+        Error.InvalidPixelCount => return 3u64 << 32u64,
+        Error.InvalidPreset => return 4u64 << 32u64,
+        Error.TooLarge => return 5u64 << 32u64,
+    }
+    let needed: u64 = svg.len()
+    // Keep the completed trace until the caller allocates its exact byte count.
+    let handle = match std.hot.try_box_new<Vec<u8>>(move svg) {
+        .Ok(value) => value,
+        .Err(_) => return 5u64 << 32u64,
+    }
+    std.bytes.store_u64_le_slice(mut result, 0u64, handle)
+    needed
+}
+
+@export("vectorizer_copy")
+pub fn vectorizer_copy(handle: u64, mut output: [u8]) -> u32 {
+    let svg = match std.hot.try_box_take<Vec<u8>>(handle) {
+        .Some(value) => value,
+        .None => return 1u32,
+    }
+    if output.len() != svg.len() { return 1u32 }
+    let _ = std.slice.copy_bytes(mut output, svg.view_of())
+    0u32
+}
+
+@export("vectorizer_free")
+pub fn vectorizer_free(handle: u64) -> u32 {
+    if std.hot.try_box_drop<Vec<u8>>(handle) { 0u32 } else { 1u32 }
+}
+
+@export("vectorizer_core_root")
+pub fn root(flag: u32) -> u32 {
+    if flag == 0x5645_4354 {
+        let pixels: [u8; 16] = [
+            255u8, 0, 0, 255, 255, 0, 0, 255,
+            255, 0, 0, 255, 255, 0, 0, 255,
+        ]
+        let _ = vectorize_image(pixels, 2u32, 2u32, 0u32) ?? []
+    }
+    0x5645_4354
+}

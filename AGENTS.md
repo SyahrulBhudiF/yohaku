@@ -67,8 +67,9 @@ with `pnpm repos:sync` (`.agents/setup` runs it). Never edit files under `repos/
 - `pnpm arch:check` — architecture invariants and review warnings
 - `pnpm test:run` — run tests once (vitest)
 - `pnpm bench` — run the image codec benchmarks
-- `pnpm wasm:build` — rebuild the Rust/WASM packages
-- `pnpm wasm:test` — run the Rust crate tests
+- `pnpm wasm:build` — rebuild the Blood WASM packages
+- `pnpm wasm:test` — run the Blood package tests
+- `pnpm fuzz:wasm` — run differential parity fuzzing against the old Rust Wasm artifacts
 - `pnpm lint:fix` / `pnpm format` — auto-fix lint / format
 - Single test: `pnpm test:run tests/infrastructure/services/image-processor.test.ts`
 - Pre-commit (husky): `pnpm check && pnpm test:run` (`check` includes `arch:check`)
@@ -103,7 +104,7 @@ src/libs/utils/           Client and shared helpers
 src/libs/stores/          Cross-feature Zustand stores
 src/styles.css            M3 tokens (--md-*) mapped onto shadcn tokens
 tests/                    Mirrors src/ paths; tests/support/ holds shared fixtures
-packages/                 Rust/WASM cores (generated packages go under src/libs/wasm/)
+packages/                 Blood WASM cores (generated packages go under src/libs/wasm/)
 repos/                    Vendored upstream source (read-only)
 ```
 
@@ -165,8 +166,9 @@ export class MyService extends Context.Service<
 - Cloudflare Workers Free allows 10 ms of CPU per request, so no server-side
   encoder can run there. Images are decoded and encoded in the browser behind
   the `ImageProcessor` service: `@jsquash` WebAssembly for PNG, JPEG, WebP and
-  AVIF, `gifenc`/`gifuct-js` for GIF, `wasm-webp` for animated WebP, and `utif`
-  for TIFF.
+  AVIF, `packages/gif-core` (Blood/WASM) for GIF encoding and decoding,
+  `wasm-webp` for animated WebP, and `packages/tiff-core` (Blood/WASM) for
+  TIFF encoding and decoding. `gifenc` and `gifuct-js` remain test oracles only.
 - Supported formats are PNG, JPEG, WebP, AVIF, GIF and TIFF. Animated GIFs and
   WebPs keep their frames when the output is GIF or WebP; still outputs use the
   first frame. PNG and TIFF are lossless; quality drives JPEG, WebP, AVIF
@@ -183,25 +185,26 @@ export class MyService extends Context.Service<
 - Codec helpers live in `src/libs/utils/image-codec/` (detect, decode, encode,
   preload); `ImageProcessor` only orchestrates detect → decode → encode.
 - Background removal is non-AI. The only matte is
-  `packages/background-removal-core` (Rust/WASM): it samples the dominant border
+  `packages/background-removal-core` (Blood/WASM): it samples the dominant border
   colour, grows a border-connected mask within a tight colour tolerance, extends
   it along the background colour ray for neutral shadows, feathers it with a
   one-pixel box blur, and de-spills edge pixels. `background-removal-wasm.ts`
-  loads the 22 KB module; `background-removal-solid.ts` only decodes the image
-  and encodes the result. `background-removal-worker.ts` keeps the Rust path off
+  loads the 19 KB module; `background-removal-solid.ts` only decodes the image
+  and encodes the result. `background-removal-worker.ts` keeps the Blood path off
   the main thread. It targets uniform studio backgrounds; no model or JS matte
   fallback exists.
 - Image to SVG is an output option in the existing image converter, not a
-  separate tool. It uses `imagetracerjs` on a canvas-decoded image capped at
-  `MAX_VECTOR_SIDE` (1024 px); presets are high, balanced, and line. The Rust
-  `vtracer` path was evaluated but reverted because its photographic output was
-  too posterized.
-- Image to PDF uses `packages/image-pdf-core` (Rust/WASM): PNG is decoded and
-  Flate-compressed, JPEG stays DCT-encoded, and page geometry is stored in a
-  `soa-rs` `Soa<PageLayout>`. The browser path does not call pdf-lib; pdf-lib is
-  only a test dependency for loading generated PDFs.
+  separate tool. It uses `packages/vectorizer-core` (Blood/WASM) on a
+  canvas-decoded image capped at `MAX_VECTOR_SIDE` (1024 px); presets are high,
+  balanced, and line. The earlier `vtracer` experiment was evaluated but
+  reverted because its photographic output was too posterized.
+- Image to PDF uses `packages/image-pdf-core` (Blood/WASM): PNG is decoded with
+  Blood's `image` package and Flate-compressed with `std.compress.deflate`, JPEG
+  stays DCT-encoded, and page geometry supports `fit` and A4. The browser path
+  does not call pdf-lib; pdf-lib is only a test dependency for loading generated
+  PDFs.
 - All three paths cap input at `MAX_IMAGE_PIXELS` (24 MP) where applicable and
-  process in memory; never upload the source image. Keep the Rust packages
+  process in memory; never upload the source image. Keep the WASM packages
   lazy-loaded.
 - Files are processed in memory and never uploaded or stored.
 - Node cannot fetch the codecs' `file://` wasm. Tests call
@@ -216,7 +219,9 @@ export class MyService extends Context.Service<
   at the selected quality in a worker, preserving text, vectors, and masks, then
   runs the qpdf lossless pass. Quality 100 keeps images untouched. Unsupported
   or larger re-encodes are skipped, and encrypted PDFs stay on the lossless path
-  so their protection and permissions remain intact.
+  so their protection and permissions remain intact. `packages/pdf-image-core`
+  (Blood/WASM) inflates FlateDecode streams, undoes TIFF/PNG predictors, and
+  expands grayscale, RGB, and indexed palettes into RGBA before JPEG encoding.
 - PDF to image renders selected pages (empty means all; ranges like `1-3, 5`)
   with pdf.js at 72/150/300 DPI. PNG and JPEG use the browser's native canvas
   encoder; WebP/AVIF/GIF/TIFF encode through a bounded `ImageProcessor` worker
@@ -233,25 +238,55 @@ export class MyService extends Context.Service<
 
 ## Document processing
 
-- Excel→PDF lives in `packages/xlsx-pdf-core` (`calamine` + `pdf-writer`) and is
+- Excel→PDF lives in `packages/xlsx-pdf-core` (Blood `zip` + `xml`) and is
   called from the browser through the generated package in
   `src/libs/wasm/xlsx-pdf-core/`.
+- CSV/JSON conversion, CSV/Excel conversion, and PDF→Excel workbooks use
+  `packages/tabular-core` (Blood `zip` + `xml`) through
+  `src/libs/wasm/tabular-core/`. Legacy `.xls` input still falls back to
+  SheetJS.
+- Word→Markdown extracts headings, emphasis, lists, and tables through
+  `packages/document-core` (Blood `zip` + `xml`), using the flat XML DOM arena
+  shared with `word-pdf-core`. Markdown→DOCX/PDF still uses the JS `docx`
+  builder and the Word PDF worker.
 - Keep the core data-oriented: one UTF-8 text arena and flat `Span` records per
-  sheet, flat `u16` widths, and a `soa-rs` `Soa<Column>` for width/x-offset.
-  Avoid `Vec<Vec<String>>` and per-cell allocations in hot loops.
-- `lib.rs` is the public API and WASM boundary only. Parsing, layout, rendering,
+  sheet, flat `u16` widths, and separate contiguous width/x-offset arrays.
+  Avoid nested per-cell allocations in hot loops.
+- `wasm.blood` is the public WASM boundary only. Parsing, layout, rendering,
   limits, and errors live in their own modules.
+- Word→PDF lives in `packages/word-pdf-core` (Blood `zip` + `xml` + `image`)
+  and renders OOXML defaults, multiple document sections with their own page
+  sizes, margins, headers, and footers, styles, rich runs, collapsed
+  paragraph spacing, justified text, custom tab stops, auto/exact/at-least
+  line spacing, lists with level indents and overrides, tables with cell fills, borders,
+  horizontal and vertical merges, cell images, nested tables, table-style
+  borders and bands, inline PNG/JPEG images, DrawingML and VML text boxes,
+  floating-object wrap, equal-width columns, header/footer tables, page-bottom
+  footnotes, endnotes, page breaks, and `PAGE`/`NUMPAGES` fields.
+  Layout uses Carlito/Liberation metrics for Calibri, Arial, Times New Roman,
+  and Courier New; embedded TrueType DOCX fonts are deobfuscated and embedded
+  in full. Non-embedded fonts use standard PDF Type1 families scaled to the
+  layout width. Charts, SmartArt, math, comments, embedded OLE objects,
+  unequal columns, bar tabs, complex VML shapes, wrap polygons, and complex
+  script shaping are not rendered; continuous section breaks start a new page,
+  long footnotes do not split across pages, endnotes render after the body,
+  and tracked changes render final-state insertions and skip deletions.
+- GIF encoding and decoding live in `packages/gif-core` (Blood): a streaming
+  GIF89a encoder with Wu quantization, frame diffing, and reused allocations,
+  a static-image encoder, and a streaming decoder with LZW, disposal modes,
+  transparency, local palettes, and interlacing.
 - Rebuild with `pnpm wasm:build` and test with `pnpm wasm:test`; commit the
-  generated package so the app build does not need Rust. CI runs the crate
-  tests with a stable Rust toolchain.
+  generated package so the app build does not need Blood. CI runs the Blood
+  package tests.
 - Excel→PDF is a table export: no formulas, charts, merged cells, or full
   Unicode. Standard Helvetica uses WinAnsi encoding.
-- PowerPoint→PDF lives in `packages/pptx-pdf-core` and renders PPTX slides in
-  a worker through `src/libs/wasm/pptx-pdf-core/`. It covers slide size and
-  order, backgrounds, preset shapes, solid/gradient fills, images with crop and
-  alpha, tables, and styled text. Charts, SmartArt, animations, and legacy
-  `.ppt` files are rejected or skipped. Keep the parsed deck flat: shape,
-  paragraph, and run records with one text arena.
+- PowerPoint→PDF lives in `packages/pptx-pdf-core` (Blood `zip` + `xml` +
+  `image`) and renders PPTX slides in a worker through
+  `src/libs/wasm/pptx-pdf-core/`. It covers slide size and order, backgrounds,
+  preset shapes, solid/gradient fills, images with crop and alpha, tables, and
+  styled text. Charts, SmartArt, animations, and legacy `.ppt` files are
+  rejected or skipped. Keep the parsed deck flat: shape, paragraph, and run
+  records with one text arena.
 - Markdown→DOCX parses common Markdown blocks into Word paragraphs and tables;
   Markdown→PDF reuses that DOCX representation and the existing Word-to-PDF
   worker. DOCX→Markdown extracts text, heading styles, lists, and simple tables

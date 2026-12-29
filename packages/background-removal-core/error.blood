@@ -1,0 +1,11 @@
+/// Typed failures for the matte core. The Wasm export catches them and returns 0,
+/// preserving the JavaScript API's empty-result behavior.
+namespace background_removal_core;
+
+@derive(Copy, Eq, Show)
+pub enum InvalidInput {
+    EmptyImage
+    TooLarge
+    ShortBuffer
+    NoBackground
+}

@@ -1,6 +1,6 @@
 // Binary flood-fill in matte.rs before inversion/feathering. Eligibility on
 // a 3x3 grid is arbitrary. All eligible border cells are seeded atomically;
-// arbitrary pop order overapproximates the Rust stack's LIFO order.
+// arbitrary pop order overapproximates the Wasm stack's LIFO order.
 // Empty seeds represent the early empty-result return. No pixel arithmetic,
 // sampling, validation, inversion, feathering, despill, or allocation is modeled.
 const CELLS: Set<Int> = 0..9;

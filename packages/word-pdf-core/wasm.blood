@@ -1,0 +1,33 @@
+namespace word_pdf_core;
+
+/// Returns `(status << 32) | value`: status 0 is success with the byte count in `value`,
+/// status 1 means the output buffer was too small and `value` is the required byte count,
+/// and status 2.. are typed conversion errors.
+@overflow(wrap)
+@export("convert_docx_to_pdf")
+pub fn convert_export(bytes: [u8], mut output: [u8]) -> u64 {
+    let pdf = try {
+        convert(bytes)?
+    } catch {
+        Error.InvalidDocx => return 2u64 << 32u64,
+        Error.Failed => return 3u64 << 32u64,
+    }
+
+    if pdf.len() > output.len() {
+        return (1u64 << 32u64) | pdf.len()
+    }
+
+    let _ = std.slice.copy_bytes(mut output, pdf.view_of())
+
+    pdf.len()
+}
+
+/// Keep-alive anchor for the `@export` set.
+@export("word_pdf_root")
+pub fn root(flag: u32) -> u32 {
+    if flag == 0x574F_5244 {
+        let _ = convert(b"") ?? []
+    }
+
+    0x574F_5244
+}

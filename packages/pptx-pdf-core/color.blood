@@ -1,0 +1,439 @@
+namespace pptx_pdf_core;
+
+pub struct Theme {
+    pub colors: [Color; 12]
+    pub major_font: str
+    pub minor_font: str
+}
+
+pub fn Theme.default() -> Theme {
+    Theme {
+        colors: [
+            Color.rgb(0u8, 0u8, 0u8),
+            Color.rgb(255u8, 255u8, 255u8),
+            Color.rgb(0x44u8, 0x54u8, 0x6au8),
+            Color.rgb(0xe7u8, 0xe6u8, 0xe6u8),
+            Color.rgb(0x44u8, 0x72u8, 0xc4u8),
+            Color.rgb(0xedu8, 0x7du8, 0x31u8),
+            Color.rgb(0xa5u8, 0xa5u8, 0xa5u8),
+            Color.rgb(0xffu8, 0xc0u8, 0x00u8),
+            Color.rgb(0x5bu8, 0x9bu8, 0xd5u8),
+            Color.rgb(0x70u8, 0xadu8, 0x47u8),
+            Color.rgb(0x05u8, 0x63u8, 0xc1u8),
+            Color.rgb(0x95u8, 0x4fu8, 0x72u8),
+        ],
+        major_font: "Calibri Light",
+        minor_font: "Calibri",
+    }
+}
+
+@derive(Copy)
+pub struct ColorMap {
+    pub slots: [u8; 12]
+}
+
+pub fn ColorMap.default() -> ColorMap {
+    ColorMap { slots: [0u8, 1u8, 2u8, 3u8, 4u8, 5u8, 6u8, 7u8, 8u8, 9u8, 10u8, 11u8] }
+}
+
+fn scheme_index(name: str) -> Option<u8> {
+    if name == "dk1" || name == "tx1" {
+        .Some(0u8)
+    } else if name == "lt1" || name == "bg1" {
+        .Some(1u8)
+    } else if name == "dk2" || name == "tx2" {
+        .Some(2u8)
+    } else if name == "lt2" || name == "bg2" {
+        .Some(3u8)
+    } else if name == "accent1" {
+        .Some(4u8)
+    } else if name == "accent2" {
+        .Some(5u8)
+    } else if name == "accent3" {
+        .Some(6u8)
+    } else if name == "accent4" {
+        .Some(7u8)
+    } else if name == "accent5" {
+        .Some(8u8)
+    } else if name == "accent6" {
+        .Some(9u8)
+    } else if name == "hlink" {
+        .Some(10u8)
+    } else if name == "folHlink" {
+        .Some(11u8)
+    } else {
+        .None
+    }
+}
+
+pub fn ColorMap.index(map: ColorMap, name: str) -> Option<u8> {
+    match scheme_index(name) {
+        .Some(slot) => .Some(map.slots[slot.to_u64()]),
+        .None => .None,
+    }
+}
+
+pub fn ColorMap.apply(mut map: ColorMap, dom: Dom, node: u32) -> ColorMap {
+    let aliases: [str; 12] = [
+        "bg1", "tx1", "bg2", "tx2", "accent1", "accent2", "accent3", "accent4", "accent5",
+        "accent6", "hlink", "folHlink",
+    ]
+
+    for alias in aliases {
+        match dom.attr(node, alias) {
+            .Some(value) => {
+                match scheme_index(alias) {
+                    .Some(alias_index) => {
+                        match scheme_index(value) {
+                            .Some(target) => map.slots[alias_index.to_u64()] = target,
+                            .None => {},
+                        }
+                    },
+                    .None => {},
+                }
+            },
+            .None => {},
+        }
+    }
+
+    map
+}
+
+fn hex_nibble(b: u8) -> Option<u8> {
+    if b >= '0' && b <= '9' {
+        .Some(b - '0')
+    } else if b >= 'a' && b <= 'f' {
+        .Some(b - 'a' + 10u8)
+    } else if b >= 'A' && b <= 'F' {
+        .Some(b - 'A' + 10u8)
+    } else {
+        .None
+    }
+}
+
+fn hex_byte(value: str) -> Option<u8> {
+    if value.len() != 2 {
+        return .None
+    }
+    let hi = hex_nibble(value.byte(0u64))?
+    let lo = hex_nibble(value.byte(1u64))?
+    .Some(hi * 16u8 + lo)
+}
+
+fn parse_hex_color(value: str) -> Option<Color> {
+    if value.len() != 6 {
+        return .None
+    }
+    let r = hex_byte(value[0u64..2u64])?
+    let g = hex_byte(value[2u64..4u64])?
+    let b = hex_byte(value[4u64..6u64])?
+    .Some(Color.rgb(r, g, b))
+}
+
+fn percentage(value: str) -> u8 {
+    match parse_f32(value) {
+        .Some(raw) => {
+            let scaled = clamp_f32(raw / 100_000.0 * 255.0, 0.0, 255.0)
+            std.f32.round(scaled).to_u8()
+        },
+        .None => 0u8,
+    }
+}
+
+fn mix_toward(value: u8, target: u8, amount: f32) -> u8 {
+    let v: f32 = value.to_f32()
+    let t: f32 = target.to_f32()
+    let mixed = v + (t - v) * clamp_f32(amount, 0.0, 1.0)
+    clamp_f32(std.f32.round(mixed), 0.0, 255.0).to_u8()
+}
+
+fn rgb_to_hsl(color: Color) -> (f32, f32, f32) {
+    let r: f32 = color.r.to_f32() / 255.0
+    let g: f32 = color.g.to_f32() / 255.0
+    let b: f32 = color.b.to_f32() / 255.0
+    let max = std.f32.max(r, std.f32.max(g, b))
+    let min = std.f32.min(r, std.f32.min(g, b))
+    let luminance = (max + min) / 2.0
+
+    if std.f32.abs(max - min) < 0.000_001 {
+        return (0.0, 0.0, luminance)
+    }
+
+    let delta = max - min
+    let saturation = if luminance > 0.5 {
+        delta / (2.0 - max - min)
+    } else {
+        delta / (max + min)
+    }
+    let hue = if max == r {
+        ((g - b) / delta + if g < b { 6.0 } else { 0.0 }) / 6.0
+    } else if max == g {
+        ((b - r) / delta + 2.0) / 6.0
+    } else {
+        ((r - g) / delta + 4.0) / 6.0
+    }
+
+    (hue, saturation, luminance)
+}
+
+fn hue_to_rgb(p: f32, q: f32, t: f32) -> f32 {
+    let tt = t
+    if tt < 0.0 {
+        tt += 1.0
+    }
+    if tt > 1.0 {
+        tt -= 1.0
+    }
+    if tt < 1.0 / 6.0 {
+        p + (q - p) * 6.0 * tt
+    } else if tt < 0.5 {
+        q
+    } else if tt < 2.0 / 3.0 {
+        p + (q - p) * (2.0 / 3.0 - tt) * 6.0
+    } else {
+        p
+    }
+}
+
+fn hsl_to_rgb(hue: f32, saturation: f32, luminance: f32) -> (u8, u8, u8) {
+    if std.f32.abs(saturation) < 0.000_001 {
+        let value = clamp_f32(std.f32.round(luminance * 255.0), 0.0, 255.0).to_u8()
+        return (value, value, value)
+    }
+
+    let q = if luminance < 0.5 {
+        luminance * (1.0 + saturation)
+    } else {
+        luminance + saturation - luminance * saturation
+    }
+    let p = 2.0 * luminance - q
+
+    (
+        clamp_f32(std.f32.round(hue_to_rgb(p, q, hue + 1.0 / 3.0) * 255.0), 0.0, 255.0).to_u8(),
+        clamp_f32(std.f32.round(hue_to_rgb(p, q, hue) * 255.0), 0.0, 255.0).to_u8(),
+        clamp_f32(std.f32.round(hue_to_rgb(p, q, hue - 1.0 / 3.0) * 255.0), 0.0, 255.0).to_u8(),
+    )
+}
+
+fn adjust_luminance(color: Color, multiplier: f32, offset: f32) -> Color {
+    let (hue, saturation, luminance) = rgb_to_hsl(color)
+    let adjusted = clamp_f32(luminance * multiplier + offset, 0.0, 1.0)
+    let (r, g, b) = hsl_to_rgb(hue, saturation, adjusted)
+
+    Color { r, g, b, a: color.a }
+}
+
+fn preset_color(name: str) -> Option<Color> {
+    if name == "black" {
+        .Some(Color.rgb(0u8, 0u8, 0u8))
+    } else if name == "white" {
+        .Some(Color.rgb(255u8, 255u8, 255u8))
+    } else if name == "red" {
+        .Some(Color.rgb(255u8, 0u8, 0u8))
+    } else if name == "green" {
+        .Some(Color.rgb(0u8, 128u8, 0u8))
+    } else if name == "blue" {
+        .Some(Color.rgb(0u8, 0u8, 255u8))
+    } else if name == "yellow" {
+        .Some(Color.rgb(255u8, 255u8, 0u8))
+    } else if name == "gray" || name == "grey" {
+        .Some(Color.rgb(128u8, 128u8, 128u8))
+    } else if name == "darkGray" || name == "darkGrey" {
+        .Some(Color.rgb(169u8, 169u8, 169u8))
+    } else if name == "lightGray" || name == "lightGrey" {
+        .Some(Color.rgb(211u8, 211u8, 211u8))
+    } else if name == "orange" {
+        .Some(Color.rgb(255u8, 165u8, 0u8))
+    } else if name == "purple" {
+        .Some(Color.rgb(128u8, 0u8, 128u8))
+    } else if name == "cyan" {
+        .Some(Color.rgb(0u8, 255u8, 255u8))
+    } else if name == "magenta" {
+        .Some(Color.rgb(255u8, 0u8, 255u8))
+    } else if name == "brown" {
+        .Some(Color.rgb(165u8, 42u8, 42u8))
+    } else if name == "pink" {
+        .Some(Color.rgb(255u8, 192u8, 203u8))
+    } else if name == "navy" {
+        .Some(Color.rgb(0u8, 0u8, 128u8))
+    } else if name == "teal" {
+        .Some(Color.rgb(0u8, 128u8, 128u8))
+    } else if name == "olive" {
+        .Some(Color.rgb(128u8, 128u8, 0u8))
+    } else if name == "maroon" {
+        .Some(Color.rgb(128u8, 0u8, 0u8))
+    } else if name == "silver" {
+        .Some(Color.rgb(192u8, 192u8, 192u8))
+    } else {
+        .None
+    }
+}
+
+pub fn parse_color_node(dom: Dom, node: u32, theme: Theme, map: ColorMap) -> Option<Color> {
+    let name = dom.name(node)
+    let base: Color = if name == "srgbClr" {
+        match dom.attr(node, "val") {
+            .Some(value) => parse_hex_color(value)?,
+            .None => return .None,
+        }
+    } else if name == "sysClr" {
+        match dom.attr(node, "lastClr") {
+            .Some(value) => parse_hex_color(value)?,
+            .None => return .None,
+        }
+    } else if name == "schemeClr" {
+        let value = dom.attr(node, "val") ?? return .None
+        let index = map.index(value) ?? return .None
+        theme.colors[index.to_u64()]
+    } else if name == "prstClr" {
+        match dom.attr(node, "val") {
+            .Some(value) => preset_color(value)?,
+            .None => return .None,
+        }
+    } else if name == "scrgbClr" {
+        let r = percentage(dom.attr(node, "r") ?? return .None)
+        let g = percentage(dom.attr(node, "g") ?? return .None)
+        let b = percentage(dom.attr(node, "b") ?? return .None)
+        Color.rgb(r, g, b)
+    } else {
+        return .None
+    }
+
+    let color = base
+    let children = dom.all_children(node)
+
+    for modifier in children {
+        let value = match dom.attr(modifier, "val") {
+            .Some(text) => match parse_f32(text) {
+                .Some(v) => v / 100_000.0,
+                .None => continue,
+            },
+            .None => continue,
+        }
+        let modifier_name = dom.name(modifier)
+        if modifier_name == "alpha" {
+            color.a *= clamp_f32(value, 0.0, 1.0)
+        } else if modifier_name == "lumMod" {
+            let next = adjust_luminance(color, value, 0.0)
+            color.r = next.r
+            color.g = next.g
+            color.b = next.b
+        } else if modifier_name == "lumOff" {
+            let next = adjust_luminance(color, 1.0, value)
+            color.r = next.r
+            color.g = next.g
+            color.b = next.b
+        } else if modifier_name == "tint" {
+            color.r = mix_toward(color.r, 255u8, value)
+            color.g = mix_toward(color.g, 255u8, value)
+            color.b = mix_toward(color.b, 255u8, value)
+        } else if modifier_name == "shade" {
+            color.r = mix_toward(color.r, 0u8, value)
+            color.g = mix_toward(color.g, 0u8, value)
+            color.b = mix_toward(color.b, 0u8, value)
+        }
+    }
+
+    .Some(color)
+}
+
+pub fn parse_fill_element(dom: Dom, node: u32, theme: Theme, map: ColorMap) -> Option<Color> {
+    let name = dom.name(node)
+    if name == "solidFill" {
+        let children = dom.all_children(node)
+        if children.len() == 0 {
+            return .None
+        }
+        return parse_color_node(dom, children[0], theme, map)
+    }
+
+    if name == "gradFill" {
+        let names: [str; 5] = ["srgbClr", "schemeClr", "sysClr", "scrgbClr", "prstClr"]
+        for target in names {
+            match dom.descendant(node, target) {
+                .Some(color_node) => return parse_color_node(dom, color_node, theme, map),
+                .None => {},
+            }
+        }
+    }
+
+    .None
+}
+
+pub fn parse_fill_children(dom: Dom, node: u32, theme: Theme, map: ColorMap) -> Option<Color> {
+    let children = dom.all_children(node)
+    for child in children {
+        let name = dom.name(child)
+        if name == "solidFill" || name == "gradFill" || name == "noFill" {
+            return parse_fill_element(dom, child, theme, map)
+        }
+    }
+    .None
+}
+
+pub fn parse_theme(dom: Dom, root: u32) -> Theme {
+    let theme = Theme.default()
+    let scheme_names: [str; 12] = [
+        "dk1", "lt1", "dk2", "lt2", "accent1", "accent2", "accent3", "accent4", "accent5",
+        "accent6", "hlink", "folHlink",
+    ]
+
+    match dom.descendant(root, "clrScheme") {
+        .Some(scheme) => {
+            let index: u64 = 0
+            while index < 12 {
+                let slot_name = scheme_names[index]
+                match dom.child(scheme, slot_name) {
+                    .Some(slot) => {
+                        let children = dom.all_children(slot)
+                        if children.len() > 0 {
+                            match parse_color_node(dom, children[0], theme, ColorMap.default()) {
+                                .Some(color) => theme.colors[index] = color,
+                                .None => {},
+                            }
+                        }
+                    },
+                    .None => {},
+                }
+                index += 1
+            }
+        },
+        .None => {},
+    }
+
+    match dom.descendant(root, "fontScheme") {
+        .Some(fonts) => {
+            match dom.child(fonts, "majorFont") {
+                .Some(major) => {
+                    match dom.child(major, "latin") {
+                        .Some(latin) => {
+                            match dom.attr(latin, "typeface") {
+                                .Some(typeface) => theme.major_font = typeface,
+                                .None => {},
+                            }
+                        },
+                        .None => {},
+                    }
+                },
+                .None => {},
+            }
+            match dom.child(fonts, "minorFont") {
+                .Some(minor) => {
+                    match dom.child(minor, "latin") {
+                        .Some(latin) => {
+                            match dom.attr(latin, "typeface") {
+                                .Some(typeface) => theme.minor_font = typeface,
+                                .None => {},
+                            }
+                        },
+                        .None => {},
+                    }
+                },
+                .None => {},
+            }
+        },
+        .None => {},
+    }
+
+    theme
+}

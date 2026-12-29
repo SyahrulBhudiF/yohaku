@@ -1,0 +1,422 @@
+namespace document_core;
+
+fn zip_options() -> zip.Options {
+    zip.Options {
+        max_entries: zip.DEFAULT_MAX_ENTRIES,
+        max_archive_bytes: 268_435_456u64,
+        max_entry_bytes: 64_000_000u64,
+        max_inflated_bytes: 256_000_000u64,
+        max_inflate_bytes: 64_000_000u64,
+    }
+}
+
+fn trim_bytes(value: [u8]) -> [u8] {
+    let start: u64 = 0u64
+    let end: u64 = value.len
+    while start < end && (value[start] == 0x20u8 || value[start] == 0x09u8 || value[start] == 0x0au8 || value[start] == 0x0du8) {
+        start += 1u64
+    }
+    while end > start && (value[end - 1u64] == 0x20u8 || value[end - 1u64] == 0x09u8 || value[end - 1u64] == 0x0au8 || value[end - 1u64] == 0x0du8) {
+        end -= 1u64
+    }
+    value[start..end]
+}
+
+fn needs_markdown_escape(b: u8) -> bool {
+    b == 0x5cu8 || b == 0x60u8 || b == 0x2au8 || b == 0x5fu8
+        || b == 0x7bu8 || b == 0x7du8 || b == 0x5bu8 || b == 0x5du8 || b == 0x7cu8
+}
+
+fn is_space_or_tab(b: u8) -> bool {
+    b == 0x20u8 || b == 0x09u8
+}
+
+fn is_marker_line(escaped: [u8], at: u64) -> bool {
+    let n: u64 = escaped.len
+    if at >= n {
+        return false
+    }
+    let first: u8 = escaped[at]
+    if first == 0x23u8 {
+        let count: u64 = 0u64
+        let i: u64 = at
+        while i < n && escaped[i] == 0x23u8 && count < 7u64 {
+            count += 1u64
+            i += 1u64
+        }
+        if count >= 1u64 && count <= 6u64 && i < n && is_space_or_tab(escaped[i]) {
+            return true
+        }
+    }
+    if first == 0x3eu8 && at + 1u64 < n && is_space_or_tab(escaped[at + 1u64]) {
+        return true
+    }
+    if (first == 0x2du8 || first == 0x2bu8) && at + 1u64 < n && is_space_or_tab(escaped[at + 1u64]) {
+        return true
+    }
+    if first >= 0x30u8 && first <= 0x39u8 {
+        let i: u64 = at
+        while i < n && escaped[i] >= 0x30u8 && escaped[i] <= 0x39u8 {
+            i += 1u64
+        }
+        if i < n && (escaped[i] == 0x2eu8 || escaped[i] == 0x29u8) && i + 1u64 < n && is_space_or_tab(escaped[i + 1u64]) {
+            return true
+        }
+    }
+    false
+}
+
+pub fn escape_markdown(mut out: Vec<u8>, value: [u8]) {
+    let escaped: Vec<u8> = Vec.with_capacity(value.len + 16u64)
+    let i: u64 = 0u64
+    while i < value.len {
+        let b: u8 = value[i]
+        if needs_markdown_escape(b) {
+            escaped.push(0x5cu8)
+        }
+        escaped.push(b)
+        i += 1u64
+    }
+
+    let bytes: [u8] = escaped.view_of()
+    let at: u64 = 0u64
+    let line_start: bool = true
+    while at < bytes.len {
+        let b: u8 = bytes[at]
+        if line_start {
+            let mut_pos: u64 = at
+            while mut_pos < bytes.len && is_space_or_tab(bytes[mut_pos]) {
+                out.push(bytes[mut_pos])
+                mut_pos += 1u64
+            }
+            if mut_pos < bytes.len && is_marker_line(bytes, mut_pos) {
+                out.push(0x5cu8)
+            }
+            line_start = false
+            at = mut_pos
+            continue
+        }
+        out.push(b)
+        if b == 0x0au8 {
+            line_start = true
+        }
+        at += 1u64
+    }
+}
+
+fn ascii_lower(bytes: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(bytes.len)
+    let i: u64 = 0u64
+    while i < bytes.len {
+        let b: u8 = bytes[i]
+        if b >= 0x41u8 && b <= 0x5au8 {
+            out.push(b + 32u8)
+        } else {
+            out.push(b)
+        }
+        i += 1u64
+    }
+    out
+}
+
+fn contains_bytes(haystack: [u8], needle: [u8]) -> bool {
+    if needle.len == 0u64 || needle.len > haystack.len {
+        return false
+    }
+    let i: u64 = 0u64
+    while i + needle.len <= haystack.len {
+        if std.bytes.eq(haystack[i..i + needle.len], needle) {
+            return true
+        }
+        i += 1u64
+    }
+    false
+}
+
+fn attr_is_false(dom: Dom, node: u32) -> bool {
+    match dom.attr(node, "val") {
+        .Some(value) => value == "0" || value == "false",
+        .None => false,
+    }
+}
+
+fn child_named(dom: Dom, parent: u32, name: str) -> Option<u32> {
+    dom.child(parent, name)
+}
+
+fn run_is_bold(dom: Dom, rpr: u32) -> bool {
+    match child_named(dom, rpr, "b") {
+        .Some(node) => !attr_is_false(dom, node),
+        .None => false,
+    }
+}
+
+fn run_is_italic(dom: Dom, rpr: u32) -> bool {
+    match child_named(dom, rpr, "i") {
+        .Some(node) => !attr_is_false(dom, node),
+        .None => false,
+    }
+}
+
+fn run_is_code(dom: Dom, rpr: u32) -> bool {
+    match child_named(dom, rpr, "rFonts") {
+        .Some(node) => {
+            let face = dom.attr(node, "ascii") ?? dom.attr(node, "hAnsi") ?? ""
+            let lower = ascii_lower(face)
+            contains_bytes(lower.view_of(), b"consolas") || contains_bytes(lower.view_of(), b"courier")
+        },
+        .None => false,
+    }
+}
+
+fn markdown_for_run(dom: Dom, run: u32, mut out: Vec<u8>) {
+    let rpr: Option<u32> = child_named(dom, run, "rPr")
+    let mut_text: Vec<u8> = Vec.new()
+    let children = dom.all_children(run)
+    for child in children {
+        let name = dom.name(child)
+        if name == "t" {
+            let text = dom.text(child)
+            mut_text.push_str(text)
+        } else if name == "tab" {
+            mut_text.push(0x09u8)
+        } else if name == "br" {
+            mut_text.push(0x0au8)
+        }
+    }
+    if mut_text.len() == 0u64 {
+        return
+    }
+
+    let escaped: Vec<u8> = Vec.with_capacity(mut_text.len() + 16u64)
+    escape_markdown(mut escaped, mut_text.view_of())
+
+    let bold: bool = match rpr {
+        .Some(node) => run_is_bold(dom, node),
+        .None => false,
+    }
+    let italics: bool = match rpr {
+        .Some(node) => run_is_italic(dom, node),
+        .None => false,
+    }
+    let code: bool = match rpr {
+        .Some(node) => run_is_code(dom, node),
+        .None => false,
+    }
+
+    if code {
+        out.push(0x60u8)
+        out.push_bytes(escaped.view_of())
+        out.push(0x60u8)
+    } else if bold && italics {
+        out.push_str("***")
+        out.push_bytes(escaped.view_of())
+        out.push_str("***")
+    } else if bold {
+        out.push_str("**")
+        out.push_bytes(escaped.view_of())
+        out.push_str("**")
+    } else if italics {
+        out.push(0x2au8)
+        out.push_bytes(escaped.view_of())
+        out.push(0x2au8)
+    } else {
+        out.push_bytes(escaped.view_of())
+    }
+}
+
+fn heading_level(dom: Dom, ppr: u32) -> u64 {
+    match child_named(dom, ppr, "pStyle") {
+        .Some(node) => match dom.attr(node, "val") {
+            .Some(value) => {
+                let bytes: [u8] = value
+                if bytes.len >= 8u64 {
+                    let prefix_ok = std.bytes.eq(bytes[0..7], b"Heading") || std.bytes.eq(bytes[0..7], b"heading")
+                    if prefix_ok {
+                        let digit: u8 = bytes[7]
+                        if digit >= 0x31u8 && digit <= 0x36u8 {
+                            return (digit - 0x30u8).to_u64()
+                        }
+                    }
+                }
+                0u64
+            },
+            .None => 0u64,
+        },
+        .None => 0u64,
+    }
+}
+
+fn markdown_for_paragraph(dom: Dom, paragraph: u32) -> Vec<u8> {
+    let body: Vec<u8> = Vec.new()
+    let runs = dom.descendants_named(paragraph, "r")
+    for run in runs {
+        markdown_for_run(dom, run, mut body)
+    }
+    let trimmed = trim_bytes(body.view_of())
+    if trimmed.len == 0u64 {
+        return Vec.new()
+    }
+
+    let ppr: Option<u32> = child_named(dom, paragraph, "pPr")
+    let level: u64 = match ppr {
+        .Some(node) => heading_level(dom, node),
+        .None => 0u64,
+    }
+    let is_list: bool = match ppr {
+        .Some(node) => child_named(dom, node, "numPr") is .Some(_),
+        .None => false,
+    }
+
+    let out: Vec<u8> = Vec.with_capacity(trimmed.len + 8u64)
+    if level > 0u64 {
+        let i: u64 = 0u64
+        while i < level {
+            out.push(0x23u8)
+            i += 1u64
+        }
+        out.push(0x20u8)
+        out.push_bytes(trimmed)
+    } else if is_list {
+        out.push_str("- ")
+        out.push_bytes(trimmed)
+    } else {
+        out.push_bytes(trimmed)
+    }
+    out
+}
+
+fn markdown_for_table(dom: Dom, table: u32) -> Vec<u8> {
+    let cells: Vec<Vec<u8>> = Vec.new()
+    let row_lengths: Vec<u64> = Vec.new()
+    let width: u64 = 0u64
+    let rows = dom.children(table, "tr")
+    for row in rows {
+        let cell_nodes = dom.children(row, "tc")
+        let cell_count: u64 = cell_nodes.len()
+        for cell in cell_nodes {
+            let cell_text: Vec<u8> = Vec.new()
+            let paragraphs = dom.descendants_named(cell, "p")
+            for paragraph in paragraphs {
+                let markdown = markdown_for_paragraph(dom, paragraph)
+                if markdown.len() > 0u64 {
+                    if cell_text.len() > 0u64 {
+                        cell_text.push(0x20u8)
+                    }
+                    cell_text.push_bytes(markdown.view_of())
+                }
+            }
+            cells.push(cell_text)
+        }
+        row_lengths.push(cell_count)
+        if cell_count > width {
+            width = cell_count
+        }
+    }
+
+    if row_lengths.len() == 0u64 {
+        return Vec.new()
+    }
+
+    if width == 0u64 {
+        return Vec.new()
+    }
+
+    let out: Vec<u8> = Vec.new()
+    let cell_cursor: u64 = 0u64
+    let row_index: u64 = 0u64
+    for length in row_lengths {
+        if row_index > 0u64 {
+            out.push(0x0au8)
+        }
+        out.push_str("| ")
+        let col: u64 = 0u64
+        while col < width {
+            if col > 0u64 {
+                out.push_str(" | ")
+            }
+            if col < length {
+                out.push_bytes(cells[cell_cursor + col].view_of())
+            }
+            col += 1u64
+        }
+        out.push_str(" |")
+        if row_index == 0u64 {
+            out.push(0x0au8)
+            out.push_str("| ")
+            col = 0u64
+            while col < width {
+                if col > 0u64 {
+                    out.push_str(" | ")
+                }
+                out.push_str("---")
+                col += 1u64
+            }
+            out.push_str(" |")
+        }
+        cell_cursor += length
+        row_index += 1u64
+    }
+    out
+}
+
+@overflow(wrap)
+pub fn extract_markdown(data: [u8]) -> Vec<u8> fails { Error } {
+    let archive = try {
+        zip.Archive.from_bytes(data)?
+    } catch {
+        _ => fail .InvalidDocx,
+    }
+    let opts = zip_options()
+    if !has_part(archive, "word/document.xml") {
+        fail .InvalidDocx
+    }
+    let document = try {
+        zip.Archive.bytes(archive, "word/document.xml", opts)?
+    } catch {
+        zip.Error.EntryTooLarge { .. } => return Vec.new(),
+        zip.Error.InflatedTooLarge { .. } => return Vec.new(),
+        zip.Error.AggregateTooLarge { .. } => return Vec.new(),
+        zip.Error.Missing => fail .InvalidDocx,
+        zip.Error.Truncated => fail .InvalidDocx,
+        zip.Error.Malformed => fail .InvalidDocx,
+        zip.Error.InvalidName { .. } => fail .InvalidDocx,
+        zip.Error.DuplicateEntry => fail .InvalidDocx,
+        zip.Error.Overlap => fail .InvalidDocx,
+        zip.Error.Unsupported { .. } => fail .InvalidDocx,
+        zip.Error.TooManyEntries { .. } => fail .InvalidDocx,
+        zip.Error.ArchiveTooLarge { .. } => fail .TooLarge,
+        zip.Error.SizeMismatch => fail .InvalidDocx,
+        zip.Error.CrcMismatch => fail .InvalidDocx,
+    }
+
+    let dom = Dom.parse(document)?
+    let body = match dom.child(dom.root(), "body") {
+        .Some(node) => node,
+        .None => return Vec.new(),
+    }
+
+    let out: Vec<u8> = Vec.new()
+    let blocks = dom.all_children(body)
+    for block in blocks {
+        let name = dom.name(block)
+        let markdown: Vec<u8> = if name == "tbl" {
+            markdown_for_table(dom, block)
+        } else if name == "p" {
+            markdown_for_paragraph(dom, block)
+        } else {
+            Vec.new()
+        }
+        if markdown.len() > 0u64 {
+            if out.len() > 0u64 {
+                out.push_str("\n\n")
+            }
+            out.push_bytes(markdown.view_of())
+        }
+    }
+    out
+}
+
+fn has_part(archive: zip.Archive, path: str) -> bool {
+    zip.Archive.find(archive, path) is .Some(_)
+}

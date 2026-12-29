@@ -1,0 +1,338 @@
+namespace xlsx_pdf_core;
+
+priv fn winansi_byte(cp: u32) -> u8 {
+    if cp <= 0x7f {
+        return cp.to_u8()
+    }
+    if cp >= 0xa0 && cp <= 0xff {
+        return cp.to_u8()
+    }
+
+    match cp {
+        0x20ac => 0x80,
+        0x201a => 0x82,
+        0x0192 => 0x83,
+        0x201e => 0x84,
+        0x2026 => 0x85,
+        0x2020 => 0x86,
+        0x2021 => 0x87,
+        0x02c6 => 0x88,
+        0x2030 => 0x89,
+        0x0160 => 0x8a,
+        0x2039 => 0x8b,
+        0x0152 => 0x8c,
+        0x017d => 0x8e,
+        0x2018 => 0x91,
+        0x2019 => 0x92,
+        0x201c => 0x93,
+        0x201d => 0x94,
+        0x2022 => 0x95,
+        0x2013 => 0x96,
+        0x2014 => 0x97,
+        0x02dc => 0x98,
+        0x2122 => 0x99,
+        0x0161 => 0x9a,
+        0x203a => 0x9b,
+        0x0153 => 0x9c,
+        0x017e => 0x9e,
+        0x0178 => 0x9f,
+        _ => '?',
+    }
+}
+
+priv fn push_pdf_string(mut out: std.bytes.Bytes, text: str) {
+    out.push_byte('(')
+
+    for cp in text.chars() {
+        let b: u8 = winansi_byte(cp)
+        if b == '(' || b == ')' || b == '\\' {
+            out.push_byte('\\')
+        }
+        out.push_byte(b)
+    }
+
+    out.push_byte(')')
+}
+
+priv fn truncate_for_width(text: str, width: f32, font_size: f32) -> str {
+    let raw: f32 = (width - 4.0) / (font_size * 0.52)
+    let max_chars: u64 = if raw < 1.0 { 1u64 } else { raw.to_u64() }
+
+    if std.text.char_count(text) <= max_chars {
+        return text.clone()
+    }
+
+    let out: str = ""
+    let limit: u64 = if max_chars > 2 { max_chars - 2 } else { 0 }
+    let count: u64 = 0
+
+    for cp in text.chars() {
+        if count >= limit {
+            break
+        }
+        out.push_char(std.text.Char(cp))
+        count += 1
+    }
+
+    out.push("..")
+    out
+}
+
+priv fn push_num(mut out: std.bytes.Bytes, x: f32) {
+    let s: str = ""
+    std.text.push_f32_shortest(mut s, x)
+    out.push_str(s)
+}
+
+priv fn begin_obj(mut out: std.bytes.Bytes, mut offsets: Vec<u64>, id: u32) {
+    offsets[id.to_u64()] = out.len()
+    out.push_u64(id.to_u64())
+    out.push_str(" 0 obj\n")
+}
+
+priv fn end_obj(mut out: std.bytes.Bytes) {
+    out.push_str("endobj\n")
+}
+
+@overflow(wrap)
+priv fn push_text(mut content: std.bytes.Bytes, x: f32, y: f32, text: str) {
+    content.push_str("1 0 0 1 ")
+    push_num(mut content, x)
+    content.push_byte(' ')
+    push_num(mut content, y)
+    content.push_str(" Tm\n")
+    push_pdf_string(mut content, text)
+    content.push_str(" Tj\n")
+}
+
+@overflow(wrap)
+priv fn render_page_content(
+    sheet: SheetData,
+    layout: SheetLayout,
+    page_index: u64,
+    start: u64,
+    end: u64,
+    format: PageFormat,
+) -> std.bytes.Bytes {
+    let content = std.bytes.Bytes.with_capacity(4096)
+    let table_top: f32 = format.height - TABLE_OFFSET
+    let title_y: f32 = format.height - TITLE_OFFSET
+    let data_start: u64 = sheet.data_start()
+    let data_rows: u64 = sheet.data_rows()
+
+    content.push_str("0.08 0.09 0.11 rg\n")
+
+    if sheet.has_header {
+        content.push_str("0.94 0.95 0.97 rg\n")
+        push_num(mut content, MARGIN)
+        content.push_byte(' ')
+        push_num(mut content, table_top - 3.0)
+        content.push_byte(' ')
+        push_num(mut content, layout.table_width)
+        content.push_byte(' ')
+        push_num(mut content, layout.row_height)
+        content.push_str(" re f\n")
+        content.push_str("0.08 0.09 0.11 rg\n0.78 0.79 0.82 RG\n0.5 w\n")
+        push_num(mut content, MARGIN)
+        content.push_byte(' ')
+        push_num(mut content, table_top - 3.0)
+        content.push_str(" m\n")
+        push_num(mut content, MARGIN + layout.table_width)
+        content.push_byte(' ')
+        push_num(mut content, table_top - 3.0)
+        content.push_str(" l S\n")
+    }
+
+    content.push_str("BT\n")
+    content.push_str("/F2 9 Tf\n")
+
+    let title: str = if page_index == 0 {
+        "${sheet.name} · ${data_rows} rows"
+    } else {
+        "${sheet.name} · continued"
+    }
+    let title_cut = truncate_for_width(title, format.width - MARGIN * 2.0, 9.0)
+
+    push_text(mut content, MARGIN, title_y, title_cut)
+
+    if sheet.has_header {
+        content.push_str("/F2 ")
+        push_num(mut content, layout.font_size)
+        content.push_str(" Tf\n")
+
+        let column: u64 = 0
+        while column < sheet.cols {
+            let text = sheet.cell(0, column)
+
+            if text.len > 0 {
+                let cut = truncate_for_width(text, layout.widths[column], layout.font_size)
+                push_text(mut content, layout.x_offsets[column], table_top, cut)
+            }
+
+            column += 1
+        }
+    }
+
+    content.push_str("/F1 ")
+    push_num(mut content, layout.font_size)
+    content.push_str(" Tf\n")
+
+    let row_index: u64 = start
+    while row_index < end {
+        let sheet_row: u64 = data_start + row_index
+        let offset_rows: u64 = row_index - start
+        let y: f32 = if sheet.has_header {
+            table_top - layout.row_height * (offset_rows.to_f32() + 1.0)
+        } else {
+            table_top - layout.row_height * offset_rows.to_f32()
+        }
+        let column: u64 = 0
+
+        while column < sheet.cols {
+            let text = sheet.cell(sheet_row, column)
+
+            if text.len > 0 {
+                let cut = truncate_for_width(text, layout.widths[column], layout.font_size)
+                push_text(mut content, layout.x_offsets[column], y, cut)
+            }
+
+            column += 1
+        }
+
+        row_index += 1
+    }
+
+    content.push_str("ET\n")
+    content
+}
+
+@overflow(wrap)
+pub fn render_pdf(sheets: Vec<SheetData>, format: PageFormat) -> Vec<u8> fails { Error } {
+    let layouts: Vec<SheetLayout> = Vec.with_capacity(sheets.len())
+
+    for sheet in sheets {
+        layouts.push(layout_sheet(sheet, format))
+    }
+
+    let total_pages: u64 = 0
+
+    for layout in layouts {
+        total_pages += layout.pages
+    }
+
+    if total_pages > MAX_PAGES {
+        fail .TooManyPages
+    }
+
+    let total_ids: u64 = 5 + total_pages * 2
+    let offsets: Vec<u64> = Vec.filled(total_ids, 0u64)
+    let out = std.bytes.Bytes.with_capacity(65536)
+
+    out.push_str("%PDF-1.7\n")
+    out.push_bytes([37u8, 226, 227, 207, 211, 10])
+
+    begin_obj(mut out, mut offsets, 1u32)
+    out.push_str("<< /Type /Catalog /Pages 2 0 R >>\n")
+    end_obj(mut out)
+
+    begin_obj(mut out, mut offsets, 3u32)
+    out.push_str(
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>\n",
+    )
+    end_obj(mut out)
+
+    begin_obj(mut out, mut offsets, 4u32)
+    out.push_str(
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>\n",
+    )
+    end_obj(mut out)
+
+    let page_ids: Vec<u32> = Vec.with_capacity(total_pages)
+    let next_id: u32 = 5
+    let sheet_index: u64 = 0
+
+    while sheet_index < sheets.len() {
+        let sheet = sheets[sheet_index]
+        let layout = layouts[sheet_index]
+        let data_start: u64 = sheet.data_start()
+        let data_rows: u64 = sheet.data_rows()
+        let _ = data_start
+        let page_index: u64 = 0
+
+        while page_index < layout.pages {
+            let page_id: u32 = next_id
+            let content_id: u32 = next_id + 1
+            next_id += 2
+            page_ids.push(page_id)
+
+            let start: u64 = page_index * layout.data_per_page
+            let end_raw: u64 = start + layout.data_per_page
+            let end: u64 = if end_raw < data_rows { end_raw } else { data_rows }
+            let content = render_page_content(sheet, layout, page_index, start, end, format)
+            let encoded = std.compress.deflate.deflate_zlib_level(content.view_of(), 1u8)
+
+            begin_obj(mut out, mut offsets, page_id)
+            out.push_str("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ")
+            push_num(mut out, format.width)
+            out.push_byte(' ')
+            push_num(mut out, format.height)
+            out.push_str("] /Contents ")
+            out.push_u64(content_id.to_u64())
+            out.push_str(" 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> >>\n")
+            end_obj(mut out)
+
+            begin_obj(mut out, mut offsets, content_id)
+            out.push_str("<< /Filter /FlateDecode /Length ")
+            out.push_u64(encoded.len())
+            out.push_str(" >>\nstream\n")
+            out.push_bytes(encoded.view_of())
+            out.push_str("\nendstream\nendobj\n")
+
+            page_index += 1
+        }
+
+        sheet_index += 1
+    }
+
+    begin_obj(mut out, mut offsets, 2u32)
+    out.push_str("<< /Type /Pages /Kids [")
+
+    for page_id in page_ids {
+        out.push_u64(page_id.to_u64())
+        out.push_str(" 0 R ")
+    }
+
+    out.push_str("] /Count ")
+    out.push_u64(total_pages)
+    out.push_str(" >>\n")
+    end_obj(mut out)
+
+    let xref_at: u64 = out.len()
+
+    out.push_str("xref\n0 ")
+    out.push_u64(total_ids)
+    out.push_str("\n0000000000 65535 f \n")
+
+    let id: u64 = 1
+    while id < total_ids {
+        let padded: str = ""
+        std.text.push_u64_pad_start(mut padded, offsets[id], 10u64, std.text.Char(48u32))
+        out.push_str(padded)
+        out.push_str(" 00000 n \n")
+        id += 1
+    }
+
+    out.push_str("trailer\n<< /Size ")
+    out.push_u64(total_ids)
+    out.push_str(" /Root 1 0 R >>\nstartxref\n")
+    out.push_u64(xref_at)
+    out.push_str("\n%%EOF\n")
+
+    out.into_vec()
+}
+
+pub fn convert(data: [u8], page_size: [u8], orientation: [u8]) -> Vec<u8> fails { Error } {
+    let format = page_format(page_size, orientation)?
+    let sheets = parse_workbook(data)?
+    render_pdf(sheets, format)?
+}

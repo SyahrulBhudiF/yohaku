@@ -1,13 +1,16 @@
 import * as XLSX from "xlsx"
 import { unzipSync, strFromU8 } from "fflate"
 import { PDFDocument, StandardFonts } from "pdf-lib"
-import { describe, expect, it, vi } from "vitest"
+import { beforeAll, describe, expect, it, vi } from "vitest"
 
 import { convertPdfToExcel } from "@/features/pdf-to-excel/process"
 import { createExcelBlob } from "@/features/pdf-to-excel/workbook"
 import { createWordBlob } from "@/features/pdf-to-word/document"
 import { convertPdfToWord } from "@/features/pdf-to-word/process"
 import type { ExtractedPdfText } from "@/libs/utils/pdf/extract-text-rows"
+import { initTabularCore } from "../../support/tabular"
+
+beforeAll(initTabularCore)
 
 vi.mock("pdfjs-dist", () => import("pdfjs-dist/legacy/build/pdf.mjs"))
 vi.mock("pdfjs-dist/build/pdf.worker.min.mjs?url", () => ({
@@ -88,7 +91,7 @@ describe("PDF document exports", () => {
   })
 
   it("creates one worksheet per page and keeps inferred columns", async () => {
-    const blob = createExcelBlob(pages)
+    const blob = await createExcelBlob(pages)
     const workbook = XLSX.read(await blob.arrayBuffer(), { type: "array", cellStyles: true })
     const firstPage = workbook.Sheets["Page 1"]!
 

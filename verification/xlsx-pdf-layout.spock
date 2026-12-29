@@ -2,7 +2,7 @@
 // SheetData::data_rows in model.rs. Includes four supported page heights,
 // both font thresholds, zero and maximum columns, and row counts 0..151.
 // Header presence is independent, including for zero rows. Dimensions are
-// exact hundredths of a point, not Rust f32. No parsing, content, rendering,
+// exact hundredths of a point, not the implementation's f32. No parsing, content, rendering,
 // widths, cross-sheet limits, or runtime behavior is checked.
 struct State { page_height: Int, cols: Int, row_count: Int, header: Bool }
 

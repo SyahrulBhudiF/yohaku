@@ -1,0 +1,620 @@
+namespace gif_core;
+
+@derive(Copy)
+priv struct Frame {
+    left: u16
+    top: u16
+    width: u16
+    height: u16
+    disposal: u8
+    transparent: i32
+    delay_cs: u16
+    interlaced: bool
+    palette_offset: u32
+    palette_bytes: u32
+    min_code: u8
+    data_start: u64
+    data_end: u64
+}
+
+pub struct GifDecoder {
+    input: Vec<u8>
+    width: u64
+    height: u64
+    palettes: Vec<u8>
+    global_palette_bytes: u32
+    background_index: u8
+    has_global: bool
+    frames: Vec<Frame>
+    next_index: u64
+    canvas: Vec<u8>
+    previous: Vec<u8>
+    indexed: Vec<u8>
+    last_delay_cs: u32
+    finished: bool
+}
+
+priv fn skip_subblocks(input: [u8], start: u64) -> u64 fails { Error } {
+    let pos: u64 = start
+    loop {
+        if pos >= input.len() {
+            fail .InvalidGif
+        }
+
+        let size: u64 = input[pos].to_u64()
+        pos += 1u64
+
+        if size == 0u64 {
+            return pos
+        }
+
+        if pos + size > input.len() {
+            fail .InvalidGif
+        }
+
+        pos += size
+    }
+}
+
+@overflow(wrap)
+pub fn GifDecoder.new(data: [u8], max_frames: u32, max_pixels: u64) -> GifDecoder fails { Error } {
+    if data.len() < 13u64 || max_frames == 0u32 || max_pixels == 0u64 {
+        fail .InvalidGif
+    }
+
+    let input: Vec<u8> = Vec.with_capacity(data.len())
+    input.push_bytes(data)
+    let bytes: [u8] = input.view_of()
+
+    let is_gif87: bool = std.bytes.eq(bytes[0..6], b"GIF87a")
+    let is_gif89: bool = std.bytes.eq(bytes[0..6], b"GIF89a")
+    if !is_gif87 && !is_gif89 {
+        fail .InvalidGif
+    }
+
+    let width: u64 = std.bytes.load_u16_le(bytes, 6u64).to_u64()
+    let height: u64 = std.bytes.load_u16_le(bytes, 8u64).to_u64()
+
+    if width == 0u64 || height == 0u64 {
+        fail .InvalidDimensions
+    }
+
+    if width > std.u64.MAX / height {
+        fail .TooLarge
+    }
+
+    let pixels: u64 = width * height
+    if pixels > max_pixels {
+        fail .TooLarge
+    }
+
+    let packed: u8 = bytes[10]
+    let background_index: u8 = bytes[11]
+    let has_global: bool = (packed & 0x80u8) != 0u8
+    let palettes: Vec<u8> = Vec.with_capacity(2048u64)
+    let global_palette_bytes: u32 = 0u32
+    let offset: u64 = 13u64
+
+    if has_global {
+        let entries: u64 = 2u64 << (packed & 7u8).to_u64()
+        let table_bytes: u64 = entries * 3u64
+        if offset + table_bytes > bytes.len() {
+            fail .InvalidGif
+        }
+        palettes.push_bytes(bytes[offset..offset + table_bytes])
+        global_palette_bytes = table_bytes.to_u32()
+        offset += table_bytes
+    }
+
+    let frames: Vec<Frame> = Vec.new()
+    let pending_disposal: u8 = 0u8
+    let pending_transparent: i32 = -1i32
+    let pending_delay: u16 = 0u16
+    let has_disposal3: bool = false
+    let done: bool = false
+
+    while offset < bytes.len() && !done {
+        let marker: u8 = bytes[offset]
+
+        if marker == 0x3bu8 {
+            offset += 1u64
+            done = true
+        } else if marker == 0x21u8 {
+            if offset + 2u64 > bytes.len() {
+                fail .InvalidGif
+            }
+            let label: u8 = bytes[offset + 1u64]
+            offset += 2u64
+
+            if label == 0xf9u8 {
+                if offset + 5u64 > bytes.len() {
+                    fail .InvalidGif
+                }
+                let block_size: u64 = bytes[offset].to_u64()
+                if block_size != 4u64 {
+                    fail .InvalidGif
+                }
+                let gce_packed: u8 = bytes[offset + 1u64]
+                pending_disposal = (gce_packed >> 2u8) & 7u8
+                pending_delay = std.bytes.load_u16_le(bytes, offset + 2u64)
+                let transparent_index: u8 = bytes[offset + 4u64]
+                pending_transparent = if (gce_packed & 1u8) != 0u8 {
+                    transparent_index.to_i32()
+                } else {
+                    -1i32
+                }
+                offset += 5u64
+                offset = skip_subblocks(bytes, offset)?
+            } else {
+                offset = skip_subblocks(bytes, offset)?
+            }
+        } else if marker == 0x2cu8 {
+            if offset + 10u64 > bytes.len() {
+                fail .InvalidGif
+            }
+
+            let left: u16 = std.bytes.load_u16_le(bytes, offset + 1u64)
+            let top: u16 = std.bytes.load_u16_le(bytes, offset + 3u64)
+            let frame_width: u16 = std.bytes.load_u16_le(bytes, offset + 5u64)
+            let frame_height: u16 = std.bytes.load_u16_le(bytes, offset + 7u64)
+            let image_packed: u8 = bytes[offset + 9u64]
+            offset += 10u64
+
+            if frame_width == 0u16 || frame_height == 0u16 {
+                fail .InvalidGif
+            }
+
+            if frames.len() + 1u64 > max_frames.to_u64() {
+                fail .TooManyFrames
+            }
+
+            let fw: u64 = frame_width.to_u64()
+            let fh: u64 = frame_height.to_u64()
+            if fw > std.u64.MAX / fh {
+                fail .TooLarge
+            }
+            if fw * fh > max_pixels {
+                fail .TooLarge
+            }
+
+            let has_local: bool = (image_packed & 0x80u8) != 0u8
+            let interlaced: bool = (image_packed & 0x40u8) != 0u8
+            let palette_offset: u32 = 0u32
+            let palette_bytes: u32 = global_palette_bytes
+
+            if has_local {
+                let entries: u64 = 2u64 << (image_packed & 7u8).to_u64()
+                let table_bytes: u64 = entries * 3u64
+                if offset + table_bytes > bytes.len() {
+                    fail .InvalidGif
+                }
+                if palettes.len() + table_bytes > 16u64 * 1024u64 * 1024u64 {
+                    fail .TooLarge
+                }
+                palette_offset = palettes.len().to_u32()
+                palettes.push_bytes(bytes[offset..offset + table_bytes])
+                palette_bytes = table_bytes.to_u32()
+                offset += table_bytes
+            } else if !has_global {
+                palette_bytes = 0u32
+            }
+
+            if offset >= bytes.len() {
+                fail .InvalidGif
+            }
+            let min_code: u8 = bytes[offset]
+            if min_code < 2u8 || min_code > 8u8 {
+                fail .InvalidGif
+            }
+            offset += 1u64
+            let data_start: u64 = offset
+            offset = skip_subblocks(bytes, offset)?
+            let data_end: u64 = offset
+
+            frames.push(Frame {
+                left,
+                top,
+                width: frame_width,
+                height: frame_height,
+                disposal: pending_disposal,
+                transparent: pending_transparent,
+                delay_cs: pending_delay,
+                interlaced,
+                palette_offset,
+                palette_bytes,
+                min_code,
+                data_start,
+                data_end,
+            })
+
+            if pending_disposal == 3u8 {
+                has_disposal3 = true
+            }
+
+            pending_disposal = 0u8
+            pending_transparent = -1i32
+            pending_delay = 0u16
+        } else {
+            fail .InvalidGif
+        }
+    }
+
+    if frames.len() == 0u64 {
+        fail .InvalidGif
+    }
+
+    if pixels > max_pixels / frames.len() {
+        fail .TooLarge
+    }
+
+    let expected: u64 = pixels * 4u64
+    let canvas: Vec<u8> = Vec.filled(expected, 0u8)
+
+    if has_global && global_palette_bytes >= 3u32
+        && background_index.to_u64() < global_palette_bytes.to_u64() / 3u64 {
+        let bg_offset: u64 = background_index.to_u64() * 3u64
+        let bg: [u8] = palettes.view_of()
+        let r: u8 = bg[bg_offset]
+        let g: u8 = bg[bg_offset + 1u64]
+        let b: u8 = bg[bg_offset + 2u64]
+        let packed_bg: u32 = r.to_u32() | (g.to_u32() << 8u32) | (b.to_u32() << 16u32) | (255u32 << 24u32)
+        let cv = canvas.slice_mut(0u64, expected)
+        let i: u64 = 0u64
+        while i < expected {
+            std.bytes.store_u32_le_slice(mut cv, i, packed_bg)
+            i += 4u64
+        }
+    }
+
+    let previous: Vec<u8> = if has_disposal3 {
+        Vec.filled(expected, 0u8)
+    } else {
+        Vec.new()
+    }
+
+    GifDecoder {
+        input,
+        width,
+        height,
+        palettes,
+        global_palette_bytes,
+        background_index,
+        has_global,
+        frames,
+        next_index: 0u64,
+        canvas,
+        previous,
+        indexed: Vec.new(),
+        last_delay_cs: 0u32,
+        finished: false,
+    }
+}
+
+@overflow(wrap)
+priv fn decode_lzw(min_code_size: u8, data: [u8], pixel_count: u64, mut out: [u8]) -> bool {
+    let clear: u32 = 1u32 << min_code_size.to_u32()
+    let eoi: u32 = clear + 1u32
+    let available: u32 = clear + 2u32
+    let code_size: u32 = min_code_size.to_u32() + 1u32
+    let code_mask: u32 = (1u32 << code_size) - 1u32
+    let prefix: [u16; 4096] = [0u16; 4096]
+    let suffix: [u8; 4096] = [0u8; 4096]
+    let stack: [u8; 4097] = [0u8; 4097]
+    let i: u32 = 0u32
+    while i < clear {
+        suffix[i.to_u64()] = i.to_u8()
+        i += 1u32
+    }
+
+    let old_code: i32 = -1i32
+    let first: u8 = 0u8
+    let datum: u64 = 0u64
+    let bits: u32 = 0u32
+    let bi: u64 = 0u64
+    let pi: u64 = 0u64
+    let top: u32 = 0u32
+    let stop: bool = false
+
+    while pi < pixel_count && !stop {
+        if top == 0u32 {
+            while bits < code_size {
+                if bi >= data.len() {
+                    stop = true
+                    break
+                }
+                datum |= data[bi].to_u64() << (bits & 63u32)
+                bits += 8u32
+                bi += 1u64
+            }
+
+            if stop {
+                break
+            }
+
+            let code: u32 = (datum & code_mask.to_u64()).to_u32()
+            datum >>= code_size & 63u32
+            bits -= code_size
+
+            if code > available || code == eoi {
+                break
+            }
+
+            if code == clear {
+                code_size = min_code_size.to_u32() + 1u32
+                code_mask = (1u32 << code_size) - 1u32
+                available = clear + 2u32
+                old_code = -1i32
+                continue
+            }
+
+            if old_code < 0i32 {
+                if code >= clear {
+                    break
+                }
+                stack[top.to_u64()] = suffix[code.to_u64()]
+                top += 1u32
+                old_code = code.to_i32()
+                first = suffix[code.to_u64()]
+            } else {
+                let in_code: u32 = code
+                let c: u32 = code
+
+                if c == available {
+                    stack[top.to_u64()] = first
+                    top += 1u32
+                    c = old_code.to_u32()
+                }
+
+                let guard: u32 = 0u32
+                while c > clear && guard < 4096u32 {
+                    stack[top.to_u64()] = suffix[c.to_u64()]
+                    top += 1u32
+                    c = prefix[c.to_u64()].to_u32()
+                }
+
+                if c >= clear || guard >= 4096u32 {
+                    break
+                }
+
+                first = suffix[c.to_u64()]
+                stack[top.to_u64()] = first
+                top += 1u32
+
+                if available < 4096u32 {
+                    prefix[available.to_u64()] = old_code.to_u16()
+                    suffix[available.to_u64()] = first
+                    available += 1u32
+                    if (available & code_mask) == 0u32 && available < 4096u32 {
+                        code_size += 1u32
+                        code_mask += available
+                    }
+                }
+
+                old_code = in_code.to_i32()
+            }
+        }
+
+        if top == 0u32 {
+            break
+        }
+
+        top -= 1u32
+        out[pi] = stack[top.to_u64()]
+        pi += 1u64
+    }
+
+    while pi < pixel_count {
+        out[pi] = 0u8
+        pi += 1u64
+    }
+
+    true
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn composite_row(
+    mut canvas: [u8],
+    canvas_width: u64,
+    dst_y: u64,
+    src_row: [u8],
+    left: u64,
+    count: u64,
+    transparent: i32,
+    pal: [u8],
+    pal_count: u64,
+) {
+    let x: u64 = 0u64
+    while x < count {
+        let color_index: i32 = src_row[x].to_i32()
+
+        if transparent < 0i32 || color_index != transparent {
+            let ci: u64 = color_index.to_u64()
+            let r: u8 = if ci < pal_count { pal[ci * 3u64] } else { 0u8 }
+            let g: u8 = if ci < pal_count { pal[ci * 3u64 + 1u64] } else { 0u8 }
+            let b: u8 = if ci < pal_count { pal[ci * 3u64 + 2u64] } else { 0u8 }
+            let d: u64 = (dst_y * canvas_width + left + x) * 4u64
+            canvas[d] = r
+            canvas[d + 1u64] = g
+            canvas[d + 2u64] = b
+            canvas[d + 3u64] = 255u8
+        }
+
+        x += 1u64
+    }
+}
+
+@overflow(wrap)
+priv fn clear_rect(
+    mut canvas: [u8],
+    canvas_width: u64,
+    left: u64,
+    top: u64,
+    x_end: u64,
+    y_end: u64,
+    r: u8,
+    g: u8,
+    b: u8,
+) {
+    let packed: u32 = r.to_u32() | (g.to_u32() << 8u32) | (b.to_u32() << 16u32) | (255u32 << 24u32)
+    let y: u64 = top
+    while y < y_end {
+        let x: u64 = left
+        while x < x_end {
+            let d: u64 = (y * canvas_width + x) * 4u64
+            std.bytes.store_u32_le_slice(mut canvas, d, packed)
+            x += 1u64
+        }
+        y += 1u64
+    }
+}
+
+@overflow(wrap)
+pub fn GifDecoder.next(mut s: GifDecoder, mut output: [u8]) -> i32 {
+    if s.next_index >= s.frames.len() {
+        s.finished = true
+        return 0i32
+    }
+
+    let expected: u64 = s.width * s.height * 4u64
+    if output.len() < expected {
+        return -2i32
+    }
+
+    let frame = s.frames[s.next_index]
+    let fw: u64 = frame.width.to_u64()
+    let fh: u64 = frame.height.to_u64()
+    let frame_pixels: u64 = fw * fh
+    let input: [u8] = s.input.view_of()
+    let compressed: Vec<u8> = Vec.with_capacity(frame.data_end - frame.data_start)
+    let pos: u64 = frame.data_start
+    let done: bool = false
+    while pos < input.len() && !done {
+        let size: u64 = input[pos].to_u64()
+        pos += 1u64
+        if size == 0u64 {
+            done = true
+        } else {
+            let end: u64 = pos + size
+            if end > input.len() {
+                done = true
+            } else {
+                compressed.push_bytes(input[pos..end])
+                pos = end
+            }
+        }
+    }
+
+    if s.indexed.len() != frame_pixels {
+        s.indexed = Vec.filled(frame_pixels, 0u8)
+    }
+    let indexed_slice = s.indexed.slice_mut(0u64, frame_pixels)
+    if !decode_lzw(frame.min_code, compressed.view_of(), frame_pixels, mut indexed_slice) {
+        return -3i32
+    }
+
+    if frame.disposal == 3u8 {
+        if s.previous.len() != expected {
+            s.previous = Vec.filled(expected, 0u8)
+        }
+        let prev = s.previous.slice_mut(0u64, expected)
+        let _ = std.slice.copy_bytes(mut prev, s.canvas.view_of())
+    }
+
+    let pal_bytes: u64 = frame.palette_bytes.to_u64()
+    let pal: [u8; 768] = [0u8; 768]
+    if pal_bytes > 0u64 {
+        let pstart: u64 = frame.palette_offset.to_u64()
+        let all_pal: [u8] = s.palettes.view_of()
+        if pstart + pal_bytes <= all_pal.len() {
+            std.slice.copy_bytes(mut pal[0u64..pal_bytes], all_pal[pstart..pstart + pal_bytes])
+        }
+    }
+    let pal_count: u64 = pal_bytes / 3u64
+
+    let left: u64 = frame.left.to_u64()
+    let top: u64 = frame.top.to_u64()
+    let x_end: u64 = if left + fw > s.width { s.width } else { left + fw }
+    let y_end: u64 = if top + fh > s.height { s.height } else { top + fh }
+    let draw_count: u64 = if left < x_end { x_end - left } else { 0u64 }
+    let indexed: [u8] = s.indexed.view_of()
+    let canvas = s.canvas.slice_mut(0u64, expected)
+    let src_row: u64 = 0u64
+
+    if !frame.interlaced {
+        let y: u64 = 0u64
+        while y < fh {
+            let dy: u64 = top + y
+            if dy < y_end && draw_count > 0u64 {
+                let row: [u8] = indexed[src_row * fw..(src_row + 1u64) * fw]
+                composite_row(
+                    mut canvas, s.width, dy, row, left, draw_count,
+                    frame.transparent, pal, pal_count,
+                )
+            }
+            src_row += 1u64
+            y += 1u64
+        }
+    } else {
+        let offsets: [u64; 4] = [0u64, 4u64, 2u64, 1u64]
+        let steps: [u64; 4] = [8u64, 8u64, 4u64, 2u64]
+        let pass: u64 = 0u64
+        while pass < 4u64 {
+            let y: u64 = offsets[pass]
+            while y < fh {
+                let dy: u64 = top + y
+                if dy < y_end && draw_count > 0u64 {
+                    let row: [u8] = indexed[src_row * fw..(src_row + 1u64) * fw]
+                    composite_row(
+                        mut canvas, s.width, dy, row, left, draw_count,
+                        frame.transparent, pal, pal_count,
+                    )
+                }
+                src_row += 1u64
+                y += steps[pass]
+            }
+            pass += 1u64
+        }
+    }
+
+    let _ = std.slice.copy_bytes(mut output, s.canvas.view_of())
+
+    if frame.disposal == 2u8 && draw_count > 0u64 && top < y_end {
+        let bg_r: u8 = 0u8
+        let bg_g: u8 = 0u8
+        let bg_b: u8 = 0u8
+        if s.has_global && s.global_palette_bytes >= 3u32
+            && s.background_index.to_u64() < s.global_palette_bytes.to_u64() / 3u64 {
+            let bg_offset: u64 = s.background_index.to_u64() * 3u64
+            let all_pal: [u8] = s.palettes.view_of()
+            bg_r = all_pal[bg_offset]
+            bg_g = all_pal[bg_offset + 1u64]
+            bg_b = all_pal[bg_offset + 2u64]
+        }
+        let cv = s.canvas.slice_mut(0u64, expected)
+        clear_rect(mut cv, s.width, left, top, x_end, y_end, bg_r, bg_g, bg_b)
+    } else if frame.disposal == 3u8 {
+        let cv = s.canvas.slice_mut(0u64, expected)
+        let _ = std.slice.copy_bytes(mut cv, s.previous.view_of())
+    }
+
+    s.last_delay_cs = frame.delay_cs.to_u32()
+    s.next_index += 1u64
+    1i32
+}
+
+pub fn GifDecoder.width(s: GifDecoder) -> u32 {
+    s.width.to_u32()
+}
+
+pub fn GifDecoder.height(s: GifDecoder) -> u32 {
+    s.height.to_u32()
+}
+
+pub fn GifDecoder.frame_count(s: GifDecoder) -> u32 {
+    s.frames.len().to_u32()
+}
+
+pub fn GifDecoder.last_delay_cs(s: GifDecoder) -> u32 {
+    s.last_delay_cs
+}

@@ -40,7 +40,7 @@ for (const pageCount of PAGE_COUNTS) {
     const bytes = files.get(pageCount)!
 
     await bench(
-      `jubarte Rust/WASM → PDF · ${pageCount} pages · ${bytes.byteLength} bytes`,
+      `jubarte Blood/WASM → PDF · ${pageCount} pages · ${bytes.byteLength} bytes`,
       { writeResult: `.amp/in/bench-word-pdf-${pageCount}.json` },
       () => convert_docx_to_pdf(bytes),
     ).run()

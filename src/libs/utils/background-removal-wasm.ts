@@ -5,7 +5,7 @@ import init, {
 let ready: Promise<unknown> | null = null
 
 /**
- * Runs the Rust matte core. The caller reports a tagged error when the module
+ * Runs the Blood matte core. The caller reports a tagged error when the module
  * fails; there is no JS matte fallback.
  */
 export const removeBackgroundWasm = async (

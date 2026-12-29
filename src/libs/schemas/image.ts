@@ -22,9 +22,13 @@ export const ImageToolFormatSchema = Schema.Union([
   Schema.Literal("svg"),
 ])
 
+export const VectorPresetSchema = Schema.Literals(["high", "balanced", "line"])
+export type VectorPreset = typeof VectorPresetSchema.Type
+
 export const ImageToolFormSchema = Schema.Struct({
   format: ImageToolFormatSchema,
   quality: QualitySchema,
+  vectorPreset: VectorPresetSchema,
 })
 
 export type ImageToolFormValues = typeof ImageToolFormSchema.Type
@@ -150,6 +154,3 @@ export const ImageResizeFormSchema = Schema.Struct({
 })
 
 export type ImageResizeFormValues = typeof ImageResizeFormSchema.Type
-
-export const VectorPresetSchema = Schema.Literals(["high", "balanced", "line"])
-export type VectorPreset = typeof VectorPresetSchema.Type

@@ -1,0 +1,12 @@
+namespace image_pdf_core;
+
+@derive(Copy, Eq, Show)
+pub enum Error {
+    IncompleteMetadata
+    Truncated
+    TrailingBytes
+    NoPixels
+    TooLarge
+    UnsupportedFormat
+    DecodeFailed
+}
