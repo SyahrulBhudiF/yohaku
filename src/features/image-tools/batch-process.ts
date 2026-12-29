@@ -38,7 +38,7 @@ export type BatchImageRunOptions = {
 
 const programEffect = Effect.fn("ImageBatch.process")(function* (
   mode: ImageToolMode,
-  input: BatchConvertInput,
+  input: BatchConvertInput | BatchCompressInput,
   run: BatchImageRunOptions = {},
 ) {
   if (input.files.length === 0) {
@@ -53,8 +53,12 @@ const programEffect = Effect.fn("ImageBatch.process")(function* (
 
   const decoded = yield* (
     mode === "convert"
-      ? Schema.decodeEffect(BatchConvertInputSchema)(input)
-      : Schema.decodeUnknownEffect(BatchCompressInputSchema)(input)
+      ? Schema.decodeUnknownEffect(BatchConvertInputSchema)(input).pipe(
+          Effect.map((value) => ({ ...value, vectorPreset: value.vectorPreset })),
+        )
+      : Schema.decodeUnknownEffect(BatchCompressInputSchema)(input).pipe(
+          Effect.map((value) => ({ ...value, vectorPreset: "high" as const })),
+        )
   ).pipe(
     Effect.mapError(() => new BatchImageError({ message: "The batch settings are not valid." })),
   )
@@ -92,6 +96,7 @@ const programEffect = Effect.fn("ImageBatch.process")(function* (
             file: entry.file,
             format: decoded.format,
             quality: decoded.quality,
+            vectorPreset: decoded.vectorPreset,
           }),
         ),
       ).pipe(
@@ -180,8 +185,11 @@ const programEffect = Effect.fn("ImageBatch.process")(function* (
   }
 })
 
-const program = (mode: ImageToolMode, input: BatchConvertInput, run: BatchImageRunOptions = {}) =>
-  programEffect(mode, input, run).pipe(interruptOnAbort(run.signal))
+const program = (
+  mode: ImageToolMode,
+  input: BatchConvertInput | BatchCompressInput,
+  run: BatchImageRunOptions = {},
+) => programEffect(mode, input, run).pipe(interruptOnAbort(run.signal))
 
 export const compressImages = (
   input: BatchCompressInput,
@@ -197,7 +205,13 @@ export const processImageSelection = (
 
   return file && input.files.length === 1
     ? runEffect(
-        processImageToolEffect({ mode, file, format: input.format, quality: input.quality }),
+        processImageToolEffect({
+          mode,
+          file,
+          format: input.format,
+          quality: input.quality,
+          vectorPreset: input.vectorPreset,
+        }),
       )
     : runEffect(program(mode, input, run))
 }

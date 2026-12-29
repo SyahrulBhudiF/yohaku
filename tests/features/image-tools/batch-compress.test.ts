@@ -59,7 +59,12 @@ describe("batch image conversion", () => {
       await entry("b", "photo-2.png"),
       await entry("c", "photo.png"),
     ]
-    const result = await processImageSelection("convert", { files, format: "jpeg", quality: 75 })
+    const result = await processImageSelection("convert", {
+      files,
+      format: "jpeg",
+      quality: 75,
+      vectorPreset: "high",
+    })
     const zip = unzipSync(new Uint8Array(await result.blob.arrayBuffer()))
 
     assert.deepEqual(Object.keys(zip), ["photo.jpg", "photo-2.jpg", "photo-3.jpg"])
@@ -72,7 +77,12 @@ describe("batch image conversion", () => {
       { id: "bad", file: bad, name: bad.name, size: bad.size },
       await entry("b", "photo.png", 91),
     ]
-    const result = await processImageSelection("convert", { files, format: "jpeg", quality: 75 })
+    const result = await processImageSelection("convert", {
+      files,
+      format: "jpeg",
+      quality: 75,
+      vectorPreset: "high",
+    })
     const zip = unzipSync(new Uint8Array(await result.blob.arrayBuffer()))
 
     assert.strictEqual(result.fileName, "converted-images.zip")
