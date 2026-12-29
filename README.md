@@ -35,6 +35,19 @@ Median timings from `pnpm bench` on a 2 vCPU AMD EPYC development machine runnin
 
 The benchmark fixtures live in `tests/**/*.bench.ts`. Run them with `pnpm bench`; results are written under `.amp/in/`.
 
+SVG tracing timings are median WASM calls from 9 runs in Node.js 26 on a 2 vCPU Intel Xeon Amp orb. They measure the committed `vectorizer-core` package directly, without browser decoding or canvas work.
+
+| Preset   | Fixture                       | Median |
+| -------- | ----------------------------- | -----: |
+| High     | 1024 × 1024 photo             |  67 ms |
+| High     | 512 × 512 photo               |  29 ms |
+| Balanced | 1024 × 1024 photo             |  48 ms |
+| Line     | 1024 × 1024 photo             |  23 ms |
+| High     | 512 × 512 transparent graphic |   7 ms |
+| High     | 512 × 512 flat card           |   5 ms |
+
+The 1024 × 1024 High photo trace dropped from 498 ms before the histogram and pixel-list tracing changes.
+
 ## Development
 
 Requirements: Node.js 24 or newer, pnpm 12, and Blood 0.0.25 with Clang 16+ for rebuilding WebAssembly packages.

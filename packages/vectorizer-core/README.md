@@ -14,5 +14,19 @@ Yohaku's image converter.
   line preset separates identical grid samples with the farthest pixel so the
   border stays in the output.
 
+## Performance
+
+Median WASM timings from 9 runs in Node.js 26 on a 2 vCPU Intel Xeon Amp orb,
+tracing inputs directly:
+
+| Preset   | 512 × 512 photo | 1024 × 1024 photo |
+| -------- | --------------: | ----------------: |
+| High     |           29 ms |             67 ms |
+| Balanced |           18 ms |             48 ms |
+| Line     |            7 ms |             23 ms |
+
+A 512 × 512 transparent graphic takes 7 ms at High, and a flat card takes
+5 ms.
+
 Build the browser package with `pnpm wasm:build`; run the tests with
 `pnpm wasm:test`. Building needs Blood 0.0.25, Clang 16+, and `wasm-ld`.
