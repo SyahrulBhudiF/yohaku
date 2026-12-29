@@ -4,11 +4,15 @@ RGBA image to SVG tracer written in Blood and compiled to WebAssembly for
 Yohaku's image converter.
 
 - Quantizes colors with deterministic palette sampling and iterative k-means
-  clustering, using a flat RGB555 lookup table for opaque images.
-- Traces each color layer with marching-squares edge nodes, interpolates
-  midpoints, enhances right angles for the line preset, and fits straight or
+  clustering. Opaque images reuse an RGB555 histogram and lookup table, and
+  images with mixed alpha aggregate repeated RGBA colors first.
+- Groups pixels by color in row-major order and builds each color layer from
+  its pixel list. Traces layers with marching-squares edge nodes, interpolates
+  midpoints, adds right-angle nodes for the line preset, and fits straight or
   quadratic segments with ImageTracer-compatible `ltres` and `qtres` thresholds.
-- Emits one even-odd path per color, preserving holes and alpha opacity.
+- Emits one even-odd path per color, preserving holes and alpha opacity. The
+  line preset separates identical grid samples with the farthest pixel so the
+  border stays in the output.
 
 Build the browser package with `pnpm wasm:build`; run the tests with
 `pnpm wasm:test`. Building needs Blood 0.0.25, Clang 16+, and `wasm-ld`.

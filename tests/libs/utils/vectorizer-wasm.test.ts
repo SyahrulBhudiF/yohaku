@@ -45,4 +45,36 @@ describe("Blood vectorizer", () => {
     expect(svg).toContain('opacity="0.502"')
     expect(svg).toContain('fill="rgb(250,250,250)"')
   })
+
+  it("handles images with many unique alpha colors", async () => {
+    const width = 256
+    const height = 129
+    const pixels = new Uint8ClampedArray(width * height * 4)
+    const unique = new Set<number>()
+
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const offset = (y * width + x) * 4
+        const r = x
+        const g = y * 2
+        const b = (x + y) & 255
+        const a = 255 - (x >> 1)
+
+        pixels[offset] = r
+        pixels[offset + 1] = g
+        pixels[offset + 2] = b
+        pixels[offset + 3] = a
+        unique.add((r << 24) | (g << 16) | (b << 8) | a)
+      }
+    }
+
+    expect(unique.size).toBeGreaterThan(32768)
+
+    const svg = await vectorizeRgba(pixels, width, height, "balanced")
+
+    expect(svg.startsWith('<svg width="256" height="129"')).toBe(true)
+    expect(svg).toContain("<path ")
+    expect(svg).toContain('opacity="')
+    expect(svg.endsWith("</svg>")).toBe(true)
+  })
 })

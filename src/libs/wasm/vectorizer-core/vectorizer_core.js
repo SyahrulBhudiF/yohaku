@@ -69,45 +69,31 @@ function allocate(bytes) {
 export function vectorize_image(rgba, width, height, preset) {
   if (wasm === null) throw new Error("Vectorizer wasm is not initialized")
   const input = rgba instanceof Uint8Array ? rgba : Uint8Array.from(rgba)
-  const inputBuf = allocate(input.length)
+  const inputBuf = allocate(input.length + 8)
+  const result = inputBuf.ptr + input.length
 
   try {
     new Uint8Array(wasm.memory.buffer, inputBuf.ptr, input.length).set(input)
-    let capacity = Math.max(65536, width * height * 2 + 4096)
+    const packed = wasm.vectorize_image(inputBuf.ptr, input.length, width, height, preset, result, 8)
+    const status = Number(packed >> 32n)
+    if (status === 2) throw new Error("Invalid image dimensions.")
+    if (status === 3) throw new Error("Image data does not match the image dimensions.")
+    if (status === 4) throw new Error("Unsupported vector preset.")
+    if (status !== 0) throw new Error("This image is too large to trace.")
 
-    for (;;) {
-      const out = allocate(capacity)
-
+    const handle = new DataView(wasm.memory.buffer).getBigUint64(result, true)
+    try {
+      const out = allocate(Number(packed))
       try {
-        const packed = wasm.vectorize_image(
-          inputBuf.ptr,
-          input.length,
-          width,
-          height,
-          preset,
-          out.ptr,
-          capacity,
-        )
-        const value = typeof packed === "bigint" ? packed : BigInt(packed)
-        const status = Number(value >> 32n)
-        const amount = Number(value & 0xffffffffn)
-
-        if (status === 0) {
-          return new Uint8Array(wasm.memory.buffer, out.ptr, amount).slice()
+        if (wasm.vectorizer_copy(handle, out.ptr, out.size) !== 0) {
+          throw new Error("Vectorizer wasm copy failed")
         }
-
-        if (status === 1) {
-          capacity = Math.max(amount, capacity * 2)
-          continue
-        }
-
-        if (status === 2) throw new Error("Invalid image dimensions.")
-        if (status === 3) throw new Error("Image data does not match the image dimensions.")
-        if (status === 4) throw new Error("Unsupported vector preset.")
-        throw new Error("This image is too large to trace.")
+        return new Uint8Array(wasm.memory.buffer, out.ptr, out.size).slice()
       } finally {
         wasm.blood_free(out.ptr, out.size)
       }
+    } finally {
+      wasm.vectorizer_free(handle)
     }
   } finally {
     wasm.blood_free(inputBuf.ptr, inputBuf.size)

@@ -7,5 +7,5 @@ Package {
     entry: "vectorizer_core.root"
     caps: []
     test_caps: []
-    ffi: Ffi { symbols: ["vectorize_image", "vectorizer_core_root"] }
+    ffi: Ffi { symbols: ["vectorize_image", "vectorizer_copy", "vectorizer_free", "vectorizer_core_root"] }
 }
