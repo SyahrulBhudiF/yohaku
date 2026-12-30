@@ -31,7 +31,7 @@ test "encodes two solid frames as a looping GIF89a" {
 test "rejects invalid dimensions and frame lengths" {
     assert (try GifStream.new(0u32, 16u32, 128u32)).err()
         is .Some(Error.InvalidDimensions)
-    assert (try GifStream.new(481u32, 16u32, 128u32)).err()
+    assert (try GifStream.new(721u32, 16u32, 128u32)).err()
         is .Some(Error.InvalidDimensions)
 
     let stream = GifStream.new(16u32, 16u32, 128u32)?

@@ -12,6 +12,8 @@ import type { PdfDocumentOutput } from "@/libs/utils/pdf/qpdf"
 import type { PdfProtectionOutput } from "./types"
 import {
   MAX_PDF_BYTES,
+  MAX_PDF_PASSWORD_LENGTH,
+  MIN_PDF_PASSWORD_LENGTH,
   PdfProtectFormSchema,
   PdfUnlockFormSchema,
   type PdfProtectFormValues,
@@ -63,7 +65,10 @@ const protectPdfFileProgram = Effect.fn("PdfProtect.protect")(function* (input: 
 
   const values = yield* Schema.decodeEffect(PdfProtectFormSchema)(input).pipe(
     Effect.mapError(
-      () => new PdfEncryptionError({ message: "Use a password between 8 and 128 characters." }),
+      () =>
+        new PdfEncryptionError({
+          message: `Use a password between ${MIN_PDF_PASSWORD_LENGTH} and ${MAX_PDF_PASSWORD_LENGTH} characters.`,
+        }),
     ),
   )
 
@@ -87,7 +92,10 @@ const unlockPdfFileProgram = Effect.fn("PdfProtect.unlock")(function* (input: Pd
 
   const values = yield* Schema.decodeEffect(PdfUnlockFormSchema)(input).pipe(
     Effect.mapError(
-      () => new PdfPasswordError({ message: "Enter a password up to 128 characters long." }),
+      () =>
+        new PdfPasswordError({
+          message: `Enter a password up to ${MAX_PDF_PASSWORD_LENGTH} characters long.`,
+        }),
     ),
   )
   const processor = yield* PdfProcessor

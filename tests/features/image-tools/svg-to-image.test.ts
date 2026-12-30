@@ -151,7 +151,7 @@ describe("SVG to image process", () => {
       _tag: "SvgToImageError",
       message: "This browser could not encode WEBP. Try PNG instead.",
     })
-    expect([canvas.width, canvas.height]).toEqual([2048, 4096])
+    expect([canvas.width, canvas.height]).toEqual([MAX_SVG_SIDE / 2, MAX_SVG_SIDE])
     expect(revoke).toHaveBeenCalledExactlyOnceWith(create.mock.results[0]?.value)
   })
 

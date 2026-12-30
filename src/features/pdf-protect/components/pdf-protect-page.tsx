@@ -9,7 +9,13 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { PdfDropzone } from "@/features/pdf-tools/components/pdf-dropzone"
 import { ToolPageHeader } from "@/features/tools/components/tool-page-header"
-import { MAX_PDF_BYTES, PdfProtectFormSchema, PdfUnlockFormSchema } from "@/libs/schemas/pdf"
+import {
+  MAX_PDF_BYTES,
+  MAX_PDF_PASSWORD_LENGTH,
+  MIN_PDF_PASSWORD_LENGTH,
+  PdfProtectFormSchema,
+  PdfUnlockFormSchema,
+} from "@/libs/schemas/pdf"
 import { useLocale } from "@/libs/stores/locale"
 import { formatBytes } from "@/libs/utils/format"
 import { isPdfFile } from "@/features/pdf-tools/validation"
@@ -197,7 +203,7 @@ export function PdfProtectPage() {
                         id="pdf-new-password"
                         type="password"
                         autoComplete="new-password"
-                        maxLength={128}
+                        maxLength={MAX_PDF_PASSWORD_LENGTH}
                         value={field.state.value}
                         onChange={(event) => {
                           setPasswordMismatch(false)
@@ -212,8 +218,8 @@ export function PdfProtectPage() {
                       {field.state.meta.errors.length > 0 && (
                         <p id="pdf-new-password-error" role="alert" className="text-sm text-error">
                           {id
-                            ? "Gunakan kata sandi sepanjang 8 hingga 128 karakter."
-                            : "Use a password between 8 and 128 characters."}
+                            ? `Gunakan kata sandi sepanjang ${MIN_PDF_PASSWORD_LENGTH} hingga ${MAX_PDF_PASSWORD_LENGTH} karakter.`
+                            : `Use a password between ${MIN_PDF_PASSWORD_LENGTH} and ${MAX_PDF_PASSWORD_LENGTH} characters.`}
                         </p>
                       )}
                     </div>
@@ -229,7 +235,7 @@ export function PdfProtectPage() {
                         id="pdf-confirm-password"
                         type="password"
                         autoComplete="new-password"
-                        maxLength={128}
+                        maxLength={MAX_PDF_PASSWORD_LENGTH}
                         value={field.state.value}
                         onChange={(event) => {
                           setPasswordMismatch(false)
@@ -299,7 +305,7 @@ export function PdfProtectPage() {
                       id="pdf-current-password"
                       type="password"
                       autoComplete="current-password"
-                      maxLength={128}
+                      maxLength={MAX_PDF_PASSWORD_LENGTH}
                       value={field.state.value}
                       onChange={(event) => field.handleChange(event.target.value)}
                       placeholder={
@@ -321,8 +327,8 @@ export function PdfProtectPage() {
                         className="text-sm text-error"
                       >
                         {id
-                          ? "Masukkan kata sandi dengan maksimal 128 karakter."
-                          : "Enter a password up to 128 characters long."}
+                          ? `Masukkan kata sandi dengan maksimal ${MAX_PDF_PASSWORD_LENGTH} karakter.`
+                          : `Enter a password up to ${MAX_PDF_PASSWORD_LENGTH} characters long.`}
                       </p>
                     )}
                   </div>

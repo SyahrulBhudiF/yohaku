@@ -47,14 +47,6 @@ const translations = new Map<string, string>([
   ],
   ["That password did not open the PDF.", "Kata sandi itu tidak bisa membuka PDF."],
   ["The passwords do not match.", "Kedua kata sandi tidak sama."],
-  [
-    "Use a password between 8 and 128 characters.",
-    "Gunakan kata sandi sepanjang 8 hingga 128 karakter.",
-  ],
-  [
-    "Enter a password up to 128 characters long.",
-    "Masukkan kata sandi dengan panjang maksimal 128 karakter.",
-  ],
   ["Could not read this PDF.", "PDF ini tidak bisa dibaca."],
   ["Could not open this PDF.", "PDF ini tidak bisa dibuka."],
   ["This file is not a readable PDF.", "File ini bukan PDF yang bisa dibaca."],
@@ -143,10 +135,6 @@ const translations = new Map<string, string>([
   [
     "Code 128 supports printable ASCII text only.",
     "Code 128 hanya mendukung karakter ASCII yang bisa dicetak.",
-  ],
-  [
-    "Keep Code 128 values under 128 characters.",
-    "Gunakan kurang dari 128 karakter untuk Code 128.",
   ],
   [
     "EAN-13 uses 12 digits; the 13th check digit is added automatically.",
@@ -296,6 +284,19 @@ export function localizeProcessingError(message: string, locale: "en" | "id"): s
 
   if (downloadLimit)
     return `Ukuran video melebihi batas unduhan Yohaku, yaitu ${downloadLimit[1]} MB.`
+
+  const passwordRange = /^Use a password between (\d+) and (\d+) characters\.$/.exec(message)
+
+  if (passwordRange)
+    return `Gunakan kata sandi sepanjang ${passwordRange[1]} hingga ${passwordRange[2]} karakter.`
+
+  const passwordMax = /^Enter a password up to (\d+) characters long\.$/.exec(message)
+
+  if (passwordMax) return `Masukkan kata sandi dengan panjang maksimal ${passwordMax[1]} karakter.`
+
+  const barcodeChars = /^Keep Code 128 values under (\d+) characters\.$/.exec(message)
+
+  if (barcodeChars) return `Gunakan kurang dari ${barcodeChars[1]} karakter untuk Code 128.`
 
   const count = /^Choose 2 to (\d+) files\.$/.exec(message)
 

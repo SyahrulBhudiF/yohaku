@@ -3,7 +3,7 @@ import { scanQrPixels } from "@/libs/utils/qr-wasm"
 
 // Scanning is O(pixels); a 50 MP photo is needlessly slow. QR modules stay
 // readable at this side, and the canvas copy stays small.
-const MAX_SCAN_SIDE = 2_048
+const MAX_SCAN_SIDE = 4_096
 
 interface ScanRequest {
   readonly file: File

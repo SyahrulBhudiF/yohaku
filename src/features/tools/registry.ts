@@ -119,11 +119,11 @@ export const TOOLS: ReadonlyArray<ToolDefinition> = [
   {
     id: "image-batch-compress",
     title: "Batch compress images",
-    description: "Compress up to 50 images with one setting and download a ZIP.",
+    description: "Compress up to 100 images with one setting and download a ZIP.",
     indonesian: {
       title: "Kompres banyak gambar",
       description:
-        "Kompres hingga 50 gambar dengan pengaturan yang sama, lalu unduh hasilnya sebagai ZIP.",
+        "Kompres hingga 100 gambar dengan pengaturan yang sama, lalu unduh hasilnya sebagai ZIP.",
     },
     keywords: ["banyak"],
     category: "image",

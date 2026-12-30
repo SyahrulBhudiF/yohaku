@@ -23,6 +23,7 @@ import {
   ImageToolFormSchema,
   MAX_IMAGE_FILES,
   MAX_IMAGE_TOTAL_BYTES,
+  MAX_VECTOR_SIDE,
   VectorPresetSchema,
   type BatchCompressOutput,
   type BatchConvertInput,
@@ -83,8 +84,8 @@ const vectorPresetLabel = (preset: ImageToolFormValues["vectorPreset"], id: bool
 const vectorPresetDescription = (preset: ImageToolFormValues["vectorPreset"], id: boolean) => {
   if (preset === "high") {
     return id
-      ? "Detail tinggi hingga 1024 px untuk foto dan karya rumit."
-      : "High detail up to 1024 px for photos and complex artwork."
+      ? `Detail tinggi hingga ${MAX_VECTOR_SIDE} px untuk foto dan karya rumit.`
+      : `High detail up to ${MAX_VECTOR_SIDE} px for photos and complex artwork.`
   }
 
   if (preset === "balanced") {

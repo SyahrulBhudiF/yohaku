@@ -93,7 +93,7 @@ export const transcodeGif = async (
 export const decodeGif = async (buffer: ArrayBuffer): Promise<ImageData | null> => {
   const decoder = await createGifDecoder(new Uint8Array(buffer), {
     maxFrames: 10_000,
-    maxPixels: 50_000_000,
+    maxPixels: 100_000_000,
   })
 
   if (!decoder) {

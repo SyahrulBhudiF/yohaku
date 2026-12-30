@@ -8,8 +8,8 @@ struct State { sample: Sample, format: Format, via_form: Bool, encoder_ok: Bool,
 
 impl State {
     action init() -> State {
-        let sizes = {(0,0),(1,0),(3,1),(2048,2048),(2049,2049),(2050,2048),
-            (1024,2048),(1025,2050),(683,2049),(1026,2052)};
+        let sizes = {(0,0),(1,0),(3,1),(2300,2300),(2301,2301),(2302,2300),
+            (1024,2300),(1025,2302),(683,2301),(1026,2304)};
         any pair in sizes, format in {Png,Svg}, via_form: Bool, encoder_ok: Bool {
             State { sample: Sample { units: pair.0, bytes: pair.1 }, format, via_form, encoder_ok,
                 outcome: Pending, encoder: Absent, extension: Absent }
@@ -18,22 +18,22 @@ impl State {
 
     action next(self) -> State {
         if self.outcome != Pending { self }
-        else if self.via_form && (self.sample.units < 1 || self.sample.units > 2048) { Self { ..self, outcome: FormRejected } }
+        else if self.via_form && (self.sample.units < 1 || self.sample.units > 2300) { Self { ..self, outcome: FormRejected } }
         else if self.sample.bytes == 0 { Self { ..self, outcome: Empty } }
-        else if self.sample.bytes > 2048 { Self { ..self, outcome: TooLarge } }
+        else if self.sample.bytes > 2300 { Self { ..self, outcome: TooLarge } }
         else { Self { ..self, encoder: self.format,
             outcome: if self.encoder_ok { Success } else { EncoderFailure },
             extension: if self.encoder_ok { self.format } else { Absent } } }
     }
 
     fn validation(self) -> Bool {
-        let passes_form = !self.via_form || (1 <= self.sample.units && self.sample.units <= 2048);
+        let passes_form = !self.via_form || (1 <= self.sample.units && self.sample.units <= 2300);
         self.outcome != Pending ==>
             (self.outcome == FormRejected) == !passes_form &&
             (self.outcome == Empty) == (passes_form && self.sample.bytes == 0) &&
-            (self.outcome == TooLarge) == (passes_form && self.sample.bytes > 2048) &&
+            (self.outcome == TooLarge) == (passes_form && self.sample.bytes > 2300) &&
             (self.outcome == Success || self.outcome == EncoderFailure) ==
-                (passes_form && 0 < self.sample.bytes && self.sample.bytes <= 2048)
+                (passes_form && 0 < self.sample.bytes && self.sample.bytes <= 2300)
     }
 
     fn selection(self) -> Bool {
@@ -44,7 +44,7 @@ impl State {
     }
 
     fn chars_are_bytes(self) -> Bool {
-        self.via_form && self.sample.units > 0 && self.sample.units <= 2048 ==> self.outcome != TooLarge
+        self.via_form && self.sample.units > 0 && self.sample.units <= 2300 ==> self.outcome != TooLarge
     }
 }
 

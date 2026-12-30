@@ -11,8 +11,8 @@ export interface AnimatedImage {
 
 export type AnimatedFormat = "gif" | "webp"
 
-export const MAX_ANIMATION_FRAMES = 300
-export const MAX_ANIMATION_PIXELS = 50_000_000
+export const MAX_ANIMATION_FRAMES = 600
+export const MAX_ANIMATION_PIXELS = 100_000_000
 
 const FORMAT_LABEL: Record<AnimatedFormat, string> = { gif: "GIF", webp: "WebP" }
 

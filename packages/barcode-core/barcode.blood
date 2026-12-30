@@ -104,7 +104,7 @@ priv fn append_ean_digit(mut out: Vec<u8>, digit: u64, g: bool, start_bit: u8) {
 }
 
 priv fn encode_code128(text: [u8]) -> Vec<u8> fails { Error } {
-    if text.len() == 0u64 || text.len() > 128u64 {
+    if text.len() == 0u64 || text.len() > 256u64 {
         fail .InvalidInput
     }
     let values: Vec<u8> = Vec.with_capacity(text.len())

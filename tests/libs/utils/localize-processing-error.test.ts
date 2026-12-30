@@ -26,6 +26,14 @@ describe("localizeProcessingError", () => {
       "This video is larger than Yohaku's 1000 MB download limit.",
       "Ukuran video melebihi batas unduhan Yohaku, yaitu 1000 MB.",
     ],
+    [
+      "Use a password between 8 and 256 characters.",
+      "Gunakan kata sandi sepanjang 8 hingga 256 karakter.",
+    ],
+    [
+      "Keep Code 128 values under 256 characters.",
+      "Gunakan kurang dari 256 karakter untuk Code 128.",
+    ],
     ["Could not read holiday photo.png.", "File holiday photo.png tidak bisa dibaca."],
     ["scan.png is not a readable image.", "scan.png bukan gambar yang bisa dibaca."],
   ])("translates %s without losing details", (message, translated) => {

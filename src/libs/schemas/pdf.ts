@@ -10,13 +10,13 @@ export const MAX_SPLIT_OUTPUTS = 1_000
 export const MAX_PDF_IMAGE_PAGES = 2_000
 export const MAX_PDF_IMAGE_PIXELS = 50_000_000
 export const MAX_PDF_OCR_PAGES = 300
-export const MAX_PDF_OCR_BATCH_PAGES = 4
-export const MAX_PDF_OCR_IMAGE_PIXELS = 8_000_000
-export const MAX_PDF_OCR_IMAGE_SIDE = 640
-export const MAX_PDF_OCR_SPEED_IMAGE_SIDE = 480
-export const MAX_PDF_FORM_FIELDS = 300
-export const MAX_PDF_FORM_FIELD_NAME_LENGTH = 512
-export const MAX_PDF_FORM_TEXT_LENGTH = 10_000
+export const MAX_PDF_OCR_BATCH_PAGES = 8
+export const MAX_PDF_OCR_IMAGE_PIXELS = 16_000_000
+export const MAX_PDF_OCR_IMAGE_SIDE = 1024
+export const MAX_PDF_OCR_SPEED_IMAGE_SIDE = 768
+export const MAX_PDF_FORM_FIELDS = 1_000
+export const MAX_PDF_FORM_FIELD_NAME_LENGTH = 1_024
+export const MAX_PDF_FORM_TEXT_LENGTH = 50_000
 
 export const DEFAULT_PDF_COMPRESS_QUALITY = 80
 
@@ -53,7 +53,7 @@ export const PdfFormFlattenMetadataSchema = Schema.Struct({
 
 export type PdfFormFlattenMetadata = typeof PdfFormFlattenMetadataSchema.Type
 export const MIN_PDF_PASSWORD_LENGTH = 8
-export const MAX_PDF_PASSWORD_LENGTH = 128
+export const MAX_PDF_PASSWORD_LENGTH = 256
 
 const PdfFormFieldBaseSchema = {
   name: Schema.String.check(Schema.isBetweenLength(1, MAX_PDF_FORM_FIELD_NAME_LENGTH)),

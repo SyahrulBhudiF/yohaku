@@ -22,5 +22,5 @@ pub enum Error {
     TooManyColumns
 }
 
-pub const MAX_ROWS: u64 = 90_000
-pub const MAX_COLUMNS: u64 = 1_024
+pub const MAX_ROWS: u64 = 180_000
+pub const MAX_COLUMNS: u64 = 2_048

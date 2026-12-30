@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest"
 
 import { convertVideoToGif } from "@/features/video-to-gif/process"
-import { MAX_VIDEO_GIF_INPUT_BYTES } from "@/libs/schemas/video-gif"
+import {
+  MAX_VIDEO_GIF_FPS,
+  MAX_VIDEO_GIF_INPUT_BYTES,
+  MAX_VIDEO_GIF_SECONDS,
+} from "@/libs/schemas/video-gif"
 
 const validOptions = {
   startSeconds: 0,
@@ -35,13 +39,13 @@ describe("convertVideoToGif", () => {
     const file = new File(["video"], "clip.mp4", { type: "video/mp4" })
 
     await expect(
-      convertVideoToGif(file, { ...validOptions, fps: 30 }, () => {}),
+      convertVideoToGif(file, { ...validOptions, fps: MAX_VIDEO_GIF_FPS + 1 }, () => {}),
     ).rejects.toMatchObject({ _tag: "VideoToGifError" })
     await expect(
-      convertVideoToGif(file, { ...validOptions, endSeconds: 12 }, () => {}),
+      convertVideoToGif(file, { ...validOptions, endSeconds: MAX_VIDEO_GIF_SECONDS + 1 }, () => {}),
     ).rejects.toMatchObject({
       _tag: "VideoToGifError",
-      message: expect.stringContaining("10-second"),
+      message: expect.stringContaining(`${MAX_VIDEO_GIF_SECONDS}-second`),
     })
   })
 })

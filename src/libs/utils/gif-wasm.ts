@@ -96,7 +96,11 @@ export const createGifDecoder = async (
   let decoder: WasmGifDecoder
 
   try {
-    decoder = new WasmGifDecoder(bytes, options?.maxFrames ?? 300, options?.maxPixels ?? 50_000_000)
+    decoder = new WasmGifDecoder(
+      bytes,
+      options?.maxFrames ?? 600,
+      options?.maxPixels ?? 100_000_000,
+    )
   } catch {
     return null
   }

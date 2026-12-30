@@ -3,7 +3,7 @@ import { ImageProcessingError } from "@/infrastructure/errors/image"
 import { decodeImageCanvas } from "./image-decode"
 import { removeBackgroundWasm } from "./background-removal-wasm"
 
-const MAX_SIDE = 4096
+const MAX_SIDE = 8192
 
 const canvasToPng = (canvas: OffscreenCanvas | HTMLCanvasElement): Promise<Blob> => {
   if ("convertToBlob" in canvas) {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import { normalizeBarcodeValue } from "@/features/barcode/validation"
+import { MAX_BARCODE_VALUE_CHARS } from "@/libs/schemas/barcode"
 
 describe("barcode value validation", () => {
   it("keeps printable Code 128 values and rejects unsupported text", () => {
@@ -10,7 +11,9 @@ describe("barcode value validation", () => {
     })
     expect(normalizeBarcodeValue("code128", "")).toMatchObject({ ok: false })
     expect(normalizeBarcodeValue("code128", "line\nbreak")).toMatchObject({ ok: false })
-    expect(normalizeBarcodeValue("code128", "x".repeat(129))).toMatchObject({ ok: false })
+    expect(normalizeBarcodeValue("code128", "x".repeat(MAX_BARCODE_VALUE_CHARS + 1))).toMatchObject(
+      { ok: false },
+    )
   })
 
   it("adds the EAN-13 check digit and preserves leading zeros", () => {

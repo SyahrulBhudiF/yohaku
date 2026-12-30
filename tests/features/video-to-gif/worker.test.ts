@@ -6,6 +6,7 @@ import { CustomVideoDecoder, type EncodedPacket, VideoSample, registerDecoder } 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 
 import { convertVideoToGif } from "@/features/video-to-gif/process"
+import { MAX_VIDEO_GIF_FRAMES } from "@/libs/schemas/video-gif"
 import { createGifEncoder } from "@/libs/utils/gif-wasm"
 import { initGifCore } from "../../support/gif-core"
 import { loadInlineWorker } from "../../support/inline-worker"
@@ -207,7 +208,7 @@ describe("convertVideoToGif with the real worker handler", () => {
       convertVideoToGif(file, { ...settings, startSeconds: 0.375 }, progress),
     ).rejects.toMatchObject({
       _tag: "VideoToGifError",
-      message: "Choose a shorter clip or lower the frame rate; GIFs are limited to 150 frames.",
+      message: `Choose a shorter clip or lower the frame rate; GIFs are limited to ${MAX_VIDEO_GIF_FRAMES} frames.`,
     })
     expect(progress).not.toHaveBeenCalled()
   })

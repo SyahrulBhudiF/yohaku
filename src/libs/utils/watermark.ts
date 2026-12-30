@@ -16,7 +16,7 @@ export interface WatermarkLayoutInput {
 }
 
 const MARGIN_RATIO = 0.04
-const MAX_TILED_MARKS = 400
+const MAX_TILED_MARKS = 800
 
 /** Text size is a percentage of the image width, capped to stay legible. */
 export const watermarkFontSize = (width: number, size: number) =>

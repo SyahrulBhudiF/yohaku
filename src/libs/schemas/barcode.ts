@@ -1,6 +1,6 @@
 import { Schema } from "effect"
 
-export const MAX_BARCODE_VALUE_CHARS = 128
+export const MAX_BARCODE_VALUE_CHARS = 256
 export const MAX_BARCODE_IMAGE_BYTES = 100 * 1024 * 1024
 export const MAX_BARCODE_IMAGE_PIXELS = 50_000_000
 

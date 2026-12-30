@@ -157,7 +157,7 @@ describe("QR scan worker handler", () => {
   it("retries at original size after the scaled attempt fails", async () => {
     const text = "fallback QR"
     const qr = await generatedImage(text)
-    const width = 2049
+    const width = 4097
     const height = qr.height
     const pixels = new Uint8ClampedArray(width * height * 4).fill(255)
 
@@ -167,7 +167,7 @@ describe("QR scan worker handler", () => {
 
     const original = new ImageData(pixels, width, height)
     const bitmap = { width, height, close: vi.fn<() => void>() }
-    const scaledHeight = Math.max(1, Math.round(height * Math.min(1, 2048 / width)))
+    const scaledHeight = Math.max(1, Math.round(height * Math.min(1, 4096 / width)))
     // Simulate a failed scaled canvas read; the original read contains real QR pixels.
     const worker = await setupWorker(bitmap, (w, h) =>
       w === width ? original : new ImageData(new Uint8ClampedArray(w * h * 4).fill(255), w, h),
@@ -176,7 +176,7 @@ describe("QR scan worker handler", () => {
     await worker.run()
 
     expect(worker.sizes).toEqual([
-      [2048, scaledHeight],
+      [4096, scaledHeight],
       [width, height],
     ])
     expect(worker.draws).toHaveBeenCalledTimes(2)

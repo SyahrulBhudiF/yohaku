@@ -65,11 +65,11 @@ const CONTENT: Record<
   "/image/batch-compress": {
     title: "Batch Image Compressor — Compress Multiple Images",
     description:
-      "Compress up to 50 images at once. Apply the same settings to JPG, PNG, WebP and other supported images, then download the results as a ZIP.",
+      "Compress up to 100 images at once. Apply the same settings to JPG, PNG, WebP and other supported images, then download the results as a ZIP.",
     guide:
-      "Select up to 50 pictures and choose one set of compression settings for the batch. Review the file sizes and download the successful results together. To use different settings, compress photos separately.",
+      "Select up to 100 pictures and choose one set of compression settings for the batch. Review the file sizes and download the successful results together. To use different settings, compress photos separately.",
     guideId:
-      "Pilih hingga 50 gambar dan gunakan setelan kompresi yang sama. Bandingkan ukuran file, lalu unduh semua hasil yang berhasil. Kompres gambar secara terpisah jika setelannya berbeda.",
+      "Pilih hingga 100 gambar dan gunakan setelan kompresi yang sama. Bandingkan ukuran file, lalu unduh semua hasil yang berhasil. Kompres gambar secara terpisah jika setelannya berbeda.",
     related: ["/image/compress", "/image/convert"],
   },
   "/image/resize": {

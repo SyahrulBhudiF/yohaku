@@ -1,4 +1,4 @@
-import type { BarcodeFormat } from "@/libs/schemas/barcode"
+import { MAX_BARCODE_VALUE_CHARS, type BarcodeFormat } from "@/libs/schemas/barcode"
 
 export type BarcodeValueResult =
   | { readonly ok: true; readonly value: string }
@@ -37,8 +37,11 @@ export const normalizeBarcodeValue = (format: BarcodeFormat, raw: string): Barco
   if (!value) return { ok: false, message: "Enter a value to encode." }
 
   if (format === "code128") {
-    if (value.length > 128) {
-      return { ok: false, message: "Keep Code 128 values under 128 characters." }
+    if (value.length > MAX_BARCODE_VALUE_CHARS) {
+      return {
+        ok: false,
+        message: `Keep Code 128 values under ${MAX_BARCODE_VALUE_CHARS} characters.`,
+      }
     }
 
     if (

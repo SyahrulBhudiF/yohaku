@@ -118,8 +118,8 @@ export const IMAGE_EXTENSION: Record<ImageFormat, string> = {
 }
 
 export const MAX_IMAGE_PIXELS = 50_000_000
-export const MAX_VECTOR_SIDE = 1024
-export const MAX_RESIZE_SIDE = 8_192
+export const MAX_VECTOR_SIDE = 2_048
+export const MAX_RESIZE_SIDE = 16_384
 
 export const ImageResizeModeSchema = Schema.Literals(["fit", "fill", "stretch"])
 export type ImageResizeMode = typeof ImageResizeModeSchema.Type

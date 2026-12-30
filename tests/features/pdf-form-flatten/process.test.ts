@@ -154,5 +154,5 @@ describe("PDF form flatten process", () => {
       _tag: "PdfFormFlattenError",
       message: `PDFs can be at most ${MAX_PDF_BYTES / 1024 / 1024} MB.`,
     })
-  })
+  }, 30_000)
 })

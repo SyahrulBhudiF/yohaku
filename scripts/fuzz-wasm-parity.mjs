@@ -619,8 +619,8 @@ try {
 
     for (const [width, height] of [
       [0, 16],
-      [481, 16],
-      [16, 481],
+      [721, 16],
+      [16, 721],
     ]) {
       const oldResult = capture(() => new gifOld.WasmGifEncoder(width, height, 128))
       const newResult = capture(() => new gifCurrent.WasmGifEncoder(width, height, 128))

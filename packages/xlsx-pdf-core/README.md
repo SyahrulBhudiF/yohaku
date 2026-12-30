@@ -37,7 +37,7 @@ slice.
 ## Limits
 
 - XLSX and XLSM only. Formulas use the cached values stored in the workbook.
-- 90,000 data rows, 1,024 columns, and 2,000 PDF pages per run.
+- 180,000 data rows, 2,048 columns, and 5,000 PDF pages per run.
 - The first non-empty row is treated as a header and repeated on every page.
 - Standard Helvetica with WinAnsi encoding. Characters outside Windows-1252
   render as `?`; full Unicode needs an embedded font.

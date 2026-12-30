@@ -3,7 +3,7 @@ import { scanBarcodePixels } from "@/libs/utils/barcode-wasm"
 
 // Scanning is O(pixels); cap the first pass and retry at full size only when
 // the barcode was too small in the downscaled copy.
-const MAX_SCAN_SIDE = 2_048
+const MAX_SCAN_SIDE = 4_096
 
 interface ScanRequest {
   readonly file: File
