@@ -17,23 +17,23 @@ Local files are processed in your browser and are not uploaded or stored. A Clou
 
 Use the same settings across several files and download the successful outputs as a ZIP. The shared batch picker accepts 2 to 100 files, up to 500 MB total, and runs up to two Effect jobs at once. Each tool's per-file limits still apply. Some tools, such as Batch Image Compress, have their own limits. Tools that need a separate edit for each input, such as PDF signing and image cropping, still open one file at a time.
 
-## Blood core libraries
+## Blood libraries
 
-The 14 Blood/WASM cores that power Yohaku are also distributed as standalone **WebAssembly (WASM) libraries**, packaged as scoped npm packages under `@ryuko4w/*`. Each package contains the generated JavaScript bindings, TypeScript declarations, the `.wasm` binary, a Node.js entry, and its README.
+The 14 Blood/WASM libraries that power Yohaku are also distributed as standalone **WebAssembly (WASM) libraries**, packaged as scoped npm packages under `@ryuko4w/*`. Each package contains the generated JavaScript bindings, TypeScript declarations, the `.wasm` binary, a Node.js entry, and its README.
 
 Install a package with your package manager, replacing `qr-core` with any package below:
 
 ```sh
-npm install @ryuko4w/qr-core
-pnpm add @ryuko4w/qr-core
-yarn add @ryuko4w/qr-core
-bun add @ryuko4w/qr-core
-vp add @ryuko4w/qr-core
+npm install @ryuko4w/blood-qr
+pnpm add @ryuko4w/blood-qr
+yarn add @ryuko4w/blood-qr
+bun add @ryuko4w/blood-qr
+vp add @ryuko4w/blood-qr
 ```
 
 `vp` is the Vite+ CLI and delegates to the package manager detected in your project. You can also build and download the packages as **`.tgz` npm tarballs** with `pnpm packages:pack`, or publish them to npm with `pnpm packages:publish` or the manual **Packages** workflow. See [packages/README.md](packages/README.md) for the package table, usage examples, and publishing instructions. No separate repository is needed.
 
-Packages: `@ryuko4w/background-removal-core`, `@ryuko4w/barcode-core`, `@ryuko4w/document-core`, `@ryuko4w/gif-core`, `@ryuko4w/image-pdf-core`, `@ryuko4w/pdf-image-core`, `@ryuko4w/pptx-pdf-core`, `@ryuko4w/qr-core`, `@ryuko4w/social-media-core`, `@ryuko4w/tabular-core`, `@ryuko4w/tiff-core`, `@ryuko4w/vectorizer-core`, `@ryuko4w/word-pdf-core`, and `@ryuko4w/xlsx-pdf-core`.
+Packages: `@ryuko4w/blood-background-removal`, `@ryuko4w/blood-barcode`, `@ryuko4w/blood-document`, `@ryuko4w/blood-gif`, `@ryuko4w/blood-image-pdf`, `@ryuko4w/blood-pdf-image`, `@ryuko4w/blood-pptx-pdf`, `@ryuko4w/blood-qr`, `@ryuko4w/blood-social-media`, `@ryuko4w/blood-tabular`, `@ryuko4w/blood-tiff`, `@ryuko4w/blood-vectorizer`, `@ryuko4w/blood-word-pdf`, and `@ryuko4w/blood-xlsx-pdf`.
 
 ## Performance
 

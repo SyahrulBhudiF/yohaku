@@ -1,40 +1,40 @@
-# Blood core libraries
+# Blood libraries
 
-The 14 Blood/WASM cores live in this repository and can also be distributed as
+The 14 Blood/WASM libraries live in this repository and can also be distributed as
 standalone **WebAssembly (WASM) libraries** packaged as scoped npm packages.
 They can be installed from npm, or built and downloaded as `.tgz` npm tarballs.
 A separate repository is not needed: the Blood sources, native tests, generated
 wrappers, and npm packaging stay together.
 
-| npm package                        | Source                             | What it does                                        |
-| ---------------------------------- | ---------------------------------- | --------------------------------------------------- |
-| `@ryuko4w/background-removal-core` | `packages/background-removal-core` | Non-AI matte for uniform studio backgrounds         |
-| `@ryuko4w/barcode-core`            | `packages/barcode-core`            | Code 128, EAN-13, and UPC-A generation and scanning |
-| `@ryuko4w/document-core`           | `packages/document-core`           | DOCX to Markdown extraction                         |
-| `@ryuko4w/gif-core`                | `packages/gif-core`                | Animated GIF89a encoding and decoding               |
-| `@ryuko4w/image-pdf-core`          | `packages/image-pdf-core`          | Image-only PDFs from PNG and JPEG bytes             |
-| `@ryuko4w/pdf-image-core`          | `packages/pdf-image-core`          | PDF image XObject streams to RGBA pixels            |
-| `@ryuko4w/pptx-pdf-core`           | `packages/pptx-pdf-core`           | PowerPoint slides to PDF                            |
-| `@ryuko4w/qr-core`                 | `packages/qr-core`                 | QR code generation and scanning                     |
-| `@ryuko4w/social-media-core`       | `packages/social-media-core`       | Public Instagram and Facebook metadata parsing      |
-| `@ryuko4w/tabular-core`            | `packages/tabular-core`            | CSV, JSON, and XLSX conversion                      |
-| `@ryuko4w/tiff-core`               | `packages/tiff-core`               | Baseline TIFF encoding and decoding                 |
-| `@ryuko4w/vectorizer-core`         | `packages/vectorizer-core`         | RGBA image to SVG tracing                           |
-| `@ryuko4w/word-pdf-core`           | `packages/word-pdf-core`           | Word DOCX documents to PDF                          |
-| `@ryuko4w/xlsx-pdf-core`           | `packages/xlsx-pdf-core`           | Excel XLSX workbooks to PDF tables                  |
+| npm package                         | Source                             | What it does                                        |
+| ----------------------------------- | ---------------------------------- | --------------------------------------------------- |
+| `@ryuko4w/blood-background-removal` | `packages/background-removal-core` | Non-AI matte for uniform studio backgrounds         |
+| `@ryuko4w/blood-barcode`            | `packages/barcode-core`            | Code 128, EAN-13, and UPC-A generation and scanning |
+| `@ryuko4w/blood-document`           | `packages/document-core`           | DOCX to Markdown extraction                         |
+| `@ryuko4w/blood-gif`                | `packages/gif-core`                | Animated GIF89a encoding and decoding               |
+| `@ryuko4w/blood-image-pdf`          | `packages/image-pdf-core`          | Image-only PDFs from PNG and JPEG bytes             |
+| `@ryuko4w/blood-pdf-image`          | `packages/pdf-image-core`          | PDF image XObject streams to RGBA pixels            |
+| `@ryuko4w/blood-pptx-pdf`           | `packages/pptx-pdf-core`           | PowerPoint slides to PDF                            |
+| `@ryuko4w/blood-qr`                 | `packages/qr-core`                 | QR code generation and scanning                     |
+| `@ryuko4w/blood-social-media`       | `packages/social-media-core`       | Public Instagram and Facebook metadata parsing      |
+| `@ryuko4w/blood-tabular`            | `packages/tabular-core`            | CSV, JSON, and XLSX conversion                      |
+| `@ryuko4w/blood-tiff`               | `packages/tiff-core`               | Baseline TIFF encoding and decoding                 |
+| `@ryuko4w/blood-vectorizer`         | `packages/vectorizer-core`         | RGBA image to SVG tracing                           |
+| `@ryuko4w/blood-word-pdf`           | `packages/word-pdf-core`           | Word DOCX documents to PDF                          |
+| `@ryuko4w/blood-xlsx-pdf`           | `packages/xlsx-pdf-core`           | Excel XLSX workbooks to PDF tables                  |
 
 Each package contains the generated JavaScript wrapper, TypeScript declarations,
 the `.wasm` binary, a Node.js entry that loads the bundled binary, and the
-core's README.
+library's README.
 
 ## Install
 
 ```sh
-npm install @ryuko4w/qr-core
-pnpm add @ryuko4w/qr-core
-yarn add @ryuko4w/qr-core
-bun add @ryuko4w/qr-core
-vp add @ryuko4w/qr-core
+npm install @ryuko4w/blood-qr
+pnpm add @ryuko4w/blood-qr
+yarn add @ryuko4w/blood-qr
+bun add @ryuko4w/blood-qr
+vp add @ryuko4w/blood-qr
 ```
 
 `vp` is the Vite+ CLI and delegates to the package manager detected in your project.
@@ -54,7 +54,7 @@ functions and classes are exported after initialization and have full
 TypeScript declarations.
 
 ```js
-import init, { qr_generate } from "@ryuko4w/qr-core"
+import init, { qr_generate } from "@ryuko4w/blood-qr"
 
 await init()
 
@@ -67,9 +67,9 @@ To supply the binary yourself, use the `./wasm` export:
 
 ```js
 import { readFile } from "node:fs/promises"
-import init from "@ryuko4w/qr-core"
+import init from "@ryuko4w/blood-qr"
 
-await init(await readFile(new URL(import.meta.resolve("@ryuko4w/qr-core/wasm"))))
+await init(await readFile(new URL(import.meta.resolve("@ryuko4w/blood-qr/wasm"))))
 ```
 
 ## Build and publish

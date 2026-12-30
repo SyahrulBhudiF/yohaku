@@ -30,7 +30,7 @@ describe("Blood npm packages", () => {
       const version = /^\s*version:\s*"([^"]+)"/m.exec(source)?.[1]
 
       expect(manifest).toMatchObject({
-        name: `@ryuko4w/${core}`,
+        name: `@ryuko4w/blood-${core.replace(/-core$/, "")}`,
         version,
         type: "module",
         publishConfig: { access: "public" },

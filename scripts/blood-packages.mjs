@@ -89,7 +89,7 @@ const loadCore = async (name, licenseFile, rootLicense) => {
   }
 }
 
-const packageName = (core) => `${scope}/${core.name}`
+const packageName = (core) => `${scope}/blood-${core.name.replace(/-core$/, "")}`
 
 const nodeWrapper = (core) => `import { readFile } from "node:fs/promises"
 import init from "./${core.main}"
