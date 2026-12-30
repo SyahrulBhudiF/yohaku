@@ -160,7 +160,7 @@ describe("SVG to image process", () => {
     [
       "oversized",
       new File([new Uint8Array(MAX_SVG_BYTES + 1)], "large.svg"),
-      "SVG files can be at most 5 MB.",
+      `SVG files can be at most ${MAX_SVG_BYTES / 1024 / 1024} MB.`,
     ],
     ["non-SVG", new File(["hello"], "notes.txt", { type: "text/plain" }), "Choose an SVG file."],
   ] as const)("rejects %s input before reading or rasterizing", async (_case, file, message) => {

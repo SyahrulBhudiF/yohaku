@@ -1,6 +1,6 @@
 import { Schema } from "effect"
 
-export const MAX_EXCEL_TO_PDF_BATCH_FILES = 50
+export const MAX_EXCEL_TO_PDF_BATCH_FILES = 100
 
 export const ExcelToPdfBatchInputSchema = Schema.Struct({
   files: Schema.Array(Schema.instanceOf(File)).check(

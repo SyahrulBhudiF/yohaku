@@ -13,7 +13,7 @@ struct State {
 
 impl State {
     action init() -> State {
-        any size in {0, 1, 20971520, 20971521}, mime: Mime, format: Format {
+        any size in {0, 1, 104857600, 104857601}, mime: Mime, format: Format {
             State { size, mime, format, phase: Validate, prepared: false, original: false,
                 bitmap: false, decoded: false, recognized: false, closed: false, bad_use: false }
         }
@@ -21,7 +21,7 @@ impl State {
 
     action validate(self) -> State {
         require self.phase == Validate;
-        Self { ..self, phase: if self.size == 0 || self.size > 20971520 || self.mime == Other { Error } else { Header } }
+        Self { ..self, phase: if self.size == 0 || self.size > 104857600 || self.mime == Other { Error } else { Header } }
     }
 
     action header(self, read_ok: Bool) -> State {
@@ -69,7 +69,7 @@ impl State {
     }
 
     fn accepted_input(self) -> Bool {
-        !self.prepared || (self.size > 0 && self.size <= 20971520 && self.mime != Other && self.format == Supported)
+        !self.prepared || (self.size > 0 && self.size <= 104857600 && self.mime != Other && self.format == Supported)
     }
     fn decode_after_prepare(self) -> Bool { !self.decoded || self.prepared }
     fn recognition_has_live_bitmap(self) -> Bool { !self.bad_use }

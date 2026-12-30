@@ -1,6 +1,6 @@
 import { Schema } from "effect"
 
-export const MAX_FAVICON_BYTES = 25 * 1024 * 1024
+export const MAX_FAVICON_BYTES = 100 * 1024 * 1024
 export const MAX_FAVICON_PIXELS = 24_000_000
 
 export const FAVICON_SIZES = [16, 32, 48, 180, 192, 512] as const

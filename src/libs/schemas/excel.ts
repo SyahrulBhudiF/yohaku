@@ -1,6 +1,6 @@
 import { Schema } from "effect"
 
-export const MAX_EXCEL_BYTES = 25 * 1024 * 1024
+export const MAX_EXCEL_BYTES = 100 * 1024 * 1024
 
 export const ExcelPageSizeSchema = Schema.Literals(["a4", "letter"])
 export type ExcelPageSize = typeof ExcelPageSizeSchema.Type

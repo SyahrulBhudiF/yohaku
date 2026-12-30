@@ -1,5 +1,5 @@
 // One conversion or sheet-listing call in csv-excel/process.ts. Recognition
-// flags are independent and sizes straddle the 20 MiB limit. Representative
+// flags are independent and sizes straddle the 100 MiB limit. Representative
 // workbooks include duplicate and empty names, even if a library rejects them.
 // Z is always unknown; A/B lookups and read/write/schema failures are independent.
 // Listing assumes SheetNames is a string array. Success abstracts file content,
@@ -9,7 +9,7 @@ type Direction = | CsvToExcel | ExcelToCsv
 type Sheet = | Empty | A | B | Z
 type Outcome = | Pending | SizeError | TypeError | ReadFailure | Listed | WriteFailure | SchemaFailure | XlsxOutput | NoSheet | MissingSheet | CsvOutput
 
-const LIMIT: Int = 20971520;
+const LIMIT: Int = 104857600;
 const BOOKS: Set<Seq<Sheet>> = {[], [Empty], [A], [B], [Empty, A], [A, Empty], [A, A], [A, B], [B, A]};
 
 struct State {

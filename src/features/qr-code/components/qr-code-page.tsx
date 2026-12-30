@@ -10,6 +10,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { ToolPageHeader } from "@/features/tools/components/tool-page-header"
 import {
   MAX_QR_IMAGE_BYTES,
+  MAX_QR_IMAGE_PIXELS,
   MAX_QR_TEXT_CHARS,
   QR_CODE_FORMATS,
   QrCodeFormSchema,
@@ -186,8 +187,8 @@ export function QrCodePage() {
             </CardTitle>
             <CardDescription>
               {id
-                ? "Pilih gambar PNG, JPEG, WebP, AVIF, atau GIF (maksimal 20 MB)."
-                : "Select a PNG, JPEG, WebP, AVIF, or GIF image (up to 20 MB)."}
+                ? `Pilih gambar PNG, JPEG, WebP, AVIF, atau GIF (maksimal ${MAX_QR_IMAGE_BYTES / 1024 / 1024} MB).`
+                : `Select a PNG, JPEG, WebP, AVIF, or GIF image (up to ${MAX_QR_IMAGE_BYTES / 1024 / 1024} MB).`}
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-4">
@@ -211,8 +212,8 @@ export function QrCodePage() {
             />
             <p className="text-xs text-muted-foreground">
               {id
-                ? "Kode QR dibaca langsung di browser. Resolusi gambar maksimal 24 megapiksel."
-                : "Decoding happens locally in your browser. Images over 24 megapixels are rejected."}
+                ? `Kode QR dibaca langsung di browser. Resolusi gambar maksimal ${MAX_QR_IMAGE_PIXELS / 1_000_000} megapiksel.`
+                : `Decoding happens locally in your browser. Images over ${MAX_QR_IMAGE_PIXELS / 1_000_000} megapixels are rejected.`}
             </p>
             {scan.isPending && <output className="text-sm text-muted-foreground">{reading}</output>}
             {scan.error && (

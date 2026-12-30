@@ -15,7 +15,7 @@ Local files are processed in your browser and are not uploaded or stored. Public
 
 ### Batch processing
 
-Use the same settings across several files and download the successful outputs as a ZIP. The shared batch picker accepts 2 to 20 files, up to 128 MB total, and runs up to two Effect jobs at once. Each tool's per-file limits still apply. Some tools, such as Batch Image Compress, have their own limits. Tools that need a separate edit for each input, such as PDF signing and image cropping, still open one file at a time.
+Use the same settings across several files and download the successful outputs as a ZIP. The shared batch picker accepts 2 to 100 files, up to 500 MB total, and runs up to two Effect jobs at once. Each tool's per-file limits still apply. Some tools, such as Batch Image Compress, have their own limits. Tools that need a separate edit for each input, such as PDF signing and image cropping, still open one file at a time.
 
 ## Performance
 

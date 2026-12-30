@@ -1,6 +1,6 @@
 import { Schema } from "effect"
 
-export const MAX_SVG_BYTES = 5 * 1024 * 1024
+export const MAX_SVG_BYTES = 25 * 1024 * 1024
 export const MAX_SVG_SIDE = 4096
 export const MAX_SVG_PIXELS = 24_000_000
 

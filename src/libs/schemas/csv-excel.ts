@@ -1,6 +1,6 @@
 import { Schema } from "effect"
 
-export const MAX_CSV_EXCEL_BYTES = 20 * 1024 * 1024
+export const MAX_CSV_EXCEL_BYTES = 100 * 1024 * 1024
 
 export const CsvExcelModeSchema = Schema.Literals(["csv-to-excel", "excel-to-csv"])
 export type CsvExcelMode = typeof CsvExcelModeSchema.Type

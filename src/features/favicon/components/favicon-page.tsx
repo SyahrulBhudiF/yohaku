@@ -8,6 +8,7 @@ import { FileDropzone } from "@/features/document-tools/components/file-dropzone
 import { InlineError } from "@/features/tools/components/inline-error"
 import { DownloadButton } from "@/features/tools/components/download-button"
 import { ToolPageHeader } from "@/features/tools/components/tool-page-header"
+import { MAX_FAVICON_BYTES } from "@/libs/schemas/favicon"
 import { useLocale } from "@/libs/stores/locale"
 import { formatBytes } from "@/libs/utils/format"
 import { generateFavicons, generateFaviconsBatch } from "../process"
@@ -59,8 +60,8 @@ export function FaviconPage() {
           icon={FileArchiveIcon}
           helperText={
             id
-              ? "PNG, JPEG, WebP, atau AVIF · sebaiknya gunakan gambar persegi · maksimal 25 MB"
-              : "PNG, JPEG, WebP or AVIF · square artwork works best · up to 25 MB"
+              ? `PNG, JPEG, WebP, atau AVIF · sebaiknya gunakan gambar persegi · maksimal ${MAX_FAVICON_BYTES / 1024 / 1024} MB`
+              : `PNG, JPEG, WebP or AVIF · square artwork works best · up to ${MAX_FAVICON_BYTES / 1024 / 1024} MB`
           }
           onSelect={handleSelect}
           onRemove={handleRemove}

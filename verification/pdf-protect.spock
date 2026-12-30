@@ -12,7 +12,7 @@ struct State {
 
 impl State {
     action init() -> State {
-        any mode: Mode, pdf: Bool, size in {0, 1, 31457280, 31457281},
+        any mode: Mode, pdf: Bool, size in {0, 1, 104857600, 104857601},
             length in {0, 1, 7, 8, 128, 129}, matches: Bool {
             State { mode, pdf, size, length, matches, phase: Validate, called: false,
                 user_password: false, owner_password: false, bits: 0, output_size: 0 }
@@ -21,7 +21,7 @@ impl State {
 
     action validate(self) -> State {
         require self.phase == Validate;
-        let phase = if !self.pdf || self.size == 0 || self.size > 31457280 { Error }
+        let phase = if !self.pdf || self.size == 0 || self.size > 104857600 { Error }
             else if self.length > 128 || (self.mode == Protect && self.length < 8)
                 || (self.mode == Unlock && self.length < 1) { Error }
             else if self.mode == Protect && !self.matches { Error }
@@ -52,7 +52,7 @@ impl State {
     }
 
     fn valid_input(self) -> Bool {
-        self.pdf && self.size > 0 && self.size <= 31457280 && self.length <= 128
+        self.pdf && self.size > 0 && self.size <= 104857600 && self.length <= 128
             && (if self.mode == Protect { self.length >= 8 && self.matches } else { self.length >= 1 })
     }
 
@@ -65,7 +65,7 @@ impl State {
     fn output_requires_nonempty_call(self) -> Bool { self.phase != Done || (self.called && self.output_size > 0) }
     fn negative_confirmation_ignored(self) -> Bool {
         self.phase == Validate || self.mode != Protect || self.phase != Error || self.matches
-            || !(self.pdf && self.size > 0 && self.size <= 31457280 && self.length >= 8 && self.length <= 128)
+            || !(self.pdf && self.size > 0 && self.size <= 104857600 && self.length >= 8 && self.length <= 128)
     }
 }
 

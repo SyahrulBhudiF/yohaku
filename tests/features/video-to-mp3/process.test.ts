@@ -20,7 +20,7 @@ describe("convertVideoToMp3", () => {
 
     await expect(convertVideoToMp3(file, () => {})).rejects.toMatchObject({
       _tag: "VideoToMp3Error",
-      message: "Video and audio files can be at most 500 MB.",
+      message: `Video and audio files can be at most ${MAX_VIDEO_BYTES / 1024 / 1024} MB.`,
     })
   })
 })

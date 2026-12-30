@@ -2,10 +2,10 @@ import { Schema } from "effect"
 
 import { ImageFormatSchema, QualitySchema } from "./image"
 
-export const MAX_PDF_BYTES = 30 * 1024 * 1024
-export const MAX_PDF_TOTAL_BYTES = 50 * 1024 * 1024
+export const MAX_PDF_BYTES = 100 * 1024 * 1024
+export const MAX_PDF_TOTAL_BYTES = 250 * 1024 * 1024
 export const MAX_PDF_PAGES = 2_000
-export const MAX_PDF_FILES = 50
+export const MAX_PDF_FILES = 100
 export const MAX_SPLIT_OUTPUTS = 500
 export const MAX_PDF_IMAGE_PAGES = 500
 export const MAX_PDF_IMAGE_PIXELS = 50_000_000

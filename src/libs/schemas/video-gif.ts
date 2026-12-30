@@ -1,6 +1,6 @@
 import { Schema } from "effect"
 
-export const MAX_VIDEO_GIF_INPUT_BYTES = 100 * 1024 * 1024
+export const MAX_VIDEO_GIF_INPUT_BYTES = 300 * 1024 * 1024
 export const MAX_VIDEO_GIF_SECONDS = 10
 export const MAX_VIDEO_GIF_FPS = 15
 export const MAX_VIDEO_GIF_FRAMES = MAX_VIDEO_GIF_SECONDS * MAX_VIDEO_GIF_FPS

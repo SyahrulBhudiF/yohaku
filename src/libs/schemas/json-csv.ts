@@ -1,6 +1,6 @@
 import { Schema } from "effect"
 
-export const MAX_JSON_CSV_BYTES = 20 * 1024 * 1024
+export const MAX_JSON_CSV_BYTES = 100 * 1024 * 1024
 
 export const JsonCsvModeSchema = Schema.Literals(["json-to-csv", "csv-to-json"])
 export type JsonCsvMode = typeof JsonCsvModeSchema.Type

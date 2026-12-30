@@ -15,7 +15,7 @@ struct State {
 
 impl State {
     action init() -> State {
-        any mime: Bool, suffix: Bool, size in {0, 1, 31457280, 31457281},
+        any mime: Bool, suffix: Bool, size in {0, 1, 104857600, 104857601},
             pages in {0, 1, 2000, 2001}, password: Bool {
             State { mime, suffix, size, pages, password, phase: Validate, error: NoError,
                 loaded: false, info_called: false, compress_called: false,
@@ -27,7 +27,7 @@ impl State {
     action validate(self) -> State {
         require self.phase == Validate;
         if !(self.mime || self.suffix) { Self { ..self, phase: Error, error: InvalidFile } }
-        else if self.size == 0 || self.size > 31457280 { Self { ..self, phase: Error, error: Size } }
+        else if self.size == 0 || self.size > 104857600 { Self { ..self, phase: Error, error: Size } }
         else { Self { ..self, phase: Load } }
     }
 
@@ -71,10 +71,10 @@ impl State {
         }
     }
 
-    fn valid(self) -> Bool { (self.mime || self.suffix) && self.size > 0 && self.size <= 31457280 }
+    fn valid(self) -> Bool { (self.mime || self.suffix) && self.size > 0 && self.size <= 104857600 }
     fn validation(self) -> Bool {
         self.phase == Validate || (if !(self.mime || self.suffix) { self.phase == Error && self.error == InvalidFile }
-            else if self.size == 0 || self.size > 31457280 { self.phase == Error && self.error == Size }
+            else if self.size == 0 || self.size > 104857600 { self.phase == Error && self.error == Size }
             else { self.error != InvalidFile && self.error != Size })
     }
     fn call_order(self) -> Bool {

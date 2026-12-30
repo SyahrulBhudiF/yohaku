@@ -1,6 +1,6 @@
 import { Schema } from "effect"
 
-export const MAX_WORD_TO_PDF_BATCH_FILES = 50
+export const MAX_WORD_TO_PDF_BATCH_FILES = 100
 
 export const WordToPdfBatchInputSchema = Schema.Array(Schema.instanceOf(File)).check(
   Schema.isMinLength(1),

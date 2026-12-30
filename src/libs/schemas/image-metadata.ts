@@ -1,6 +1,6 @@
 import { Schema } from "effect"
 
-export const MAX_METADATA_BYTES = 25 * 1024 * 1024
+export const MAX_METADATA_BYTES = 100 * 1024 * 1024
 
 export const MetadataFieldSchema = Schema.Struct({
   label: Schema.String,

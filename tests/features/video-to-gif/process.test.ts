@@ -27,7 +27,7 @@ describe("convertVideoToGif", () => {
 
     await expect(convertVideoToGif(file, validOptions, () => {})).rejects.toMatchObject({
       _tag: "VideoToGifError",
-      message: "Video files can be at most 100 MB.",
+      message: `Video files can be at most ${MAX_VIDEO_GIF_INPUT_BYTES / 1024 / 1024} MB.`,
     })
   })
 

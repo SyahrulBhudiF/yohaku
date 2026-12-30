@@ -121,7 +121,7 @@ export function useSignPdf() {
     const fileId = state.file?.id
 
     if (source.size > MAX_IMAGE_BYTES) {
-      setError("Signature images can be at most 25 MB.")
+      setError(`Signature images can be at most ${MAX_IMAGE_BYTES / 1024 / 1024} MB.`)
 
       return
     }

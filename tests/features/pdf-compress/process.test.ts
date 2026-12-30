@@ -475,10 +475,10 @@ describe("compressPdfFile", () => {
 
     Object.defineProperty(file, "size", { value: MAX_PDF_BYTES + 1 })
 
-    expect(MAX_PDF_BYTES).toBe(30 * 1024 * 1024)
+    expect(MAX_PDF_BYTES).toBe(100 * 1024 * 1024)
     await expect(compressPdfFile({ file, quality: 80 })).rejects.toMatchObject({
       _tag: "PdfCompressionError",
-      message: "PDFs can be at most 30 MB.",
+      message: `PDFs can be at most ${MAX_PDF_BYTES / 1024 / 1024} MB.`,
     })
   })
 })

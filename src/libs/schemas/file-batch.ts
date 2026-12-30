@@ -1,7 +1,7 @@
 import { Schema } from "effect"
 
-export const MAX_BATCH_FILES = 20
-export const MAX_BATCH_BYTES = 128 * 1024 * 1024
+export const MAX_BATCH_FILES = 100
+export const MAX_BATCH_BYTES = 500 * 1024 * 1024
 
 export const FileBatchInputSchema = Schema.Array(Schema.instanceOf(File)).check(
   Schema.isMinLength(2),

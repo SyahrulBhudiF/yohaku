@@ -36,9 +36,9 @@ fn zip_opts() -> zip.Options {
     zip.Options {
         max_entries: zip.DEFAULT_MAX_ENTRIES,
         max_archive_bytes: 268_435_456u64,
-        max_entry_bytes: 64_000_000u64,
-        max_inflated_bytes: 256_000_000u64,
-        max_inflate_bytes: 64_000_000u64,
+        max_entry_bytes: 134_217_728u64,
+        max_inflated_bytes: 536_870_912u64,
+        max_inflate_bytes: 134_217_728u64,
     }
 }
 

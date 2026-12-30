@@ -8,6 +8,7 @@ import { FileDropzone } from "@/features/document-tools/components/file-dropzone
 import { InlineError } from "@/features/tools/components/inline-error"
 import { DownloadButton } from "@/features/tools/components/download-button"
 import { ToolPageHeader } from "@/features/tools/components/tool-page-header"
+import { MAX_METADATA_BYTES } from "@/libs/schemas/image-metadata"
 import { useLocale } from "@/libs/stores/locale"
 import { formatBytes } from "@/libs/utils/format"
 import { cleanImageMetadata, cleanImageMetadataBatch } from "../process"
@@ -60,8 +61,8 @@ export function MetadataCleanerPage() {
           icon={FileImageIcon}
           helperText={
             id
-              ? "JPEG atau PNG · maksimal 25 MB · piksel tidak berubah"
-              : "JPEG or PNG · up to 25 MB · pixels stay untouched"
+              ? `JPEG atau PNG · maksimal ${MAX_METADATA_BYTES / 1024 / 1024} MB · piksel tidak berubah`
+              : `JPEG or PNG · up to ${MAX_METADATA_BYTES / 1024 / 1024} MB · pixels stay untouched`
           }
           onSelect={handleSelect}
           onRemove={handleRemove}

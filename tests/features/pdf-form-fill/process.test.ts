@@ -129,7 +129,7 @@ describe("PDF form fill process", () => {
 
     await expect(inspectPdfForm(oversized)).rejects.toMatchObject({
       _tag: "PdfFormFillError",
-      message: "PDFs can be at most 30 MB.",
+      message: `PDFs can be at most ${MAX_PDF_BYTES / 1024 / 1024} MB.`,
     })
   })
 })

@@ -1,6 +1,6 @@
 import { Schema } from "effect"
 
-export const MAX_IMAGE_OCR_BYTES = 20 * 1024 * 1024
+export const MAX_IMAGE_OCR_BYTES = 100 * 1024 * 1024
 export const MAX_IMAGE_OCR_PIXELS = 8_000_000
 export const MAX_IMAGE_OCR_SIDE = 1_600
 
