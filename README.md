@@ -19,11 +19,11 @@ Use the same settings across several files and download the successful outputs a
 
 ## Blood core libraries
 
-The 14 Blood/WASM cores that power Yohaku are also distributed as standalone **WebAssembly (WASM) libraries**, packaged as scoped npm packages under `@syahrulbhudif/*`. Each package contains the generated JavaScript bindings, TypeScript declarations, the `.wasm` binary, a Node.js entry, and its README.
+The 14 Blood/WASM cores that power Yohaku are also distributed as standalone **WebAssembly (WASM) libraries**, packaged as scoped npm packages under `@ryuko4w/*`. Each package contains the generated JavaScript bindings, TypeScript declarations, the `.wasm` binary, a Node.js entry, and its README.
 
-You can build and download them as **`.tgz` npm tarballs** with `pnpm packages:pack`, or publish them to npm with `pnpm packages:publish` or the manual **Packages** workflow. See [packages/README.md](packages/README.md) for the package table, install and usage examples, and publishing instructions. No separate repository is needed.
+Install one from npm with `pnpm add @ryuko4w/qr-core`, or replace `qr-core` with any package below. You can also build and download them as **`.tgz` npm tarballs** with `pnpm packages:pack`, or publish them to npm with `pnpm packages:publish` or the manual **Packages** workflow. See [packages/README.md](packages/README.md) for the package table, usage examples, and publishing instructions. No separate repository is needed.
 
-Packages: `@syahrulbhudif/background-removal-core`, `@syahrulbhudif/barcode-core`, `@syahrulbhudif/document-core`, `@syahrulbhudif/gif-core`, `@syahrulbhudif/image-pdf-core`, `@syahrulbhudif/pdf-image-core`, `@syahrulbhudif/pptx-pdf-core`, `@syahrulbhudif/qr-core`, `@syahrulbhudif/social-media-core`, `@syahrulbhudif/tabular-core`, `@syahrulbhudif/tiff-core`, `@syahrulbhudif/vectorizer-core`, `@syahrulbhudif/word-pdf-core`, and `@syahrulbhudif/xlsx-pdf-core`.
+Packages: `@ryuko4w/background-removal-core`, `@ryuko4w/barcode-core`, `@ryuko4w/document-core`, `@ryuko4w/gif-core`, `@ryuko4w/image-pdf-core`, `@ryuko4w/pdf-image-core`, `@ryuko4w/pptx-pdf-core`, `@ryuko4w/qr-core`, `@ryuko4w/social-media-core`, `@ryuko4w/tabular-core`, `@ryuko4w/tiff-core`, `@ryuko4w/vectorizer-core`, `@ryuko4w/word-pdf-core`, and `@ryuko4w/xlsx-pdf-core`.
 
 ## Performance
 

@@ -43,4 +43,4 @@ jobs:
           PACKAGE_NAMES: ${{ inputs.packages }}
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           NPM_CONFIG_PROVENANCE: "true"
-          YOHAKU_PACKAGE_SCOPE: ${{ vars.YOHAKU_PACKAGE_SCOPE || '@syahrulbhudif' }}
+          YOHAKU_PACKAGE_SCOPE: ${{ vars.YOHAKU_PACKAGE_SCOPE || '@ryuko4w' }}
