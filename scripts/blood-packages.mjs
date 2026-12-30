@@ -9,12 +9,13 @@ const tarballs = join(output, "tarballs")
 const repository = "https://github.com/SyahrulBhudiF/yohaku"
 const [command = "build", ...args] = process.argv.slice(2)
 const scopeArg = args.find((arg) => arg.startsWith("--scope="))
-const scope = scopeArg?.slice("--scope=".length) ?? process.env.YOHAKU_PACKAGE_SCOPE ?? "@yohaku"
+const scope =
+  scopeArg?.slice("--scope=".length) ?? process.env.YOHAKU_PACKAGE_SCOPE ?? "@syahrulbhudif"
 const dryRun = args.includes("--dry-run")
 const requested = args.filter((arg) => !arg.startsWith("--"))
 
 if (!/^@[a-z0-9][a-z0-9._-]*$/i.test(scope)) {
-  throw new Error(`Package scope must look like @yohaku, got ${scope}`)
+  throw new Error(`Package scope must look like @syahrulbhudif, got ${scope}`)
 }
 
 const exists = async (path) => {

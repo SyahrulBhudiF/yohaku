@@ -19,11 +19,11 @@ Use the same settings across several files and download the successful outputs a
 
 ## Blood core libraries
 
-The 14 Blood/WASM cores that power Yohaku are also distributed as standalone **WebAssembly (WASM) libraries**, packaged as scoped npm packages under `@yohaku/*`. Each package contains the generated JavaScript bindings, TypeScript declarations, the `.wasm` binary, a Node.js entry, and its README.
+The 14 Blood/WASM cores that power Yohaku are also distributed as standalone **WebAssembly (WASM) libraries**, packaged as scoped npm packages under `@syahrulbhudif/*`. Each package contains the generated JavaScript bindings, TypeScript declarations, the `.wasm` binary, a Node.js entry, and its README.
 
 You can build and download them as **`.tgz` npm tarballs** with `pnpm packages:pack`, or publish them to npm with `pnpm packages:publish` or the manual **Packages** workflow. See [packages/README.md](packages/README.md) for the package table, install and usage examples, and publishing instructions. No separate repository is needed.
 
-Packages: `@yohaku/background-removal-core`, `@yohaku/barcode-core`, `@yohaku/document-core`, `@yohaku/gif-core`, `@yohaku/image-pdf-core`, `@yohaku/pdf-image-core`, `@yohaku/pptx-pdf-core`, `@yohaku/qr-core`, `@yohaku/social-media-core`, `@yohaku/tabular-core`, `@yohaku/tiff-core`, `@yohaku/vectorizer-core`, `@yohaku/word-pdf-core`, and `@yohaku/xlsx-pdf-core`.
+Packages: `@syahrulbhudif/background-removal-core`, `@syahrulbhudif/barcode-core`, `@syahrulbhudif/document-core`, `@syahrulbhudif/gif-core`, `@syahrulbhudif/image-pdf-core`, `@syahrulbhudif/pdf-image-core`, `@syahrulbhudif/pptx-pdf-core`, `@syahrulbhudif/qr-core`, `@syahrulbhudif/social-media-core`, `@syahrulbhudif/tabular-core`, `@syahrulbhudif/tiff-core`, `@syahrulbhudif/vectorizer-core`, `@syahrulbhudif/word-pdf-core`, and `@syahrulbhudif/xlsx-pdf-core`.
 
 ## Performance
 
