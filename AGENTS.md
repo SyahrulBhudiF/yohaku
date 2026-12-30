@@ -66,7 +66,8 @@ with `pnpm repos:sync` (`.agents/setup` runs it). Never edit files under `repos/
 - `pnpm check` — format check + lint + typecheck + architecture gate
 - `pnpm arch:check` — architecture invariants and review warnings
 - `pnpm test:run` — run tests once (vitest)
-- `pnpm bench` — run the image codec benchmarks
+- `pnpm bench` — run the Node codec and core benchmarks
+- `pnpm bench:browser` — run the browser codec and core benchmarks in Chromium
 - `pnpm wasm:build` — rebuild the Blood WASM packages
 - `pnpm wasm:test` — run the Blood package tests
 - `pnpm fuzz:wasm` — run differential parity fuzzing against the old Rust Wasm artifacts

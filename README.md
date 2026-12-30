@@ -19,7 +19,7 @@ Use the same settings across several files and download the successful outputs a
 
 ## Performance
 
-Median timings from `pnpm bench` in this orb: 2 vCPU Intel Xeon (2.60 GHz), Node.js 26.15. Benchmark files run one at a time so timings do not compete for the two CPUs. These are Node codec and core benchmarks, not browser measurements; real devices and files will vary. Raw results are written to `.amp/in/bench-*.json`.
+Median timings from `pnpm bench` in this orb: 2 vCPU Intel Xeon (2.60 GHz), Node.js 26.15. Benchmark files run one at a time so timings do not compete for the two CPUs. These are Node codec and core benchmarks; real devices and files will vary. Raw results are written to `.amp/in/bench-*.json`. Browser results follow the Node tables.
 
 ### Images and PDF
 
@@ -66,7 +66,31 @@ SVG tracing timings are median WASM calls on the same machine. The fixtures are 
 | High     | 512 × 512 transparent graphic    |  12 ms |
 | High     | 512 × 512 flat card              | 4.2 ms |
 
-The benchmark fixtures live in `tests/**/*.bench.ts`. Run them with `pnpm bench`; results are written under `.amp/in/`.
+### Browser
+
+Browser timings run in headless Chrome 159 in the same 2 vCPU orb through `pnpm bench:browser`. The script starts a temporary Vite dev server, exercises the browser worker and WASM paths, and writes `.amp/in/bench-browser.json`.
+
+| Operation           | Fixture                                      |  Median |
+| ------------------- | -------------------------------------------- | ------: |
+| Image encode        | 1200 × 800 PNG → WebP, quality 80            |  122 ms |
+| Image encode        | 1200 × 800 PNG → JPEG, quality 80            |  141 ms |
+| Image encode        | 1200 × 800 PNG → AVIF, quality 80            |  206 ms |
+| Image encode        | 1200 × 800 PNG → GIF, quality 80             |   71 ms |
+| Image encode        | 1200 × 800 PNG → TIFF, quality 80            |   56 ms |
+| Static GIF encode   | 1200 × 800 RGBA → GIF                        | 15.4 ms |
+| Images to PDF       | 10 × 1200 × 800 PNG → one PDF                |  347 ms |
+| Images to PDF       | 10 × 1200 × 800 JPEG → one PDF (passthrough) |  1.5 ms |
+| SVG tracing         | High · 1024 × 1024 gradient/noise photo      |   94 ms |
+| SVG tracing         | Balanced · 1024 × 1024 gradient/noise photo  | 56.5 ms |
+| SVG tracing         | Line · 1024 × 1024 gradient/noise photo      | 21.3 ms |
+| SVG tracing         | High · 512 × 512 gradient/noise photo        | 31.6 ms |
+| SVG tracing         | High · 512 × 512 transparent graphic         | 10.8 ms |
+| SVG tracing         | High · 512 × 512 flat card                   |  4.2 ms |
+| Codes               | QR code SVG · 128-byte payload               |  0.7 ms |
+| Codes               | Code 128 PNG · Yohaku-2026                   |  0.5 ms |
+| PDF text extraction | 100 pages                                    |  246 ms |
+
+The Node benchmark fixtures live in `tests/**/*.bench.ts`. Run them with `pnpm bench`; results are written under `.amp/in/`. Browser benchmarks need `agent-browser` with Chromium installed; set `BROWSER_BENCH_URL` to reuse an existing dev server instead of starting Vite.
 
 ## Development
 
@@ -80,7 +104,8 @@ pnpm check            # Formatting, lint, and type checks
 pnpm test:run         # Unit tests
 pnpm verify:models    # Spock models and expected counterexamples
 pnpm build            # Production build
-pnpm bench            # Run all codec and core benchmarks
+pnpm bench            # Run all Node codec and core benchmarks
+pnpm bench:browser    # Run the browser codec and core benchmarks in Chromium
 pnpm wasm:test        # Blood core tests
 pnpm wasm:build       # Rebuild generated Blood WASM packages
 ```

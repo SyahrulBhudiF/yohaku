@@ -19,6 +19,7 @@
     "test:run": "vitest run",
     "verify:models": "spock test --no-cache --workers 1 verification/",
     "bench": "vitest bench --no-file-parallelism",
+    "bench:browser": "node scripts/browser-bench.mjs",
     "wasm:build": "bash scripts/wasm.sh build",
     "wasm:test": "bash scripts/wasm.sh test",
     "fuzz:wasm": "node scripts/fuzz-wasm-parity.mjs",
