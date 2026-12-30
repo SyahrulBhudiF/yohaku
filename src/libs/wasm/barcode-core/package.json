@@ -1,0 +1,18 @@
+{
+  "name": "barcode-core",
+  "type": "module",
+  "description": "Code 128, EAN-13 and UPC-A encoder and scanner in Blood/WASM.",
+  "version": "0.1.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/SyahrulBhudiF/yohaku"
+  },
+  "files": [
+    "barcode_core_bg.wasm",
+    "barcode_core.js",
+    "barcode_core.d.ts"
+  ],
+  "main": "barcode_core.js",
+  "types": "barcode_core.d.ts",
+  "sideEffects": ["./snippets/*"]
+}

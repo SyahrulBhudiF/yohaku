@@ -1,0 +1,18 @@
+{
+  "name": "qr-core",
+  "type": "module",
+  "description": "QR code encoder and scanner in Blood/WASM.",
+  "version": "0.1.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/SyahrulBhudiF/yohaku"
+  },
+  "files": [
+    "qr_core_bg.wasm",
+    "qr_core.js",
+    "qr_core.d.ts"
+  ],
+  "main": "qr_core.js",
+  "types": "qr_core.d.ts",
+  "sideEffects": ["./snippets/*"]
+}

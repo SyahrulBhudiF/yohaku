@@ -1,0 +1,883 @@
+namespace barcode_core;
+
+priv struct ScanResult {
+    format: u8
+    text: Vec<u8>
+}
+
+priv const CODE128_WIDTHS: [u8; 636] = [
+    2u8, 1u8, 2u8, 2u8, 2u8, 2u8, 2u8, 2u8, 2u8, 1u8, 2u8, 2u8, 2u8, 2u8, 2u8, 2u8,
+    2u8, 1u8, 1u8, 2u8, 1u8, 2u8, 2u8, 3u8, 1u8, 2u8, 1u8, 3u8, 2u8, 2u8, 1u8, 3u8,
+    1u8, 2u8, 2u8, 2u8, 1u8, 2u8, 2u8, 2u8, 1u8, 3u8, 1u8, 2u8, 2u8, 3u8, 1u8, 2u8,
+    1u8, 3u8, 2u8, 2u8, 1u8, 2u8, 2u8, 2u8, 1u8, 2u8, 1u8, 3u8, 2u8, 2u8, 1u8, 3u8,
+    1u8, 2u8, 2u8, 3u8, 1u8, 2u8, 1u8, 2u8, 1u8, 1u8, 2u8, 2u8, 3u8, 2u8, 1u8, 2u8,
+    2u8, 1u8, 3u8, 2u8, 1u8, 2u8, 2u8, 2u8, 3u8, 1u8, 1u8, 1u8, 3u8, 2u8, 2u8, 2u8,
+    1u8, 2u8, 3u8, 1u8, 2u8, 2u8, 1u8, 2u8, 3u8, 2u8, 2u8, 1u8, 2u8, 2u8, 3u8, 2u8,
+    1u8, 1u8, 2u8, 2u8, 1u8, 1u8, 3u8, 2u8, 2u8, 2u8, 1u8, 2u8, 3u8, 1u8, 2u8, 1u8,
+    3u8, 2u8, 1u8, 2u8, 2u8, 2u8, 3u8, 1u8, 1u8, 2u8, 3u8, 1u8, 2u8, 1u8, 3u8, 1u8,
+    3u8, 1u8, 1u8, 2u8, 2u8, 2u8, 3u8, 2u8, 1u8, 1u8, 2u8, 2u8, 3u8, 2u8, 1u8, 2u8,
+    2u8, 1u8, 3u8, 1u8, 2u8, 2u8, 1u8, 2u8, 3u8, 2u8, 2u8, 1u8, 1u8, 2u8, 3u8, 2u8,
+    2u8, 2u8, 1u8, 1u8, 2u8, 1u8, 2u8, 1u8, 2u8, 3u8, 2u8, 1u8, 2u8, 3u8, 2u8, 1u8,
+    2u8, 3u8, 2u8, 1u8, 2u8, 1u8, 1u8, 1u8, 1u8, 3u8, 2u8, 3u8, 1u8, 3u8, 1u8, 1u8,
+    2u8, 3u8, 1u8, 3u8, 1u8, 3u8, 2u8, 1u8, 1u8, 1u8, 2u8, 3u8, 1u8, 3u8, 1u8, 3u8,
+    2u8, 1u8, 1u8, 3u8, 1u8, 3u8, 2u8, 3u8, 1u8, 1u8, 2u8, 1u8, 1u8, 3u8, 1u8, 3u8,
+    2u8, 3u8, 1u8, 1u8, 1u8, 3u8, 2u8, 3u8, 1u8, 3u8, 1u8, 1u8, 1u8, 1u8, 2u8, 1u8,
+    3u8, 3u8, 1u8, 1u8, 2u8, 3u8, 3u8, 1u8, 1u8, 3u8, 2u8, 1u8, 3u8, 1u8, 1u8, 1u8,
+    3u8, 1u8, 2u8, 3u8, 1u8, 1u8, 3u8, 3u8, 2u8, 1u8, 1u8, 3u8, 3u8, 1u8, 2u8, 1u8,
+    3u8, 1u8, 3u8, 1u8, 2u8, 1u8, 2u8, 1u8, 1u8, 3u8, 3u8, 1u8, 2u8, 3u8, 1u8, 1u8,
+    3u8, 1u8, 2u8, 1u8, 3u8, 1u8, 1u8, 3u8, 2u8, 1u8, 3u8, 3u8, 1u8, 1u8, 2u8, 1u8,
+    3u8, 1u8, 3u8, 1u8, 3u8, 1u8, 1u8, 1u8, 2u8, 3u8, 3u8, 1u8, 1u8, 3u8, 2u8, 1u8,
+    3u8, 3u8, 1u8, 1u8, 2u8, 1u8, 3u8, 1u8, 2u8, 1u8, 1u8, 3u8, 3u8, 1u8, 2u8, 3u8,
+    1u8, 1u8, 3u8, 3u8, 2u8, 1u8, 1u8, 1u8, 3u8, 1u8, 4u8, 1u8, 1u8, 1u8, 2u8, 2u8,
+    1u8, 4u8, 1u8, 1u8, 4u8, 3u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 2u8, 2u8, 4u8,
+    1u8, 1u8, 1u8, 4u8, 2u8, 2u8, 1u8, 2u8, 1u8, 1u8, 2u8, 4u8, 1u8, 2u8, 1u8, 4u8,
+    2u8, 1u8, 1u8, 4u8, 1u8, 1u8, 2u8, 2u8, 1u8, 4u8, 1u8, 2u8, 2u8, 1u8, 1u8, 1u8,
+    2u8, 2u8, 1u8, 4u8, 1u8, 1u8, 2u8, 4u8, 1u8, 2u8, 1u8, 2u8, 2u8, 1u8, 1u8, 4u8,
+    1u8, 2u8, 2u8, 4u8, 1u8, 1u8, 1u8, 4u8, 2u8, 1u8, 1u8, 2u8, 1u8, 4u8, 2u8, 2u8,
+    1u8, 1u8, 2u8, 4u8, 1u8, 2u8, 1u8, 1u8, 2u8, 2u8, 1u8, 1u8, 1u8, 4u8, 4u8, 1u8,
+    3u8, 1u8, 1u8, 1u8, 2u8, 4u8, 1u8, 1u8, 1u8, 2u8, 1u8, 3u8, 4u8, 1u8, 1u8, 1u8,
+    1u8, 1u8, 1u8, 2u8, 4u8, 2u8, 1u8, 2u8, 1u8, 1u8, 4u8, 2u8, 1u8, 2u8, 1u8, 2u8,
+    4u8, 1u8, 1u8, 1u8, 4u8, 2u8, 1u8, 2u8, 1u8, 2u8, 4u8, 1u8, 1u8, 2u8, 1u8, 2u8,
+    4u8, 2u8, 1u8, 1u8, 4u8, 1u8, 1u8, 2u8, 1u8, 2u8, 4u8, 2u8, 1u8, 1u8, 1u8, 2u8,
+    4u8, 2u8, 1u8, 2u8, 1u8, 1u8, 2u8, 1u8, 2u8, 1u8, 4u8, 1u8, 2u8, 1u8, 4u8, 1u8,
+    2u8, 1u8, 4u8, 1u8, 2u8, 1u8, 2u8, 1u8, 1u8, 1u8, 1u8, 1u8, 4u8, 3u8, 1u8, 1u8,
+    1u8, 3u8, 4u8, 1u8, 1u8, 3u8, 1u8, 1u8, 4u8, 1u8, 1u8, 1u8, 4u8, 1u8, 1u8, 3u8,
+    1u8, 1u8, 4u8, 3u8, 1u8, 1u8, 4u8, 1u8, 1u8, 1u8, 1u8, 3u8, 4u8, 1u8, 1u8, 3u8,
+    1u8, 1u8, 1u8, 1u8, 3u8, 1u8, 4u8, 1u8, 1u8, 1u8, 4u8, 1u8, 3u8, 1u8, 3u8, 1u8,
+    1u8, 1u8, 4u8, 1u8, 4u8, 1u8, 1u8, 1u8, 3u8, 1u8, 2u8, 1u8, 1u8, 4u8, 1u8, 2u8,
+    2u8, 1u8, 1u8, 2u8, 1u8, 4u8, 2u8, 1u8, 1u8, 2u8, 3u8, 2u8,
+];
+
+priv const CODE128_STOP: [u8; 7] = [2u8, 3u8, 3u8, 1u8, 1u8, 1u8, 2u8];
+priv const EAN_L: [u8; 40] = [
+    3u8, 2u8, 1u8, 1u8, 2u8, 2u8, 2u8, 1u8, 2u8, 1u8, 2u8, 2u8, 1u8, 4u8, 1u8, 1u8,
+    1u8, 1u8, 3u8, 2u8, 1u8, 2u8, 3u8, 1u8, 1u8, 1u8, 1u8, 4u8, 1u8, 3u8, 1u8, 2u8,
+    1u8, 2u8, 1u8, 3u8, 3u8, 1u8, 1u8, 2u8,
+];
+priv const EAN_FIRST: [u8; 10] = [0x00u8, 0x0bu8, 0x0du8, 0x0eu8, 0x13u8, 0x19u8, 0x1cu8, 0x15u8, 0x16u8, 0x1au8];
+priv const EAN_GUARD: [u8; 3] = [1u8, 1u8, 1u8];
+priv const EAN_MIDDLE: [u8; 5] = [1u8, 1u8, 1u8, 1u8, 1u8];
+
+priv fn push_repeat(mut out: Vec<u8>, value: u8, count: u64) {
+    let i: u64 = 0u64
+    while i < count {
+        out.push(value)
+        i += 1u64
+    }
+}
+
+priv fn push_u64(mut out: Vec<u8>, value: u64) {
+    if value >= 10u64 {
+        push_u64(mut out, value / 10u64)
+    }
+    out.push(0x30u8 + (value % 10u64).to_u8())
+}
+
+priv fn append_widths(mut out: Vec<u8>, widths: [u8], start_bit: u8) {
+    let bit: u8 = start_bit
+    let i: u64 = 0u64
+    while i < widths.len() {
+        let width: u64 = widths[i].to_u64()
+        let j: u64 = 0u64
+        while j < width {
+            out.push(bit)
+            j += 1u64
+        }
+        bit = 1u8 - bit
+        i += 1u64
+    }
+}
+
+priv fn append_code128_symbol(mut out: Vec<u8>, symbol: u64) {
+    let base: u64 = symbol * 6u64
+    append_widths(mut out, CODE128_WIDTHS[base..base + 6u64], 1u8)
+}
+
+priv fn append_ean_digit(mut out: Vec<u8>, digit: u64, g: bool, start_bit: u8) {
+    let base: u64 = digit * 4u64
+    let w0: u8 = if g { EAN_L[base + 3u64] } else { EAN_L[base] }
+    let w1: u8 = if g { EAN_L[base + 2u64] } else { EAN_L[base + 1u64] }
+    let w2: u8 = if g { EAN_L[base + 1u64] } else { EAN_L[base + 2u64] }
+    let w3: u8 = if g { EAN_L[base] } else { EAN_L[base + 3u64] }
+    let pattern: [u8; 4] = [w0, w1, w2, w3]
+    append_widths(mut out, pattern[0u64..4u64], start_bit)
+}
+
+priv fn encode_code128(text: [u8]) -> Vec<u8> fails { Error } {
+    if text.len() == 0u64 || text.len() > 128u64 {
+        fail .InvalidInput
+    }
+    let values: Vec<u8> = Vec.with_capacity(text.len())
+    let checksum: u64 = 104u64
+    let i: u64 = 0u64
+    while i < text.len() {
+        let ch: u8 = text[i]
+        if ch < 32u8 || ch > 126u8 {
+            fail .InvalidInput
+        }
+        let value: u8 = ch - 32u8
+        values.push(value)
+        checksum += (i + 1u64) * value.to_u64()
+        i += 1u64
+    }
+    let bits: Vec<u8> = Vec.with_capacity((text.len() + 3u64) * 11u64 + 20u64)
+    push_repeat(mut bits, 0u8, 10u64)
+    append_code128_symbol(mut bits, 104u64)
+    let j: u64 = 0u64
+    while j < values.len() {
+        append_code128_symbol(mut bits, values[j].to_u64())
+        j += 1u64
+    }
+    append_code128_symbol(mut bits, checksum % 103u64)
+    append_widths(mut bits, CODE128_STOP[0u64..7u64], 1u8)
+    push_repeat(mut bits, 0u8, 10u64)
+    bits
+}
+
+priv fn encode_ean13(text: [u8]) -> Vec<u8> fails { Error } {
+    if text.len() != 13u64 {
+        fail .InvalidInput
+    }
+    let sum: u64 = 0u64
+    let i: u64 = 0u64
+    while i < 13u64 {
+        let d: u8 = text[i]
+        if d < 0x30u8 || d > 0x39u8 {
+            fail .InvalidInput
+        }
+        if i < 12u64 {
+            let digit: u64 = (d - 0x30u8).to_u64()
+            if (i & 1u64) == 0u64 {
+                sum += digit
+            } else {
+                sum += digit * 3u64
+            }
+        }
+        i += 1u64
+    }
+    let check: u8 = ((10u64 - (sum % 10u64)) % 10u64).to_u8() + 0x30u8
+    if text[12] != check {
+        fail .InvalidInput
+    }
+    let bits: Vec<u8> = Vec.with_capacity(113u64)
+    push_repeat(mut bits, 0u8, 11u64)
+    bits.push(1u8)
+    bits.push(0u8)
+    bits.push(1u8)
+    let first: u64 = (text[0] - 0x30u8).to_u64()
+    let mask: u64 = EAN_FIRST[first].to_u64()
+    let x: u64 = 0u64
+    while x < 6u64 {
+        let digit: u64 = (text[1u64 + x] - 0x30u8).to_u64()
+        let g: bool = ((mask >> (5u64 - x)) & 1u64) == 1u64
+        append_ean_digit(mut bits, digit, g, 0u8)
+        x += 1u64
+    }
+    bits.push(0u8)
+    bits.push(1u8)
+    bits.push(0u8)
+    bits.push(1u8)
+    bits.push(0u8)
+    x = 0u64
+    while x < 6u64 {
+        let digit: u64 = (text[7u64 + x] - 0x30u8).to_u64()
+        append_ean_digit(mut bits, digit, false, 1u8)
+        x += 1u64
+    }
+    bits.push(1u8)
+    bits.push(0u8)
+    bits.push(1u8)
+    push_repeat(mut bits, 0u8, 7u64)
+    bits
+}
+
+priv fn encode_upca(text: [u8]) -> Vec<u8> fails { Error } {
+    if text.len() != 12u64 {
+        fail .InvalidInput
+    }
+    let sum: u64 = 0u64
+    let i: u64 = 0u64
+    while i < 12u64 {
+        let d: u8 = text[i]
+        if d < 0x30u8 || d > 0x39u8 {
+            fail .InvalidInput
+        }
+        if i < 11u64 {
+            let digit: u64 = (d - 0x30u8).to_u64()
+            if (i & 1u64) == 0u64 {
+                sum += digit * 3u64
+            } else {
+                sum += digit
+            }
+        }
+        i += 1u64
+    }
+    let check: u8 = ((10u64 - (sum % 10u64)) % 10u64).to_u8() + 0x30u8
+    if text[11] != check {
+        fail .InvalidInput
+    }
+    let ean: Vec<u8> = Vec.with_capacity(13u64)
+    ean.push(0x30u8)
+    let j: u64 = 0u64
+    while j < 12u64 {
+        ean.push(text[j])
+        j += 1u64
+    }
+    encode_ean13(ean.view_of())?
+}
+
+priv fn render_svg(bits: Vec<u8>) -> Vec<u8> {
+    let scale: u64 = 3u64
+    let bar_height: u64 = 60u64
+    let pad: u64 = 8u64
+    let width_px: u64 = bits.len() * scale
+    let height_px: u64 = bar_height + pad * 2u64
+    let out: Vec<u8> = Vec.with_capacity(bits.len() * 4u64 + 512u64)
+    out.push_str("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"")
+    push_u64(mut out, width_px)
+    out.push_str("\" height=\"")
+    push_u64(mut out, height_px)
+    out.push_str("\" viewBox=\"0 0 ")
+    push_u64(mut out, width_px)
+    out.push(0x20u8)
+    push_u64(mut out, height_px)
+    out.push_str("\" shape-rendering=\"crispEdges\"><rect width=\"100%\" height=\"100%\" fill=\"#fff\"/><path fill=\"#000\" d=\"")
+    let i: u64 = 0u64
+    while i < bits.len() {
+        if bits[i] == 1u8 {
+            let start: u64 = i
+            while i < bits.len() && bits[i] == 1u8 {
+                i += 1u64
+            }
+            let x: u64 = start * scale
+            let w: u64 = (i - start) * scale
+            out.push(0x4du8)
+            push_u64(mut out, x)
+            out.push(0x20u8)
+            push_u64(mut out, pad)
+            out.push_str("h")
+            push_u64(mut out, w)
+            out.push_str("v")
+            push_u64(mut out, bar_height)
+            out.push_str("h-")
+            push_u64(mut out, w)
+            out.push(0x5au8)
+        } else {
+            i += 1u64
+        }
+    }
+    out.push_str("\"/></svg>")
+    out
+}
+
+priv fn render_png(bits: Vec<u8>) -> Vec<u8> fails { Error } {
+    let scale: u64 = 3u64
+    let bar_height: u64 = 60u64
+    let pad: u64 = 8u64
+    let width_px: u64 = bits.len() * scale
+    let height_px: u64 = bar_height + pad * 2u64
+    let pixels: Vec<u8> = Vec.filled(width_px * height_px * 4u64, 255u8)
+    let i: u64 = 0u64
+    while i < bits.len() {
+        if bits[i] == 1u8 {
+            let start: u64 = i
+            while i < bits.len() && bits[i] == 1u8 {
+                i += 1u64
+            }
+            let x0: u64 = start * scale
+            let x1: u64 = i * scale
+            let y: u64 = pad
+            while y < pad + bar_height {
+                let row: u64 = y * width_px * 4u64
+                let x: u64 = x0
+                while x < x1 {
+                    let offset: u64 = row + x * 4u64
+                    pixels[offset] = 0u8
+                    pixels[offset + 1u64] = 0u8
+                    pixels[offset + 2u64] = 0u8
+                    x += 1u64
+                }
+                y += 1u64
+            }
+        } else {
+            i += 1u64
+        }
+    }
+    let png = image.png_encode(image.Image {
+        w: width_px.to_u32(),
+        h: height_px.to_u32(),
+        pixels,
+    }) ?? Vec.new()
+    if png.len() == 0u64 {
+        fail .EncodeFailed
+    }
+    png
+}
+
+pub fn generate_barcode(format: u32, text: [u8], svg: bool) -> Vec<u8> fails { Error } {
+    let bits = if format == 0u32 {
+        encode_code128(text)?
+    } else if format == 1u32 {
+        encode_ean13(text)?
+    } else if format == 2u32 {
+        encode_upca(text)?
+    } else {
+        fail .UnsupportedFormat
+    }
+    if svg {
+        render_svg(bits)
+    } else {
+        render_png(bits)?
+    }
+}
+
+priv fn abs_f32(value: f32) -> f32 {
+    if value < 0.0f32 {
+        -value
+    } else {
+        value
+    }
+}
+
+priv fn pattern_match(runs: Vec<u64>, at: u64, pattern: [u8], modules: f32, max_avg: f32) -> f32 {
+    let count: u64 = pattern.len()
+    if at + count > runs.len() {
+        return -1.0f32
+    }
+    let total: f32 = 0.0f32
+    let i: u64 = 0u64
+    while i < count {
+        total += runs[at + i].to_f32()
+        i += 1u64
+    }
+    if total <= 0.0f32 {
+        return -1.0f32
+    }
+    let unit: f32 = total / modules
+    let max_individual: f32 = unit * 0.85f32
+    let variance: f32 = 0.0f32
+    i = 0u64
+    while i < count {
+        let expected: f32 = pattern[i].to_f32() * unit
+        let diff: f32 = abs_f32(runs[at + i].to_f32() - expected)
+        if diff > max_individual {
+            return -1.0f32
+        }
+        variance += diff
+        i += 1u64
+    }
+    let average: f32 = variance / total
+    if average > max_avg {
+        -1.0f32
+    } else {
+        average
+    }
+}
+
+priv fn build_runs(bits: [u8], mut runs: Vec<u64>) -> u8 {
+    runs.clear()
+    if bits.len() == 0u64 {
+        return 0u8
+    }
+    let start: u8 = bits[0]
+    let color: u8 = start
+    let current: u64 = 0u64
+    let i: u64 = 0u64
+    while i < bits.len() {
+        let value: u8 = bits[i]
+        if value == color {
+            current += 1u64
+        } else {
+            runs.push(current)
+            current = 1u64
+            color = 1u8 - color
+        }
+        i += 1u64
+    }
+    if current > 0u64 {
+        runs.push(current)
+    }
+    start
+}
+
+priv fn run_color(start_color: u8, index: u64) -> u8 {
+    if (index & 1u64) == 0u64 {
+        start_color
+    } else {
+        1u8 - start_color
+    }
+}
+
+priv fn match_ean_digit(runs: Vec<u64>, cursor: u64) -> i32 {
+    if cursor + 4u64 > runs.len() {
+        return -1i32
+    }
+    let best_code: i32 = -1i32
+    let best_variance: f32 = 1.0f32
+    let code: u64 = 0u64
+    while code < 20u64 {
+        let digit: u64 = code % 10u64
+        let base: u64 = digit * 4u64
+        let w0: u8 = if code >= 10u64 { EAN_L[base + 3u64] } else { EAN_L[base] }
+        let w1: u8 = if code >= 10u64 { EAN_L[base + 2u64] } else { EAN_L[base + 1u64] }
+        let w2: u8 = if code >= 10u64 { EAN_L[base + 1u64] } else { EAN_L[base + 2u64] }
+        let w3: u8 = if code >= 10u64 { EAN_L[base] } else { EAN_L[base + 3u64] }
+        let pattern: [u8; 4] = [w0, w1, w2, w3]
+        let variance: f32 = pattern_match(runs, cursor, pattern[0u64..4u64], 7.0f32, 0.4f32)
+        if variance >= 0.0f32 && variance < best_variance {
+            best_variance = variance
+            best_code = code.to_i32()
+        }
+        code += 1u64
+    }
+    best_code
+}
+
+priv fn try_decode_ean_at(runs: Vec<u64>, start_color: u8, guard: u64) -> Option<ScanResult> {
+    if guard + 3u64 > runs.len() {
+        return .None
+    }
+    if run_color(start_color, guard) != 1u8 {
+        return .None
+    }
+    let guard_variance: f32 = pattern_match(runs, guard, EAN_GUARD[0u64..3u64], 3.0f32, 0.4f32)
+    if guard_variance < 0.0f32 {
+        return .None
+    }
+    let module_width: f32 = (runs[guard] + runs[guard + 1u64] + runs[guard + 2u64]).to_f32() / 3.0f32
+    if guard > 0u64 {
+        if run_color(start_color, guard - 1u64) != 0u8 {
+            return .None
+        }
+        if runs[guard - 1u64].to_f32() < module_width * 1.5f32 {
+            return .None
+        }
+    }
+    let digits: Vec<u8> = Vec.with_capacity(13u64)
+    let lg_pattern: u64 = 0u64
+    let mut_cursor: u64 = guard + 3u64
+    let d: u64 = 0u64
+    while d < 6u64 {
+        let code: i32 = match_ean_digit(runs, mut_cursor)
+        if code < 0i32 {
+            return .None
+        }
+        digits.push((code % 10i32).to_u8() + 0x30u8)
+        if code >= 10i32 {
+            lg_pattern |= 1u64 << (5u64 - d)
+        }
+        mut_cursor += 4u64
+        d += 1u64
+    }
+    let middle_variance: f32 = pattern_match(runs, mut_cursor, EAN_MIDDLE[0u64..5u64], 5.0f32, 0.45f32)
+    if middle_variance < 0.0f32 {
+        return .None
+    }
+    mut_cursor += 5u64
+    let r: u64 = 0u64
+    while r < 6u64 {
+        let code: i32 = match_ean_digit(runs, mut_cursor)
+        if code < 0i32 || code >= 10i32 {
+            return .None
+        }
+        digits.push(code.to_u8() + 0x30u8)
+        mut_cursor += 4u64
+        r += 1u64
+    }
+    let end_variance: f32 = pattern_match(runs, mut_cursor, EAN_GUARD[0u64..3u64], 3.0f32, 0.45f32)
+    if end_variance < 0.0f32 {
+        return .None
+    }
+    mut_cursor += 3u64
+    if mut_cursor < runs.len() {
+        if run_color(start_color, mut_cursor) != 0u8 {
+            return .None
+        }
+        if runs[mut_cursor].to_f32() < module_width * 1.5f32 {
+            return .None
+        }
+    }
+    let first: i32 = -1i32
+    let candidate: u64 = 0u64
+    while candidate < 10u64 {
+        if EAN_FIRST[candidate].to_u64() == lg_pattern {
+            first = candidate.to_i32()
+        }
+        candidate += 1u64
+    }
+    if first < 0i32 {
+        return .None
+    }
+    let full: Vec<u8> = Vec.with_capacity(13u64)
+    full.push(first.to_u8() + 0x30u8)
+    let j: u64 = 0u64
+    while j < digits.len() {
+        full.push(digits[j])
+        j += 1u64
+    }
+    let sum: u64 = 0u64
+    let i: u64 = 0u64
+    while i < 12u64 {
+        let digit: u64 = (full[i] - 0x30u8).to_u64()
+        if (i & 1u64) == 0u64 {
+            sum += digit
+        } else {
+            sum += digit * 3u64
+        }
+        i += 1u64
+    }
+    let expected: u8 = ((10u64 - (sum % 10u64)) % 10u64).to_u8() + 0x30u8
+    if full[12] != expected {
+        return .None
+    }
+    if first == 0i32 {
+        let out: Vec<u8> = Vec.with_capacity(12u64)
+        let k: u64 = 1u64
+        while k < 13u64 {
+            out.push(full[k])
+            k += 1u64
+        }
+        return .Some(ScanResult { format: 2u8, text: out })
+    }
+    .Some(ScanResult { format: 1u8, text: full })
+}
+
+priv fn decode_ean(runs: Vec<u64>, start_color: u8) -> Option<ScanResult> {
+    if runs.len() < 59u64 {
+        return .None
+    }
+    let i: u64 = 0u64
+    while i + 3u64 <= runs.len() {
+        if run_color(start_color, i) == 1u8 {
+            let result = try_decode_ean_at(runs, start_color, i)
+            if result is .Some(value) {
+                return .Some(value)
+            }
+        }
+        i += 1u64
+    }
+    .None
+}
+
+priv fn decode_code128_symbols(runs: Vec<u64>, start_color: u8, guard: u64, start_code: u64) -> Option<ScanResult> {
+    if guard + 6u64 > runs.len() {
+        return .None
+    }
+    let start_total: f32 = 0.0f32
+    let k: u64 = 0u64
+    while k < 6u64 {
+        start_total += runs[guard + k].to_f32()
+        k += 1u64
+    }
+    let start_unit: f32 = start_total / 11.0f32
+    if guard > 0u64 {
+        if run_color(start_color, guard - 1u64) != 0u8 {
+            return .None
+        }
+        if runs[guard - 1u64].to_f32() < start_total * 0.5f32 {
+            return .None
+        }
+    }
+    let symbols: Vec<u8> = Vec.with_capacity(140u64)
+    let cursor: u64 = guard + 6u64
+    let stopped: bool = false
+    while cursor + 6u64 <= runs.len() {
+        if cursor + 7u64 <= runs.len() && run_color(start_color, cursor) == 1u8 {
+            let stop_variance: f32 = pattern_match(runs, cursor, CODE128_STOP[0u64..7u64], 13.0f32, 0.4f32)
+            if stop_variance >= 0.0f32 {
+                stopped = true
+                cursor += 7u64
+                break
+            }
+        }
+        if cursor + 6u64 > runs.len() {
+            break
+        }
+        let best_symbol: i32 = -1i32
+        let best_variance: f32 = 1.0f32
+        let value: u64 = 0u64
+        while value < 106u64 {
+            let base: u64 = value * 6u64
+            let variance: f32 = pattern_match(runs, cursor, CODE128_WIDTHS[base..base + 6u64], 11.0f32, 0.4f32)
+            if variance >= 0.0f32 && variance < best_variance {
+                best_variance = variance
+                best_symbol = value.to_i32()
+            }
+            value += 1u64
+        }
+        if best_symbol < 0i32 {
+            return .None
+        }
+        symbols.push(best_symbol.to_u8())
+        cursor += 6u64
+        if symbols.len() > 130u64 {
+            return .None
+        }
+    }
+    if !stopped || symbols.len() == 0u64 {
+        return .None
+    }
+    if cursor < runs.len() {
+        if run_color(start_color, cursor) != 0u8 {
+            return .None
+        }
+        if runs[cursor].to_f32() < start_unit * 1.5f32 {
+            return .None
+        }
+    }
+    let checksum_index: u64 = symbols.len() - 1u64
+    let checksum: u64 = symbols[checksum_index].to_u64()
+    let expected: u64 = start_code
+    let idx: u64 = 0u64
+    while idx < checksum_index {
+        expected += (idx + 1u64) * symbols[idx].to_u64()
+        idx += 1u64
+    }
+    if expected % 103u64 != checksum {
+        return .None
+    }
+    let out: Vec<u8> = Vec.with_capacity(140u64)
+    let set: u8 = if start_code == 103u64 { 0u8 } else if start_code == 104u64 { 1u8 } else { 2u8 }
+    let current: u8 = set
+    let shift: u8 = 3u8
+    idx = 0u64
+    while idx < checksum_index {
+        let code: u8 = symbols[idx]
+        if code == 99u8 {
+            current = 2u8
+            idx += 1u64
+            continue
+        }
+        if code == 100u8 {
+            current = 1u8
+            idx += 1u64
+            continue
+        }
+        if code == 101u8 {
+            current = 0u8
+            idx += 1u64
+            continue
+        }
+        if code == 98u8 {
+            if current == 0u8 {
+                shift = 1u8
+            } else if current == 1u8 {
+                shift = 0u8
+            }
+            idx += 1u64
+            continue
+        }
+        if code == 102u8 || code == 96u8 || code == 97u8 {
+            idx += 1u64
+            continue
+        }
+        let active: u8 = if shift != 3u8 { shift } else { current }
+        if active == 0u8 {
+            if code < 64u8 {
+                out.push(code + 32u8)
+            } else if code < 96u8 {
+                out.push(code - 64u8)
+            } else {
+                return .None
+            }
+        } else if active == 1u8 {
+            if code < 95u8 {
+                out.push(code + 32u8)
+            } else {
+                return .None
+            }
+        } else {
+            if code < 100u8 {
+                out.push(0x30u8 + (code / 10u8))
+                out.push(0x30u8 + (code % 10u8))
+            } else {
+                return .None
+            }
+        }
+        shift = 3u8
+        idx += 1u64
+    }
+    if out.len() == 0u64 {
+        return .None
+    }
+    .Some(ScanResult { format: 0u8, text: out })
+}
+
+priv fn decode_code128(runs: Vec<u64>, start_color: u8) -> Option<ScanResult> {
+    if runs.len() < 13u64 {
+        return .None
+    }
+    let i: u64 = 0u64
+    while i + 6u64 <= runs.len() {
+        if run_color(start_color, i) == 1u8 {
+            let best_code: i32 = -1i32
+            let best_variance: f32 = 1.0f32
+            let start: u64 = 103u64
+            while start <= 105u64 {
+                let base: u64 = start * 6u64
+                let variance: f32 = pattern_match(runs, i, CODE128_WIDTHS[base..base + 6u64], 11.0f32, 0.4f32)
+                if variance >= 0.0f32 && variance < best_variance {
+                    best_variance = variance
+                    best_code = start.to_i32()
+                }
+                start += 1u64
+            }
+            if best_code >= 0i32 {
+                let result = decode_code128_symbols(runs, start_color, i, best_code.to_u64())
+                if result is .Some(value) {
+                    return .Some(value)
+                }
+            }
+        }
+        i += 1u64
+    }
+    .None
+}
+
+priv fn decode_line(bits: [u8]) -> Option<ScanResult> {
+    if bits.len() < 20u64 {
+        return .None
+    }
+    let runs: Vec<u64> = Vec.with_capacity(bits.len() / 2u64 + 2u64)
+    let start_color: u8 = build_runs(bits, mut runs)
+    let ean = decode_ean(runs, start_color)
+    if ean is .Some(value) {
+        return .Some(value)
+    }
+    decode_code128(runs, start_color)
+}
+
+priv fn scan_line(
+    lum: Vec<u8>,
+    width: u64,
+    height: u64,
+    horizontal: bool,
+    index: u64,
+    mut line: Vec<u8>,
+) -> Option<ScanResult> {
+    let length: u64 = if horizontal { width } else { height }
+    line.clear()
+    let min: u8 = 255u8
+    let max: u8 = 0u8
+    let i: u64 = 0u64
+    while i < length {
+        let value: u8 = if horizontal {
+            lum[index * width + i]
+        } else {
+            lum[i * width + index]
+        }
+        if value < min {
+            min = value
+        }
+        if value > max {
+            max = value
+        }
+        i += 1u64
+    }
+    if max.to_u64() - min.to_u64() < 24u64 {
+        return .None
+    }
+    let threshold: u64 = (min.to_u64() + max.to_u64()) / 2u64
+    i = 0u64
+    while i < length {
+        let value: u8 = if horizontal {
+            lum[index * width + i]
+        } else {
+            lum[i * width + index]
+        }
+        line.push(if value.to_u64() < threshold { 1u8 } else { 0u8 })
+        i += 1u64
+    }
+    let forward = decode_line(line.view_of())
+    if forward is .Some(value) {
+        return .Some(value)
+    }
+    let left: u64 = 0u64
+    let right: u64 = length - 1u64
+    while left < right {
+        let temp: u8 = line[left]
+        line[left] = line[right]
+        line[right] = temp
+        left += 1u64
+        right -= 1u64
+    }
+    decode_line(line.view_of())
+}
+
+pub fn scan_barcode(rgba: [u8], width: u32, height: u32) -> ScanResult fails { Error } {
+    let w: u64 = width.to_u64()
+    let h: u64 = height.to_u64()
+    if w == 0u64 || h == 0u64 || w > 8192u64 || h > 8192u64 || w * h > 24_000_000u64 {
+        fail .InvalidInput
+    }
+    if rgba.len() < w * h * 4u64 {
+        fail .InvalidInput
+    }
+    let pixels: u64 = w * h
+    let lum: Vec<u8> = Vec.filled(pixels, 255u8)
+    let p: u64 = 0u64
+    while p < pixels {
+        let offset: u64 = p * 4u64
+        let r: u64 = rgba[offset].to_u64()
+        let g: u64 = rgba[offset + 1u64].to_u64()
+        let b: u64 = rgba[offset + 2u64].to_u64()
+        let alpha: u64 = rgba[offset + 3u64].to_u64()
+        let inv: u64 = 255u64 - alpha
+        let rr: u64 = (r * alpha + 255u64 * inv) / 255u64
+        let gg: u64 = (g * alpha + 255u64 * inv) / 255u64
+        let bb: u64 = (b * alpha + 255u64 * inv) / 255u64
+        lum[p] = ((rr * 77u64 + gg * 150u64 + bb * 29u64) >> 8u64).to_u8()
+        p += 1u64
+    }
+    let max_len: u64 = if w >= h { w } else { h }
+    let line: Vec<u8> = Vec.with_capacity(max_len)
+    let center_y: u64 = h / 2u64
+    let horizontal_step: u64 = if h >= 40u64 { h / 40u64 } else { 1u64 }
+    let first = scan_line(lum, w, h, true, center_y, mut line)
+    if first is .Some(value) {
+        return value
+    }
+    let d: u64 = 1u64
+    while d <= 20u64 {
+        if center_y >= d * horizontal_step {
+            let up: u64 = center_y - d * horizontal_step
+            let hit = scan_line(lum, w, h, true, up, mut line)
+            if hit is .Some(value) {
+                return value
+            }
+        }
+        let down: u64 = center_y + d * horizontal_step
+        if down < h {
+            let hit = scan_line(lum, w, h, true, down, mut line)
+            if hit is .Some(value) {
+                return value
+            }
+        }
+        d += 1u64
+    }
+    let center_x: u64 = w / 2u64
+    let vertical_step: u64 = if w >= 40u64 { w / 40u64 } else { 1u64 }
+    let first_vertical = scan_line(lum, w, h, false, center_x, mut line)
+    if first_vertical is .Some(value) {
+        return value
+    }
+    d = 1u64
+    while d <= 20u64 {
+        if center_x >= d * vertical_step {
+            let left: u64 = center_x - d * vertical_step
+            let hit = scan_line(lum, w, h, false, left, mut line)
+            if hit is .Some(value) {
+                return value
+            }
+        }
+        let right: u64 = center_x + d * vertical_step
+        if right < w {
+            let hit = scan_line(lum, w, h, false, right, mut line)
+            if hit is .Some(value) {
+                return value
+            }
+        }
+        d += 1u64
+    }
+    fail .NoCode
+}

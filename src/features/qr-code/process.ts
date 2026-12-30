@@ -11,8 +11,10 @@ import {
   type QrCodeFormValues,
   ScannedQrCodeSchema,
 } from "@/libs/schemas/qr"
+import { encodeBase64 } from "@/libs/utils/base64"
 import { detectImageInputFormat } from "@/libs/utils/image-codec"
 import { readFileHeader } from "@/libs/utils/image-decode"
+import { generateQrImage } from "@/libs/utils/qr-wasm"
 
 const generateQrCodeProgram = Effect.fn("QrCode.generate")(function* (input: QrCodeFormValues) {
   const text = input.text.trim()
@@ -29,15 +31,14 @@ const generateQrCodeProgram = Effect.fn("QrCode.generate")(function* (input: QrC
 
   const dataUrl = yield* Effect.tryPromise({
     try: async () => {
-      const QRCode = await import("qrcode")
+      const svg = input.format === "svg"
+      const bytes = await generateQrImage(text, svg)
 
-      if (input.format === "svg") {
-        const svg = await QRCode.toString(text, { type: "svg", margin: 4 })
-
-        return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
+      if (svg) {
+        return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(new TextDecoder().decode(bytes))}`
       }
 
-      return QRCode.toDataURL(text, { type: "image/png", margin: 4, width: 512 })
+      return `data:image/png;base64,${encodeBase64(bytes)}`
     },
     catch: (cause) =>
       new QrCodeProcessingError({

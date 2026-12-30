@@ -1,0 +1,746 @@
+namespace qr_core;
+
+pub struct QrMatrix {
+    pub size: u64
+    pub modules: Vec<u8>
+}
+
+pub const EC_BLOCKS: [u8; 160] = [
+    1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 2u8, 2u8, 1u8, 2u8, 2u8, 4u8,
+    1u8, 2u8, 4u8, 4u8, 2u8, 4u8, 4u8, 4u8, 2u8, 4u8, 6u8, 5u8, 2u8, 4u8, 6u8, 6u8,
+    2u8, 5u8, 8u8, 8u8, 4u8, 5u8, 8u8, 8u8, 4u8, 5u8, 8u8, 11u8, 4u8, 8u8, 10u8, 11u8,
+    4u8, 9u8, 12u8, 16u8, 4u8, 9u8, 16u8, 16u8, 6u8, 10u8, 12u8, 18u8, 6u8, 10u8, 17u8, 16u8,
+    6u8, 11u8, 16u8, 19u8, 6u8, 13u8, 18u8, 21u8, 7u8, 14u8, 21u8, 25u8, 8u8, 16u8, 20u8, 25u8,
+    8u8, 17u8, 23u8, 25u8, 9u8, 17u8, 23u8, 34u8, 9u8, 18u8, 25u8, 30u8, 10u8, 20u8, 27u8, 32u8,
+    12u8, 21u8, 29u8, 35u8, 12u8, 23u8, 34u8, 37u8, 12u8, 25u8, 34u8, 40u8, 13u8, 26u8, 35u8, 42u8,
+    14u8, 28u8, 38u8, 45u8, 15u8, 29u8, 40u8, 48u8, 16u8, 31u8, 43u8, 51u8, 17u8, 33u8, 45u8, 54u8,
+    18u8, 35u8, 48u8, 57u8, 19u8, 37u8, 51u8, 60u8, 19u8, 38u8, 53u8, 63u8, 20u8, 40u8, 56u8, 66u8,
+    21u8, 43u8, 59u8, 70u8, 22u8, 45u8, 62u8, 74u8, 24u8, 47u8, 65u8, 77u8, 25u8, 49u8, 68u8, 81u8,
+];
+
+pub const EC_CODEWORDS: [u16; 160] = [
+    7u16, 10u16, 13u16, 17u16, 10u16, 16u16, 22u16, 28u16, 15u16, 26u16, 36u16, 44u16, 20u16, 36u16, 52u16, 64u16,
+    26u16, 48u16, 72u16, 88u16, 36u16, 64u16, 96u16, 112u16, 40u16, 72u16, 108u16, 130u16, 48u16, 88u16, 132u16, 156u16,
+    60u16, 110u16, 160u16, 192u16, 72u16, 130u16, 192u16, 224u16, 80u16, 150u16, 224u16, 264u16, 96u16, 176u16, 260u16, 308u16,
+    104u16, 198u16, 288u16, 352u16, 120u16, 216u16, 320u16, 384u16, 132u16, 240u16, 360u16, 432u16, 144u16, 280u16, 408u16, 480u16,
+    168u16, 308u16, 448u16, 532u16, 180u16, 338u16, 504u16, 588u16, 196u16, 364u16, 546u16, 650u16, 224u16, 416u16, 600u16, 700u16,
+    224u16, 442u16, 644u16, 750u16, 252u16, 476u16, 690u16, 816u16, 270u16, 504u16, 750u16, 900u16, 300u16, 560u16, 810u16, 960u16,
+    312u16, 588u16, 870u16, 1050u16, 336u16, 644u16, 952u16, 1110u16, 360u16, 700u16, 1020u16, 1200u16, 390u16, 728u16, 1050u16, 1260u16,
+    420u16, 784u16, 1140u16, 1350u16, 450u16, 812u16, 1200u16, 1440u16, 480u16, 868u16, 1290u16, 1530u16, 510u16, 924u16, 1350u16, 1620u16,
+    540u16, 980u16, 1440u16, 1710u16, 570u16, 1036u16, 1530u16, 1800u16, 570u16, 1064u16, 1590u16, 1890u16, 600u16, 1120u16, 1680u16, 1980u16,
+    630u16, 1204u16, 1770u16, 2100u16, 660u16, 1260u16, 1860u16, 2220u16, 720u16, 1316u16, 1950u16, 2310u16, 750u16, 1372u16, 2040u16, 2430u16,
+];
+
+pub const TOTAL_CODEWORDS: [u16; 41] = [
+    0u16, 26u16, 44u16, 70u16, 100u16, 134u16, 172u16, 196u16, 242u16, 292u16, 346u16, 404u16, 466u16, 532u16, 581u16, 655u16,
+    733u16, 815u16, 901u16, 991u16, 1085u16, 1156u16, 1258u16, 1364u16, 1474u16, 1588u16, 1706u16, 1828u16, 1921u16, 2051u16, 2185u16, 2323u16,
+    2465u16, 2611u16, 2761u16, 2876u16, 3034u16, 3196u16, 3362u16, 3532u16, 3706u16,
+];
+
+pub fn gf_init() -> (Vec<u8>, Vec<u8>) {
+    let exp: Vec<u8> = Vec.filled(512u64, 0u8)
+    let log: Vec<u8> = Vec.filled(256u64, 0u8)
+    let x: u64 = 1u64
+    let i: u64 = 0u64
+    while i < 255u64 {
+        exp[i] = x.to_u8()
+        log[x] = i.to_u8()
+        x <<= 1u64
+        if (x & 0x100u64) != 0u64 {
+            x ^= 0x11du64
+        }
+        i += 1u64
+    }
+    let j: u64 = 255u64
+    while j < 512u64 {
+        exp[j] = exp[j - 255u64]
+        j += 1u64
+    }
+    (exp, log)
+}
+
+pub fn gf_mul(exp: Vec<u8>, log: Vec<u8>, a: u8, b: u8) -> u8 {
+    if a == 0u8 || b == 0u8 {
+        return 0u8
+    }
+    let index: u64 = log[a.to_u64()].to_u64() + log[b.to_u64()].to_u64()
+    exp[index]
+}
+
+priv fn rs_generator(exp: Vec<u8>, log: Vec<u8>, degree: u64) -> Vec<u8> {
+    let poly: Vec<u8> = Vec.with_capacity(degree + 1u64)
+    poly.push(1u8)
+    let i: u64 = 0u64
+    while i < degree {
+        let root: u8 = exp[i]
+        let next: Vec<u8> = Vec.filled(poly.len() + 1u64, 0u8)
+        let j: u64 = 0u64
+        while j < poly.len() {
+            let coeff: u8 = poly[j]
+            next[j] = next[j] ^ coeff
+            next[j + 1u64] = next[j + 1u64] ^ gf_mul(exp, log, coeff, root)
+            j += 1u64
+        }
+        poly = next
+        i += 1u64
+    }
+    poly
+}
+
+priv fn rs_encode(data: [u8], ec_len: u64, gen: Vec<u8>, exp: Vec<u8>, log: Vec<u8>) -> Vec<u8> {
+    let rem: Vec<u8> = Vec.filled(ec_len, 0u8)
+    let i: u64 = 0u64
+    while i < data.len() {
+        let feedback: u8 = data[i] ^ rem[0]
+        let j: u64 = 0u64
+        while j + 1u64 < ec_len {
+            rem[j] = rem[j + 1u64] ^ gf_mul(exp, log, feedback, gen[j + 1u64])
+            j += 1u64
+        }
+        rem[ec_len - 1u64] = gf_mul(exp, log, feedback, gen[ec_len])
+        i += 1u64
+    }
+    rem
+}
+
+priv fn bch_digit(value: u64) -> u64 {
+    let digit: u64 = 0u64
+    let remaining: u64 = value
+    while remaining != 0u64 {
+        digit += 1u64
+        remaining >>= 1u64
+    }
+    digit
+}
+
+pub fn format_bits(ec_bits: u64, mask: u64) -> u64 {
+    let data: u64 = (ec_bits << 3u64) | mask
+    let mut_d: u64 = data << 10u64
+    let g15: u64 = 0x537u64
+    let g15_digit: u64 = bch_digit(g15)
+    while bch_digit(mut_d) >= g15_digit {
+        mut_d ^= g15 << (bch_digit(mut_d) - g15_digit)
+    }
+    ((data << 10u64) | mut_d) ^ 0x5412u64
+}
+
+priv fn version_bits(version: u64) -> u64 {
+    let mut_d: u64 = version << 12u64
+    let g18: u64 = 0x1f25u64
+    let g18_digit: u64 = bch_digit(g18)
+    while bch_digit(mut_d) >= g18_digit {
+        mut_d ^= g18 << (bch_digit(mut_d) - g18_digit)
+    }
+    (version << 12u64) | mut_d
+}
+
+pub fn data_codewords(version: u64) -> u64 {
+    let total: u64 = TOTAL_CODEWORDS[version].to_u64()
+    let ec: u64 = EC_CODEWORDS[(version - 1u64) * 4u64 + 1u64].to_u64()
+    total - ec
+}
+
+priv fn choose_version(length: u64) -> u64 {
+    let version: u64 = 1u64
+    while version <= 40u64 {
+        let count_bits: u64 = if version <= 9u64 { 8u64 } else { 16u64 }
+        let capacity_bits: u64 = data_codewords(version) * 8u64
+        if 4u64 + count_bits + length * 8u64 <= capacity_bits {
+            return version
+        }
+        version += 1u64
+    }
+    0u64
+}
+
+priv fn write_bits(mut bytes: Vec<u8>, at: u64, value: u64, count: u64) -> u64 {
+    let i: u64 = 0u64
+    while i < count {
+        let bit: u64 = (value >> (count - 1u64 - i)) & 1u64
+        if bit == 1u64 {
+            let index: u64 = at + i
+            let byte_index: u64 = index / 8u64
+            let shift: u8 = (7u64 - (index % 8u64)).to_u8()
+            bytes[byte_index] = bytes[byte_index] | (1u8 << shift)
+        }
+        i += 1u64
+    }
+    at + count
+}
+
+priv fn build_data_bytes(text: [u8], version: u64) -> Vec<u8> {
+    let count_bits: u64 = if version <= 9u64 { 8u64 } else { 16u64 }
+    let capacity_bits: u64 = data_codewords(version) * 8u64
+    let bytes: Vec<u8> = Vec.filled(data_codewords(version), 0u8)
+    let pos: u64 = 0u64
+    pos = write_bits(mut bytes, pos, 0b0100u64, 4u64)
+    pos = write_bits(mut bytes, pos, text.len(), count_bits)
+    let i: u64 = 0u64
+    while i < text.len() {
+        pos = write_bits(mut bytes, pos, text[i].to_u64(), 8u64)
+        i += 1u64
+    }
+    let after_term: u64 = if pos + 4u64 <= capacity_bits { pos + 4u64 } else { capacity_bits }
+    let byte_index: u64 = (after_term + 7u64) / 8u64
+    let pad_index: u64 = 0u64
+    while byte_index < data_codewords(version) {
+        let pad: u8 = if (pad_index & 1u64) == 0u64 { 0xecu8 } else { 0x11u8 }
+        bytes[byte_index] = pad
+        byte_index += 1u64
+        pad_index += 1u64
+    }
+    bytes
+}
+
+priv fn build_codewords(data: Vec<u8>, version: u64, exp: Vec<u8>, log: Vec<u8>) -> Vec<u8> {
+    let total_cw: u64 = TOTAL_CODEWORDS[version].to_u64()
+    let total_ec: u64 = EC_CODEWORDS[(version - 1u64) * 4u64 + 1u64].to_u64()
+    let data_cw: u64 = total_cw - total_ec
+    let blocks: u64 = EC_BLOCKS[(version - 1u64) * 4u64 + 1u64].to_u64()
+    let ec_per_block: u64 = total_ec / blocks
+    let long_blocks: u64 = data_cw % blocks
+    let short_blocks: u64 = blocks - long_blocks
+    let short_len: u64 = data_cw / blocks
+    let gen: Vec<u8> = rs_generator(exp, log, ec_per_block)
+    let block_data: Vec<Vec<u8>> = Vec.with_capacity(blocks)
+    let block_ec: Vec<Vec<u8>> = Vec.with_capacity(blocks)
+    let offset: u64 = 0u64
+    let b: u64 = 0u64
+    while b < blocks {
+        let len: u64 = if b < short_blocks { short_len } else { short_len + 1u64 }
+        let chunk: Vec<u8> = Vec.with_capacity(len)
+        let j: u64 = 0u64
+        while j < len {
+            chunk.push(data[offset + j])
+            j += 1u64
+        }
+        offset += len
+        let ec = rs_encode(chunk.view_of(), ec_per_block, gen, exp, log)
+        block_data.push(chunk)
+        block_ec.push(ec)
+        b += 1u64
+    }
+    let out: Vec<u8> = Vec.with_capacity(total_cw)
+    let max_len: u64 = short_len + if long_blocks > 0u64 { 1u64 } else { 0u64 }
+    let i: u64 = 0u64
+    while i < max_len {
+        let r: u64 = 0u64
+        while r < blocks {
+            let chunk = block_data[r]
+            if i < chunk.len() {
+                out.push(chunk[i])
+            }
+            r += 1u64
+        }
+        i += 1u64
+    }
+    i = 0u64
+    while i < ec_per_block {
+        let r: u64 = 0u64
+        while r < blocks {
+            let ec = block_ec[r]
+            out.push(ec[i])
+            r += 1u64
+        }
+        i += 1u64
+    }
+    out
+}
+
+priv fn alignment_coords(version: u64) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(7u64)
+    if version == 1u64 {
+        return out
+    }
+    let count: u64 = version / 7u64 + 2u64
+    let size: u64 = version * 4u64 + 17u64
+    let denominator: u64 = 2u64 * count - 2u64
+    let intervals: u64 = if size == 145u64 {
+        26u64
+    } else {
+        ((size - 13u64 + denominator - 1u64) / denominator) * 2u64
+    }
+    let descending: Vec<u8> = Vec.with_capacity(count)
+    let last: u64 = size - 7u64
+    descending.push(last.to_u8())
+    let current: u64 = last
+    let i: u64 = 1u64
+    while i < count - 1u64 {
+        current -= intervals
+        descending.push(current.to_u8())
+        i += 1u64
+    }
+    descending.push(6u8)
+    let j: u64 = count
+    while j > 0u64 {
+        j -= 1u64
+        out.push(descending[j])
+    }
+    out
+}
+
+priv fn mark_rect(mut func: Vec<u8>, size: u64, r0: u64, c0: u64, rows: u64, cols: u64) {
+    let r: u64 = 0u64
+    while r < rows {
+        let c: u64 = 0u64
+        while c < cols {
+            func[(r0 + r) * size + c0 + c] = 1u8
+            c += 1u64
+        }
+        r += 1u64
+    }
+}
+
+priv fn draw_finder(mut matrix: Vec<u8>, mut func: Vec<u8>, size: u64, r0: u64, c0: u64) {
+    let r: u64 = 0u64
+    while r < 7u64 {
+        let c: u64 = 0u64
+        while c < 7u64 {
+            let dark: bool = r == 0u64
+                || r == 6u64
+                || c == 0u64
+                || c == 6u64
+                || (r >= 2u64 && r <= 4u64 && c >= 2u64 && c <= 4u64)
+            let row: u64 = r0 + r
+            let col: u64 = c0 + c
+            matrix[row * size + col] = if dark { 1u8 } else { 0u8 }
+            func[row * size + col] = 1u8
+            c += 1u64
+        }
+        r += 1u64
+    }
+}
+
+pub fn build_base(version: u64, size: u64) -> (Vec<u8>, Vec<u8>) {
+    let matrix: Vec<u8> = Vec.filled(size * size, 0u8)
+    let func: Vec<u8> = Vec.filled(size * size, 0u8)
+    draw_finder(mut matrix, mut func, size, 0u64, 0u64)
+    draw_finder(mut matrix, mut func, size, 0u64, size - 7u64)
+    draw_finder(mut matrix, mut func, size, size - 7u64, 0u64)
+    mark_rect(mut func, size, 0u64, 0u64, 8u64, 8u64)
+    mark_rect(mut func, size, 0u64, size - 8u64, 8u64, 8u64)
+    mark_rect(mut func, size, size - 8u64, 0u64, 8u64, 8u64)
+    let i: u64 = 8u64
+    while i < size - 8u64 {
+        let bit: u8 = if (i & 1u64) == 0u64 { 1u8 } else { 0u8 }
+        matrix[i * size + 6u64] = bit
+        func[i * size + 6u64] = 1u8
+        matrix[6u64 * size + i] = bit
+        func[6u64 * size + i] = 1u8
+        i += 1u64
+    }
+    let coords = alignment_coords(version)
+    let n: u64 = coords.len()
+    let ai: u64 = 0u64
+    while ai < n {
+        let aj: u64 = 0u64
+        while aj < n {
+            let skip: bool = (ai == 0u64 && aj == 0u64)
+                || (ai == 0u64 && aj == n - 1u64)
+                || (ai == n - 1u64 && aj == 0u64)
+            if !skip {
+                let center_r: i64 = coords[ai].to_i64()
+                let center_c: i64 = coords[aj].to_i64()
+                let dr: i64 = -2i64
+                while dr <= 2i64 {
+                    let dc: i64 = -2i64
+                    while dc <= 2i64 {
+                        let dark: bool = dr == -2i64
+                            || dr == 2i64
+                            || dc == -2i64
+                            || dc == 2i64
+                            || (dr == 0i64 && dc == 0i64)
+                        let rr: u64 = (center_r + dr).to_u64()
+                        let cc: u64 = (center_c + dc).to_u64()
+                        matrix[rr * size + cc] = if dark { 1u8 } else { 0u8 }
+                        func[rr * size + cc] = 1u8
+                        dc += 1i64
+                    }
+                    dr += 1i64
+                }
+            }
+            aj += 1u64
+        }
+        ai += 1u64
+    }
+    let fi: u64 = 0u64
+    while fi < 15u64 {
+        let vrow: u64 = if fi < 6u64 {
+            fi
+        } else if fi < 8u64 {
+            fi + 1u64
+        } else {
+            size - 15u64 + fi
+        }
+        func[vrow * size + 8u64] = 1u8
+        let hcol: u64 = if fi < 8u64 {
+            size - fi - 1u64
+        } else if fi < 9u64 {
+            15u64 - fi
+        } else {
+            14u64 - fi
+        }
+        func[8u64 * size + hcol] = 1u8
+        fi += 1u64
+    }
+    func[(size - 8u64) * size + 8u64] = 1u8
+    matrix[(size - 8u64) * size + 8u64] = 1u8
+    if version >= 7u64 {
+        let bits: u64 = version_bits(version)
+        let vi: u64 = 0u64
+        while vi < 18u64 {
+            let vr: u64 = vi / 3u64
+            let vc: u64 = (vi % 3u64) + size - 11u64
+            let bit: u8 = ((bits >> vi) & 1u64).to_u8()
+            matrix[vr * size + vc] = bit
+            matrix[vc * size + vr] = bit
+            func[vr * size + vc] = 1u8
+            func[vc * size + vr] = 1u8
+            vi += 1u64
+        }
+    }
+    (matrix, func)
+}
+
+priv fn data_bit(data: Vec<u8>, index: u64) -> u8 {
+    if index >= data.len() * 8u64 {
+        return 0u8
+    }
+    let byte: u8 = data[index / 8u64]
+    let shift: u8 = (7u64 - (index % 8u64)).to_u8()
+    (byte >> shift) & 1u8
+}
+
+pub fn mask_bit(mask: u64, row: u64, col: u64) -> u8 {
+    let value: bool = if mask == 0u64 {
+        ((row + col) & 1u64) == 0u64
+    } else if mask == 1u64 {
+        (row & 1u64) == 0u64
+    } else if mask == 2u64 {
+        (col % 3u64) == 0u64
+    } else if mask == 3u64 {
+        ((row + col) % 3u64) == 0u64
+    } else if mask == 4u64 {
+        (((row / 2u64) + (col / 3u64)) & 1u64) == 0u64
+    } else if mask == 5u64 {
+        ((row * col) % 2u64) + ((row * col) % 3u64) == 0u64
+    } else if mask == 6u64 {
+        ((((row * col) % 2u64) + ((row * col) % 3u64)) & 1u64) == 0u64
+    } else {
+        ((((row + col) % 2u64) + ((row * col) % 3u64)) & 1u64) == 0u64
+    }
+    if value {
+        1u8
+    } else {
+        0u8
+    }
+}
+
+priv fn place_data(base: Vec<u8>, func: Vec<u8>, data: Vec<u8>, size: u64, mask: u64) -> Vec<u8> {
+    let out = base.clone()
+    let row: i64 = size.to_i64() - 1i64
+    let inc: i64 = -1i64
+    let bit_index: u64 = 0u64
+    let col: i64 = size.to_i64() - 1i64
+    while col > 0i64 {
+        if col == 6i64 {
+            col -= 1i64
+        }
+        let done: bool = false
+        while !done {
+            let c: u64 = 0u64
+            while c < 2u64 {
+                let cc: u64 = (col - c.to_i64()).to_u64()
+                let rr: u64 = row.to_u64()
+                let idx: u64 = rr * size + cc
+                if func[idx] == 0u8 {
+                    let bit: u8 = data_bit(data, bit_index)
+                    let mask_value: u8 = mask_bit(mask, rr, cc)
+                    out[idx] = bit ^ mask_value
+                    bit_index += 1u64
+                }
+                c += 1u64
+            }
+            row += inc
+            if row < 0i64 || row >= size.to_i64() {
+                row -= inc
+                inc = -inc
+                done = true
+            }
+        }
+        col -= 2i64
+    }
+    out
+}
+
+priv fn write_format(mut matrix: Vec<u8>, size: u64, ec_bits: u64, mask: u64) {
+    let bits: u64 = format_bits(ec_bits, mask)
+    let i: u64 = 0u64
+    while i < 15u64 {
+        let bit: u8 = ((bits >> i) & 1u64).to_u8()
+        let vrow: u64 = if i < 6u64 {
+            i
+        } else if i < 8u64 {
+            i + 1u64
+        } else {
+            size - 15u64 + i
+        }
+        matrix[vrow * size + 8u64] = bit
+        let hcol: u64 = if i < 8u64 {
+            size - i - 1u64
+        } else if i < 9u64 {
+            15u64 - i
+        } else {
+            14u64 - i
+        }
+        matrix[8u64 * size + hcol] = bit
+        i += 1u64
+    }
+    matrix[(size - 8u64) * size + 8u64] = 1u8
+}
+
+priv fn penalty_n1(matrix: Vec<u8>, size: u64) -> u64 {
+    let points: u64 = 0u64
+    let row: u64 = 0u64
+    while row < size {
+        let last_col: u8 = 2u8
+        let run_col: u64 = 0u64
+        let last_row: u8 = 2u8
+        let run_row: u64 = 0u64
+        let col: u64 = 0u64
+        while col < size {
+            let a: u8 = matrix[row * size + col]
+            if a == last_col {
+                run_col += 1u64
+            } else {
+                if run_col >= 5u64 {
+                    points += 3u64 + (run_col - 5u64)
+                }
+                last_col = a
+                run_col = 1u64
+            }
+            let b: u8 = matrix[col * size + row]
+            if b == last_row {
+                run_row += 1u64
+            } else {
+                if run_row >= 5u64 {
+                    points += 3u64 + (run_row - 5u64)
+                }
+                last_row = b
+                run_row = 1u64
+            }
+            col += 1u64
+        }
+        if run_col >= 5u64 {
+            points += 3u64 + (run_col - 5u64)
+        }
+        if run_row >= 5u64 {
+            points += 3u64 + (run_row - 5u64)
+        }
+        row += 1u64
+    }
+    points
+}
+
+priv fn penalty_n2(matrix: Vec<u8>, size: u64) -> u64 {
+    let points: u64 = 0u64
+    let row: u64 = 0u64
+    while row + 1u64 < size {
+        let col: u64 = 0u64
+        while col + 1u64 < size {
+            let sum: u64 = matrix[row * size + col].to_u64()
+                + matrix[row * size + col + 1u64].to_u64()
+                + matrix[(row + 1u64) * size + col].to_u64()
+                + matrix[(row + 1u64) * size + col + 1u64].to_u64()
+            if sum == 0u64 || sum == 4u64 {
+                points += 3u64
+            }
+            col += 1u64
+        }
+        row += 1u64
+    }
+    points
+}
+
+priv fn penalty_n3(matrix: Vec<u8>, size: u64) -> u64 {
+    let points: u64 = 0u64
+    let row: u64 = 0u64
+    while row < size {
+        let bits_col: u64 = 0u64
+        let bits_row: u64 = 0u64
+        let col: u64 = 0u64
+        while col < size {
+            bits_col = ((bits_col << 1u64) & 0x7ffu64) | matrix[row * size + col].to_u64()
+            if col >= 10u64 && (bits_col == 0x5d0u64 || bits_col == 0x05du64) {
+                points += 40u64
+            }
+            bits_row = ((bits_row << 1u64) & 0x7ffu64) | matrix[col * size + row].to_u64()
+            if col >= 10u64 && (bits_row == 0x5d0u64 || bits_row == 0x05du64) {
+                points += 40u64
+            }
+            col += 1u64
+        }
+        row += 1u64
+    }
+    points
+}
+
+priv fn penalty_n4(matrix: Vec<u8>, size: u64) -> u64 {
+    let total: u64 = size * size
+    let dark: u64 = 0u64
+    let i: u64 = 0u64
+    while i < total {
+        dark += matrix[i].to_u64()
+        i += 1u64
+    }
+    let buckets: u64 = (dark * 100u64 + total * 5u64 - 1u64) / (total * 5u64)
+    let difference: u64 = if buckets >= 10u64 { buckets - 10u64 } else { 10u64 - buckets }
+    difference * 10u64
+}
+
+priv fn mask_penalty(matrix: Vec<u8>, size: u64) -> u64 {
+    penalty_n1(matrix, size) + penalty_n2(matrix, size) + penalty_n3(matrix, size) + penalty_n4(matrix, size)
+}
+
+pub fn encode_qr(text: [u8]) -> QrMatrix fails { Error } {
+    if text.len() == 0u64 {
+        fail .InvalidInput
+    }
+    let version: u64 = choose_version(text.len())
+    if version == 0u64 {
+        fail .InputTooLong
+    }
+    let size: u64 = version * 4u64 + 17u64
+    let data_bytes = build_data_bytes(text, version)
+    let (exp, log) = gf_init()
+    let codewords = build_codewords(data_bytes, version, exp, log)
+    let (base, func) = build_base(version, size)
+    let best_mask: u64 = 0u64
+    let best_penalty: u64 = std.u64.MAX
+    let mask: u64 = 0u64
+    while mask < 8u64 {
+        let candidate = place_data(base, func, codewords, size, mask)
+        write_format(mut candidate, size, 0u64, mask)
+        let score: u64 = mask_penalty(candidate, size)
+        if score < best_penalty {
+            best_penalty = score
+            best_mask = mask
+        }
+        mask += 1u64
+    }
+    let final_matrix = place_data(base, func, codewords, size, best_mask)
+    write_format(mut final_matrix, size, 0u64, best_mask)
+    QrMatrix { size, modules: final_matrix }
+}
+
+priv fn push_u64(mut out: Vec<u8>, value: u64) {
+    if value >= 10u64 {
+        push_u64(mut out, value / 10u64)
+    }
+    out.push(0x30u8 + (value % 10u64).to_u8())
+}
+
+pub fn render_qr_svg(qr: QrMatrix) -> Vec<u8> {
+    let margin: u64 = 4u64
+    let total: u64 = qr.size + margin * 2u64
+    let scale: u64 = if 512u64 / total > 3u64 { 512u64 / total } else { 3u64 }
+    let width_px: u64 = total * scale
+    let out: Vec<u8> = Vec.with_capacity(qr.size * qr.size * 4u64 + 512u64)
+    out.push_str("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"")
+    push_u64(mut out, width_px)
+    out.push_str("\" height=\"")
+    push_u64(mut out, width_px)
+    out.push_str("\" viewBox=\"0 0 ")
+    push_u64(mut out, width_px)
+    out.push(0x20u8)
+    push_u64(mut out, width_px)
+    out.push_str("\" shape-rendering=\"crispEdges\"><rect width=\"100%\" height=\"100%\" fill=\"#fff\"/><path fill=\"#000\" d=\"")
+    let r: u64 = 0u64
+    while r < qr.size {
+        let c: u64 = 0u64
+        while c < qr.size {
+            if qr.modules[r * qr.size + c] == 1u8 {
+                let start: u64 = c
+                while c < qr.size && qr.modules[r * qr.size + c] == 1u8 {
+                    c += 1u64
+                }
+                let x: u64 = (margin + start) * scale
+                let y: u64 = (margin + r) * scale
+                let w: u64 = (c - start) * scale
+                out.push(0x4du8)
+                push_u64(mut out, x)
+                out.push(0x20u8)
+                push_u64(mut out, y)
+                out.push_str("h")
+                push_u64(mut out, w)
+                out.push_str("v")
+                push_u64(mut out, scale)
+                out.push_str("h-")
+                push_u64(mut out, w)
+                out.push(0x5au8)
+            } else {
+                c += 1u64
+            }
+        }
+        r += 1u64
+    }
+    out.push_str("\"/></svg>")
+    out
+}
+
+pub fn render_qr_png(qr: QrMatrix) -> Vec<u8> fails { Error } {
+    let margin: u64 = 4u64
+    let total: u64 = qr.size + margin * 2u64
+    let scale: u64 = if 512u64 / total > 3u64 { 512u64 / total } else { 3u64 }
+    let width_px: u64 = total * scale
+    let pixels: Vec<u8> = Vec.filled(width_px * width_px * 4u64, 255u8)
+    let r: u64 = 0u64
+    while r < qr.size {
+        let c: u64 = 0u64
+        while c < qr.size {
+            if qr.modules[r * qr.size + c] == 1u8 {
+                let start: u64 = c
+                while c < qr.size && qr.modules[r * qr.size + c] == 1u8 {
+                    c += 1u64
+                }
+                let x0: u64 = (margin + start) * scale
+                let x1: u64 = (margin + c) * scale
+                let y0: u64 = (margin + r) * scale
+                let y: u64 = y0
+                while y < y0 + scale {
+                    let row: u64 = y * width_px * 4u64
+                    let x: u64 = x0
+                    while x < x1 {
+                        let offset: u64 = row + x * 4u64
+                        pixels[offset] = 0u8
+                        pixels[offset + 1u64] = 0u8
+                        pixels[offset + 2u64] = 0u8
+                        x += 1u64
+                    }
+                    y += 1u64
+                }
+            } else {
+                c += 1u64
+            }
+        }
+        r += 1u64
+    }
+    let png = image.png_encode(image.Image {
+        w: width_px.to_u32(),
+        h: width_px.to_u32(),
+        pixels,
+    }) ?? Vec.new()
+    if png.len() == 0u64 {
+        fail .EncodeFailed
+    }
+    png
+}
+
+pub fn generate_qr(text: [u8], svg: bool) -> Vec<u8> fails { Error } {
+    let qr = encode_qr(text)?
+    if svg {
+        render_qr_svg(qr)
+    } else {
+        render_qr_png(qr)?
+    }
+}

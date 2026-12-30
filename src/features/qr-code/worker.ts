@@ -1,6 +1,7 @@
 import { MAX_QR_IMAGE_PIXELS } from "@/libs/schemas/qr"
+import { scanQrPixels } from "@/libs/utils/qr-wasm"
 
-// jsQR is O(pixels); a 24 MP photo is needlessly slow. QR modules stay
+// Scanning is O(pixels); a 24 MP photo is needlessly slow. QR modules stay
 // readable at this side, and the canvas copy stays small.
 const MAX_SCAN_SIDE = 2_048
 
@@ -36,8 +37,7 @@ scope.onmessage = async ({ data }) => {
     const scale = Math.min(1, MAX_SCAN_SIDE / Math.max(bitmap.width, bitmap.height))
     const width = Math.max(1, Math.round(bitmap.width * scale))
     const height = Math.max(1, Math.round(bitmap.height * scale))
-    const jsQR = await import("jsqr")
-    const decodeAt = (targetWidth: number, targetHeight: number) => {
+    const decodeAt = async (targetWidth: number, targetHeight: number) => {
       const canvas = new OffscreenCanvas(targetWidth, targetHeight)
       const context = canvas.getContext("2d", { willReadFrequently: true })
 
@@ -48,14 +48,11 @@ scope.onmessage = async ({ data }) => {
       context.drawImage(source, 0, 0, targetWidth, targetHeight)
       const image = context.getImageData(0, 0, targetWidth, targetHeight)
 
-      return (
-        jsQR.default(image.data, image.width, image.height, {
-          inversionAttempts: "attemptBoth",
-        })?.data ?? null
-      )
+      return scanQrPixels(image.data, image.width, image.height)
     }
     const decoded =
-      decodeAt(width, height) ?? (scale < 1 ? decodeAt(source.width, source.height) : null)
+      (await decodeAt(width, height)) ??
+      (scale < 1 ? await decodeAt(source.width, source.height) : null)
 
     if (!decoded) {
       scope.postMessage({ ok: false, code: "no-code" })

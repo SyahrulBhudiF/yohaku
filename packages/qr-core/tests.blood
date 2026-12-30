@@ -1,0 +1,48 @@
+namespace qr_core;
+
+priv fn text_of(bytes: Vec<u8>) -> str {
+    std.text.from_utf8_slice(bytes.view_of()) ?? ""
+}
+
+priv fn decode_png(png: Vec<u8>) -> image.Image {
+    let caps = image.Caps { max_pixels: 16_000_000u64, max_chunks: image.DEFAULT_MAX_CHUNKS }
+    image.png_decode(png.view_of(), caps, .Libpng) ?? image.Image {
+        w: 0u32,
+        h: 0u32,
+        pixels: Vec.new(),
+    }
+}
+
+test "renders QR SVG and PNG" {
+    let svg = generate_qr(b"https://example.com/qr?source=yohaku", true)?
+    let text = text_of(svg)
+    assert text.contains("<svg ")
+    assert text.contains("<path ")
+    assert text.ends_with("</svg>")
+    let png = generate_qr(b"hello", false)?
+    let image = decode_png(png)
+    assert image.w > 0u32
+    assert image.w == image.h
+}
+
+test "round trips generated QR codes through PNG" {
+    let first_text = b"https://example.com/qr?source=yohaku"
+    let first_png = generate_qr(first_text, false)?
+    let first_image = decode_png(first_png)
+    let first = decode_qr(first_image.pixels.view_of(), first_image.w, first_image.h)?
+    assert text_of(first) == "https://example.com/qr?source=yohaku"
+
+    let unicode_bytes = std.bytes.of_str("Yohaku 余白")
+    let unicode_png = generate_qr(unicode_bytes.view_of(), false)?
+    let unicode_image = decode_png(unicode_png)
+    let unicode = decode_qr(unicode_image.pixels.view_of(), unicode_image.w, unicode_image.h)?
+    assert text_of(unicode) == "Yohaku 余白"
+}
+
+test "rejects empty and oversized QR content and blank images" {
+    assert (try generate_qr(b"", true)).err() is .Some(Error.InvalidInput)
+    let too_long = Vec.filled(2400u64, 0x61u8)
+    assert (try generate_qr(too_long.view_of(), true)).err() is .Some(Error.InputTooLong)
+    let blank = Vec.filled(64u64 * 64u64 * 4u64, 255u8)
+    assert (try decode_qr(blank.view_of(), 64u32, 64u32)).err() is .Some(Error.NoCode)
+}

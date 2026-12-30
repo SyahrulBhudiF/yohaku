@@ -5,8 +5,12 @@ import { scanQrCodeImage, generateQrCode } from "@/features/qr-code/process"
 import { MAX_QR_TEXT_BYTES } from "@/libs/schemas/qr"
 import { decodeImage } from "@/libs/utils/image-codec"
 import { initImageCodecs } from "../../support/image-codecs"
+import { initQr } from "../../support/qr"
 
-beforeAll(initImageCodecs, 60_000)
+beforeAll(async () => {
+  initQr()
+  await initImageCodecs()
+}, 60_000)
 
 describe("QR code feature process", () => {
   it("generates a PNG QR code that jsqr can decode", async () => {

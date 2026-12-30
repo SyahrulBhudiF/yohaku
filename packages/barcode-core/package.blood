@@ -1,0 +1,12 @@
+/// `barcode-core`: Code 128, EAN-13 and UPC-A barcode encoder and scanner in Blood/WASM.
+Package {
+    name: "barcode-core"
+    version: "0.1.0"
+    toolchain: "0.0.25"
+    src: "."
+    entry: "barcode_core.root"
+    caps: []
+    test_caps: []
+    deps: [Dep { name: "image", source: .Blood }]
+    ffi: Ffi { symbols: ["barcode_generate", "barcode_scan", "barcode_core_root"] }
+}

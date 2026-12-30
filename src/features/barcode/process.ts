@@ -7,20 +7,15 @@ import {
   MAX_BARCODE_IMAGE_BYTES,
   MAX_BARCODE_IMAGE_PIXELS,
   ScannedBarcodeSchema,
-  type BarcodeFormat,
   type BarcodeFormValues,
   type GeneratedBarcode,
   type ScannedBarcode,
 } from "@/libs/schemas/barcode"
+import { encodeBase64 } from "@/libs/utils/base64"
+import { generateBarcodeImage } from "@/libs/utils/barcode-wasm"
 import { detectImageInputFormat } from "@/libs/utils/image-codec"
 import { readFileHeader } from "@/libs/utils/image-decode"
 import { normalizeBarcodeValue } from "./validation"
-
-const BARCODE_BCID: Record<BarcodeFormat, string> = {
-  code128: "code128",
-  ean13: "ean13",
-  upca: "upca",
-}
 
 const generateBarcodeProgram = Effect.fn("Barcode.generate")(function* (input: BarcodeFormValues) {
   const normalized = normalizeBarcodeValue(input.format, input.value)
@@ -31,27 +26,12 @@ const generateBarcodeProgram = Effect.fn("Barcode.generate")(function* (input: B
 
   const generated = yield* Effect.tryPromise({
     try: async () => {
-      const bwip = await import("bwip-js/browser")
-      const options = {
-        bcid: BARCODE_BCID[input.format],
-        text: normalized.value,
-        scale: 3,
-        height: 14,
-        padding: 8,
-        includetext: true,
-        textxalign: "center" as const,
-        backgroundcolor: "FFFFFF",
-        barcolor: "000000",
-        textcolor: "000000",
-      }
-      const svg = bwip.toSVG(options)
-      const canvas = document.createElement("canvas")
-
-      bwip.toCanvas(canvas, options)
+      const svg = await generateBarcodeImage(input.format, normalized.value, true)
+      const png = await generateBarcodeImage(input.format, normalized.value, false)
 
       return {
-        svgDataUrl: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`,
-        pngDataUrl: canvas.toDataURL("image/png"),
+        svgDataUrl: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(new TextDecoder().decode(svg))}`,
+        pngDataUrl: `data:image/png;base64,${encodeBase64(png)}`,
         fileName: `yohaku-${input.format}-barcode`,
         format: input.format,
         text: normalized.value,

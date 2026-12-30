@@ -1,0 +1,10 @@
+namespace qr_core;
+
+@derive(Copy, Eq, Show)
+pub enum Error {
+    InvalidInput
+    InputTooLong
+    EncodeFailed
+    TooLarge
+    NoCode
+}

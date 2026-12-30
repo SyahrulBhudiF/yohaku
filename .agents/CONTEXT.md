@@ -121,7 +121,9 @@ Markdown, and downloads public YouTube, Instagram, or Facebook videos.
     in `packages/gif-core`; CSV/JSON/XLSX table conversion lives in
     `packages/tabular-core`; PDF image stream decoding lives in
     `packages/pdf-image-core`; image tracing lives in
-    `packages/vectorizer-core`; TIFF encoding and decoding live in
+    `packages/vectorizer-core`; QR code generation/scanning lives in
+    `packages/qr-core`; Code 128/EAN-13/UPC-A generation/scanning lives in
+    `packages/barcode-core`; TIFF encoding and decoding live in
     `packages/tiff-core`; Word→Markdown extraction lives in
     `packages/document-core`. Generated packages under `src/libs/wasm/` are
     committed so the app build does not need Blood. CI runs the Blood package

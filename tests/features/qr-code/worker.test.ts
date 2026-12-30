@@ -4,13 +4,17 @@ import { generateQrCode } from "@/features/qr-code/process"
 import { MAX_QR_IMAGE_PIXELS } from "@/libs/schemas/qr"
 import { decodeImage } from "@/libs/utils/image-codec"
 import { initImageCodecs } from "../../support/image-codecs"
+import { initQr } from "../../support/qr"
 
 type WorkerScope = {
   onmessage: ((event: { data: { file: File } }) => Promise<void>) | null
   postMessage: ReturnType<typeof vi.fn>
 }
 
-beforeAll(initImageCodecs, 60_000)
+beforeAll(async () => {
+  initQr()
+  await initImageCodecs()
+}, 60_000)
 afterEach(() => vi.unstubAllGlobals())
 
 const setupWorker = async (
@@ -42,6 +46,9 @@ const setupWorker = async (
     },
   )
   vi.resetModules()
+  const { initQr: initWorkerQr } = await import("../../support/qr")
+
+  initWorkerQr()
   await import("@/features/qr-code/worker")
 
   const file = new File(["image"], "image.png", { type: "image/png" })
@@ -160,6 +167,7 @@ describe("QR scan worker handler", () => {
 
     const original = new ImageData(pixels, width, height)
     const bitmap = { width, height, close: vi.fn<() => void>() }
+    const scaledHeight = Math.max(1, Math.round(height * Math.min(1, 2048 / width)))
     // Simulate a failed scaled canvas read; the original read contains real QR pixels.
     const worker = await setupWorker(bitmap, (w, h) =>
       w === width ? original : new ImageData(new Uint8ClampedArray(w * h * 4).fill(255), w, h),
@@ -168,7 +176,7 @@ describe("QR scan worker handler", () => {
     await worker.run()
 
     expect(worker.sizes).toEqual([
-      [2048, 512],
+      [2048, scaledHeight],
       [width, height],
     ])
     expect(worker.draws).toHaveBeenCalledTimes(2)

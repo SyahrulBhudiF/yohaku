@@ -198,6 +198,9 @@ export class MyService extends Context.Service<
   canvas-decoded image capped at `MAX_VECTOR_SIDE` (1024 px); presets are high,
   balanced, and line. The earlier `vtracer` experiment was evaluated but
   reverted because its photographic output was too posterized.
+- QR and barcode generation and scanning use `packages/qr-core` and
+  `packages/barcode-core` (Blood/WASM). `qrcode`, `jsqr`, `bwip-js`, and
+  `@zxing/library` remain test oracles only.
 - Image to PDF uses `packages/image-pdf-core` (Blood/WASM): PNG is decoded with
   Blood's `image` package and Flate-compressed with `std.compress.deflate`, JPEG
   stays DCT-encoded, and page geometry supports `fit` and A4. The browser path

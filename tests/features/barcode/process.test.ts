@@ -4,50 +4,19 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 import { generateBarcode, scanBarcodeImage } from "@/features/barcode/process"
 import { MAX_BARCODE_IMAGE_PIXELS } from "@/libs/schemas/barcode"
 import { decodeImage } from "@/libs/utils/image-codec"
+import { initBarcode } from "../../support/barcode"
 import { initImageCodecs, makePng } from "../../support/image-codecs"
 import { loadInlineWorker } from "../../support/inline-worker"
 
 let Worker: Awaited<ReturnType<typeof loadInlineWorker>>
 
 beforeAll(async () => {
+  initBarcode()
   await initImageCodecs()
   Worker = await loadInlineWorker(() => import("@/features/barcode/worker"))
 }, 60_000)
 
 afterEach(() => vi.unstubAllGlobals())
-
-// bwip-js writes its real bitmap into getImageData(). Use the synchronous
-// WASM PNG encoder at the toDataURL seam to preserve those exact pixels.
-class HTMLCanvasElement {
-  width = 0
-  height = 0
-  private image: ImageData | undefined
-
-  getContext() {
-    return {
-      setTransform: () => {},
-      fillRect: () => {
-        this.image = new ImageData(
-          new Uint8ClampedArray(this.width * this.height * 4).fill(255),
-          this.width,
-          this.height,
-        )
-      },
-      getImageData: () => this.image,
-      putImageData: (image: ImageData) => {
-        this.image = image
-      },
-    }
-  }
-
-  toDataURL(type: string) {
-    if (type !== "image/png" || !this.image) throw new Error("Cannot export this canvas as PNG")
-
-    const png = encodePng(Uint8Array.from(this.image.data), this.width, this.height, 8)
-
-    return `data:${type};base64,${Buffer.from(png).toString("base64")}`
-  }
-}
 
 const installScanner = (read: (file: File) => Promise<ImageData>) => {
   const close = vi.fn<() => void>()
@@ -99,7 +68,6 @@ describe("barcode feature process", () => {
   ] as const)(
     "generates %s SVG and a PNG that scans back to the normalized value",
     async (format, value, text, label) => {
-      vi.stubGlobal("document", { createElement: () => new HTMLCanvasElement() })
       const { close, draw } = installScanner(readPng)
       const output = await generateBarcode({ format, value })
 
@@ -119,17 +87,13 @@ describe("barcode feature process", () => {
     },
   )
 
-  it("rejects an incorrect retail check digit before allocating a canvas", async () => {
-    const createElement = vi.fn<() => void>()
-
-    vi.stubGlobal("document", { createElement })
+  it("rejects an incorrect retail check digit before encoding", async () => {
     await expect(
       generateBarcode({ format: "ean13", value: "4901234567890" }),
     ).rejects.toMatchObject({
       _tag: "BarcodeProcessingError",
       message: expect.stringContaining("The check digit should be 4."),
     })
-    expect(createElement).not.toHaveBeenCalled()
   })
 
   it("distinguishes a readable blank PNG from an unreadable PNG", async () => {

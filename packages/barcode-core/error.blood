@@ -1,0 +1,10 @@
+namespace barcode_core;
+
+@derive(Copy, Eq, Show)
+pub enum Error {
+    InvalidInput
+    UnsupportedFormat
+    EncodeFailed
+    TooLarge
+    NoCode
+}
