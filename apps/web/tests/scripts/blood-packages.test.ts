@@ -1,10 +1,10 @@
 import { execFileSync } from "node:child_process"
 import { readdir, readFile, stat } from "node:fs/promises"
 import { resolve } from "node:path"
-import { pathToFileURL } from "node:url"
+import { fileURLToPath, pathToFileURL } from "node:url"
 import { beforeAll, describe, expect, it } from "vitest"
 
-const root = resolve(process.cwd())
+const root = fileURLToPath(new URL("../../../../", import.meta.url))
 const output = resolve(root, "dist-packages")
 
 beforeAll(() => {
@@ -66,6 +66,8 @@ describe("Blood npm packages", () => {
     const moonWorkspace = await readFile(resolve(root, ".moon/workspace.yml"), "utf8")
 
     expect(workspace).toContain('"packages/*"')
+    expect(workspace).toContain('"apps/*"')
+    expect(moonWorkspace).toContain('web: "apps/web"')
 
     for (const core of cores) {
       const dir = resolve(root, "packages", core)

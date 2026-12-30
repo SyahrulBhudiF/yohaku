@@ -1,0 +1,27 @@
+layer: application
+language: javascript
+tasks:
+  typecheck:
+    command: "./node_modules/.bin/effect-tsgo tsc --noEmit -p tsconfig.json"
+    inputs:
+      - "src/**/*"
+      - "tests/**/*"
+      - "tsconfig.json"
+      - "package.json"
+  test:
+    command: "./node_modules/.bin/vitest run"
+    inputs:
+      - "src/**/*"
+      - "tests/**/*"
+      - "verification/**/*"
+      - "vitest.config.ts"
+      - "package.json"
+  build:
+    command: "./node_modules/.bin/vite build"
+    inputs:
+      - "src/**/*"
+      - "public/**/*"
+      - "vite.config.ts"
+      - "tsconfig.json"
+      - "alchemy.run.ts"
+      - "package.json"

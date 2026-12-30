@@ -1,7 +1,7 @@
 # social-media-core
 
 Blood/WASM metadata parsers for public Instagram and Facebook video
-links. The browser wrapper (`src/libs/wasm/social-media-core/social_media_core.js`)
+links. The browser wrapper (`apps/web/src/libs/wasm/social-media-core/social_media_core.js`)
 runs the same-origin fetch bridge and hands fetched JSON or HTML to the Blood
 core, which extracts metadata and downloadable formats.
 

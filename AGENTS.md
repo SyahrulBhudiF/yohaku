@@ -17,15 +17,15 @@ features, reviewing architecture, or verifying changes.
 These are non-negotiable. `pnpm arch:check` enforces the machine-checkable
 ones and is part of `pnpm check`.
 
-1. **Thin routes.** A file in `src/routes/` imports `createFileRoute` and one
+1. **Thin routes.** A file in `apps/web/src/routes/` imports `createFileRoute` and one
    feature page. Schemas, infrastructure, codecs, and feature internals belong
    below the route.
-2. **Effect owns domain work.** `src/features/<feature>/process.ts` exposes
+2. **Effect owns domain work.** `apps/web/src/features/<feature>/process.ts` exposes
    `runEffect`. Dependencies, async work, and typed failures stay in the Effect
-   channel. Do not construct or throw a plain `Error` in `src/`; use
-   `Schema.TaggedError` from `src/infrastructure/errors/`.
+   channel. Do not construct or throw a plain `Error` in `apps/web/src/`; use
+   `Schema.TaggedError` from `apps/web/src/infrastructure/errors/`.
 3. **Effect Schema is the contract.** Request/response options, limits, and
-   form schemas live in `src/libs/schemas/` and derive their types from
+   form schemas live in `apps/web/src/libs/schemas/` and derive their types from
    `Schema`. Do not add `interface` contracts there. Parse at the form,
    process, or server boundary.
 4. **Query, Form, Zustand.** TanStack Query owns request state and mutations;
@@ -41,8 +41,8 @@ ones and is part of `pnpm check`.
    `useQuery`. Every allowed `useEffect` must have the exact marker
    `// architecture: external synchronization` immediately above it.
 7. **Server functions only.** Backend work is `createServerFn` in
-   `src/apis/<name>.ts` plus an Effect handler in `<name>.server.ts`. Do not add
-   `src/routes/api/**`. Streaming media proxy handlers are the documented
+   `apps/web/src/apis/<name>.ts` plus an Effect handler in `<name>.server.ts`. Do not add
+   `apps/web/src/routes/api/**`. Streaming media proxy handlers are the documented
    exception.
 8. **Data-oriented hot paths.** Keep bytes and pixels in flat typed arrays,
    avoid per-pixel objects, copy once at a library boundary, and keep heavy
@@ -60,7 +60,7 @@ with `pnpm repos:sync` (`.agents/setup` runs it). Never edit files under `repos/
 
 - `pnpm dev` — dev server (port 3000)
 - `pnpm dev:cloudflare` — dev server inside workerd with Alchemy bindings
-- `pnpm build` — production build (`dist/`)
+- `pnpm build` — production build (`apps/web/dist/`)
 - `pnpm run deploy` — `alchemy deploy` to Cloudflare Workers
 - `pnpm run destroy` — remove the deployed stack
 - `pnpm check` — format check + lint + typecheck + architecture gate
@@ -70,8 +70,8 @@ with `pnpm repos:sync` (`.agents/setup` runs it). Never edit files under `repos/
 - `pnpm bench:browser` — run all browser benchmarks in Chromium
 - `pnpm wasm:build` — rebuild the Blood WASM packages
 - `pnpm wasm:test` — run the Blood package tests
-- `pnpm moon projects` — list the root and Blood Moon projects
-- `pnpm moon run <project>:<task>` — run a Moon task (for example `blood-qr:test` or `yohaku:check`)
+- `pnpm moon projects` — list the root, web, and Blood Moon projects
+- `pnpm moon run <project>:<task>` — run a Moon task (for example `web:build`, `blood-qr:test`, or `yohaku:check`)
 - `pnpm packages:build` — build npm-ready Blood core package directories
 - `pnpm packages:pack` — build and pack Blood core tarballs
 - `pnpm packages:publish` — publish Blood core packages to npm
@@ -91,7 +91,7 @@ with `pnpm repos:sync` (`.agents/setup` runs it). Never edit files under `repos/
   plugin (`stylistic/padding-line-between-statements`): blank lines around
   block-like statements, after variable declarations, and before `return`. It
   does not run through ESLint, because typescript-eslint does not support TS 7.
-- **Test**: vitest + `@effect/vitest` (`tests/**/*.test.ts`)
+- **Test**: vitest + `@effect/vitest` (`apps/web/tests/**/*.test.ts`)
 - If oxlint crashes with SIGABRT (JS plugin host needs virtual memory), run
   `sudo sysctl vm.overcommit_memory=1`. `.agents/setup` and `.agents/resume` do
   this already.
@@ -99,24 +99,29 @@ with `pnpm repos:sync` (`.agents/setup` runs it). Never edit files under `repos/
 ## Folder Contract
 
 ```
-alchemy.run.ts            Cloudflare stack: the Website resource and stack outputs
-src/routes/               TanStack file routes (thin, pages only)
-src/features/<feature>/   Feature modules: components/, process.ts or api.ts, store.ts (Zustand)
-src/components/ui/        shadcn primitives on Base UI, M3-themed
-src/apis/                 createServerFn wrappers (`<name>.ts`) + Effect handlers (`<name>.server.ts`), only for tools that need a server
-src/infrastructure/       Effect services, errors, runtime, config
-src/libs/schemas/         Effect Schemas shared by client and server (the contract)
-src/libs/utils/           Client and shared helpers
-src/libs/stores/          Cross-feature Zustand stores
-src/styles.css            M3 tokens (--md-*) mapped onto shadcn tokens
-tests/                    Mirrors src/ paths; tests/support/ holds shared fixtures
-packages/                 Blood WASM workspace packages (generated packages go under src/libs/wasm/)
+apps/web/                         Yohaku web app (pnpm workspace and Moon project `web`)
+apps/web/alchemy.run.ts            Cloudflare stack: the Website resource and stack outputs
+apps/web/src/routes/               TanStack file routes (thin, pages only)
+apps/web/src/features/<feature>/   Feature modules: components/, process.ts or api.ts, store.ts (Zustand)
+apps/web/src/components/ui/        shadcn primitives on Base UI, M3-themed
+apps/web/src/apis/                 createServerFn wrappers (`<name>.ts`) + Effect handlers (`<name>.server.ts`), only for tools that need a server
+apps/web/src/infrastructure/       Effect services, errors, runtime, config
+apps/web/src/libs/schemas/         Effect Schemas shared by client and server (the contract)
+apps/web/src/libs/utils/           Client and shared helpers
+apps/web/src/libs/stores/          Cross-feature Zustand stores
+apps/web/src/styles.css            M3 tokens (--md-*) mapped onto shadcn tokens
+apps/web/tests/                    Mirrors apps/web/src/ paths; apps/web/tests/support/ holds shared fixtures
+apps/web/verification/             Spock models, coverage, and implementation contracts
+apps/web/public/                   Static assets and share images
+apps/web/scripts/                  App-only scripts (SEO assets, browser benchmarks)
+packages/                 Blood WASM workspace packages (generated packages go under apps/web/src/libs/wasm/)
+scripts/                  Shared root scripts (WASM build/test, packaging, architecture, fuzz, repos)
 repos/                    Vendored upstream source (read-only)
 ```
 
 ## TypeScript
 
-- Strict mode. Path alias `@/*` → `./src/*`.
+- Strict mode. Path alias `@/*` → `./apps/web/src/*`.
 - Use `import type` / inline `type` for type-only imports.
 
 ## Naming
@@ -141,8 +146,8 @@ export class MyService extends Context.Service<
 }
 ```
 
-- Register layers in `src/infrastructure/services/index.ts`.
-- Run effects through `runEffect()` from `src/infrastructure/runtime`, on the
+- Register layers in `apps/web/src/infrastructure/services/index.ts`.
+- Run effects through `runEffect()` from `apps/web/src/infrastructure/runtime`, on the
   client and on the server.
 - Pure rules stay plain functions; use Effect for dependencies, async work, and
   typed failures.
@@ -156,8 +161,8 @@ export class MyService extends Context.Service<
 
 ## Error Handling
 
-- Define domain errors in `src/infrastructure/errors/` with `Schema.TaggedError`.
-- Never construct or throw a plain `Error` in `src/`. Return tagged errors in
+- Define domain errors in `apps/web/src/infrastructure/errors/` with `Schema.TaggedError`.
+- Never construct or throw a plain `Error` in `apps/web/src/`. Return tagged errors in
   the Effect failure channel (`yield* new XxxError(...)`); map library and codec
   exceptions once, at the `Effect.tryPromise` boundary.
 - Every domain error has an optional `cause` (`Schema.Defect()`). Pass the
@@ -187,8 +192,8 @@ export class MyService extends Context.Service<
 - Import codecs lazily (`await import("@jsquash/webp/encode")`) so each format
   loads only when used, and warm the selected encoder with
   `preloadImageCodec()` before the user submits. Keep `optimizeDeps.exclude`
-  for the codec packages in `vite.config.ts`.
-- Codec helpers live in `src/libs/utils/image-codec/` (detect, decode, encode,
+  for the codec packages in `apps/web/vite.config.ts`.
+- Codec helpers live in `apps/web/src/libs/utils/image-codec/` (detect, decode, encode,
   preload); `ImageProcessor` only orchestrates detect → decode → encode.
 - Background removal is non-AI. The only matte is
   `packages/background-removal-core` (Blood/WASM): it samples the dominant border
@@ -217,7 +222,7 @@ export class MyService extends Context.Service<
   lazy-loaded.
 - Files are processed in memory and never uploaded or stored.
 - Node cannot fetch the codecs' `file://` wasm. Tests call
-  `initImageCodecs()` from `tests/support/image-codecs.ts` before using the
+  `initImageCodecs()` from `apps/web/tests/support/image-codecs.ts` before using the
   processor.
 
 ## PDF processing
@@ -249,10 +254,10 @@ export class MyService extends Context.Service<
 
 - Excel→PDF lives in `packages/xlsx-pdf-core` (Blood `zip` + `xml`) and is
   called from the browser through the generated package in
-  `src/libs/wasm/xlsx-pdf-core/`.
+  `apps/web/src/libs/wasm/xlsx-pdf-core/`.
 - CSV/JSON conversion, CSV/Excel conversion, and PDF→Excel workbooks use
   `packages/tabular-core` (Blood `zip` + `xml`) through
-  `src/libs/wasm/tabular-core/`. Legacy `.xls` input still falls back to
+  `apps/web/src/libs/wasm/tabular-core/`. Legacy `.xls` input still falls back to
   SheetJS.
 - Word→Markdown extracts headings, emphasis, lists, and tables through
   `packages/document-core` (Blood `zip` + `xml`), using the flat XML DOM arena
@@ -291,7 +296,7 @@ export class MyService extends Context.Service<
   Unicode. Standard Helvetica uses WinAnsi encoding.
 - PowerPoint→PDF lives in `packages/pptx-pdf-core` (Blood `zip` + `xml` +
   `image`) and renders PPTX slides in a worker through
-  `src/libs/wasm/pptx-pdf-core/`. It covers slide size and order, backgrounds,
+  `apps/web/src/libs/wasm/pptx-pdf-core/`. It covers slide size and order, backgrounds,
   preset shapes, solid/gradient fills, images with crop and alpha, tables, and
   styled text. Charts, SmartArt, animations, and legacy `.ppt` files are
   rejected or skipped. Keep the parsed deck flat: shape, paragraph, and run
@@ -322,7 +327,7 @@ export class MyService extends Context.Service<
 
 ## Performance
 
-- Measure before changing a hot path: `pnpm bench` runs `tests/**/*.bench.ts`.
+- Measure before changing a hot path: `pnpm bench` runs `apps/web/tests/**/*.bench.ts`.
 - Keep server work inside the Workers free CPU budget; codecs and heavy loops
   stay in the browser.
 - Codec settings are a contract: AVIF uses `speed: 9` (~9x faster than the
@@ -335,22 +340,22 @@ export class MyService extends Context.Service<
 Only add a server step when the work fits Workers' CPU budget. Image tools do
 not have one.
 
-- The backend is `createServerFn` in `src/apis/<name>.ts`. No hand-written
-  `src/routes/api/**` endpoints.
+- The backend is `createServerFn` in `apps/web/src/apis/<name>.ts`. No hand-written
+  `apps/web/src/routes/api/**` endpoints.
 - Server fns validate that input is `FormData`, call a handler from
   `<name>.server.ts`, and `throw` the `Response` on non-2xx so the client sees an
   error. Success returns the binary `Response` (`Content-Disposition`,
   `X-Original-Bytes`, `X-Result-Bytes`).
-- `.server.ts` handlers decode fields with Effect Schema from `src/libs/schemas/`,
+- `.server.ts` handlers decode fields with Effect Schema from `apps/web/src/libs/schemas/`,
   run through `runEffect()`, and map tagged errors to statuses (400/413/415/422)
   with a JSON `ApiErrorSchema` body. Keep Node-only imports out of `<name>.ts`.
 
 ## UI
 
-- shadcn components on Base UI live in `src/components/ui/`. Add more with
+- shadcn components on Base UI live in `apps/web/src/components/ui/`. Add more with
   `pnpm dlx shadcn@latest add <name>`, then replace the `cn` import with
   `@/libs/utils/cn` and restyle to M3 (pill buttons, 12/28px radii, state layers).
-- Colors come from `--md-*` tokens in `src/styles.css`. Never hard-code a palette.
+- Colors come from `--md-*` tokens in `apps/web/src/styles.css`. Never hard-code a palette.
 - Async work uses TanStack Query (`useMutation`/`useQuery`) even when it runs
   locally; forms use TanStack Form with `Schema.toStandardSchemaV1(...)` from the
   shared Effect Schema.
@@ -362,7 +367,7 @@ not have one.
   process. Browser-only pickers are the documented exception.
 - Zustand (`store.ts`, one per feature) holds client-only state such as the
   selected file and result object URLs, not request status or form values.
-- Route components stay thin and delegate to `src/features/`.
+- Route components stay thin and delegate to `apps/web/src/features/`.
 - Make motion express what the control or tool does. For new or changed animations, follow the [Yohaku motion standard](.agents/ARCHITECTURE.md#motion-and-pictograms).
 - Ship each new public tool with its registry entry, pictogram, and themed
   share preview. Follow the [new tool checklist](.agents/ARCHITECTURE.md#when-adding-a-tool).
@@ -371,21 +376,21 @@ not have one.
 
 ## Validation
 
-- Effect Schema defines the contract in `src/libs/schemas/`. Parse at the
+- Effect Schema defines the contract in `apps/web/src/libs/schemas/`. Parse at the
   boundary where data enters: a form submit, or a server handler.
 
 ## Deployment
 
-- Infrastructure is Alchemy (`alchemy.run.ts`): `Cloudflare.Website.Vite` builds
+- Infrastructure is Alchemy (`apps/web/alchemy.run.ts`): `Cloudflare.Website.Vite` builds
   the app with Alchemy's Cloudflare Vite plugin and deploys the Worker plus
   static assets. Do not add a Wrangler config or `@cloudflare/vite-plugin`.
 - Credentials come from an Alchemy profile (`alchemy profile edit --add
   Cloudflare`) or `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID`.
 - The Worker serves `yohaku.ryuko.my.id`; Alchemy owns the DNS record and edge
   certificate, so the zone must be in the same Cloudflare account.
-- `src/start.ts` holds global request middleware. Document requests are rate
+- `apps/web/src/start.ts` holds global request middleware. Document requests are rate
   limited per IP with the `RATE_LIMIT` binding (60 per 60 s) declared in
-  `alchemy.run.ts`; static assets bypass the Worker and are not counted.
+  `apps/web/alchemy.run.ts`; static assets bypass the Worker and are not counted.
 - `pnpm run deploy` targets the `prod` stage; `pnpm run destroy` removes it.
 - Pushes to `main` deploy through `.github/workflows/ci.yml` after the check job
   passes. It reads `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` from

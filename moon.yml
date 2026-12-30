@@ -2,69 +2,40 @@ layer: application
 language: javascript
 tasks:
   check:
-    command: "pnpm check"
+    script: "oxfmt --check . && oxlint --disable-nested-config && effect-tsgo tsc --noEmit -p apps/web/tsconfig.json && node scripts/check-architecture.mjs --strict"
     inputs:
-      - "src/**/*"
-      - "tests/**/*"
+      - "apps/web/**/*"
       - "packages/**/*"
       - "scripts/**/*"
       - "package.json"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
-      - "tsconfig.json"
-      - "vite.config.ts"
-      - "vitest.config.ts"
-      - "alchemy.run.ts"
       - "AGENTS.md"
       - ".agents/**/*"
       - ".oxlintrc.json"
       - ".oxfmtrc.json"
-  test:
-    command: "pnpm test:run"
-    inputs:
-      - "src/**/*"
-      - "tests/**/*"
-      - "packages/**/*"
-      - "scripts/**/*"
-      - "package.json"
-      - "pnpm-lock.yaml"
-      - "pnpm-workspace.yaml"
-      - "tsconfig.json"
-      - "vite.config.ts"
-      - "vitest.config.ts"
-      - "alchemy.run.ts"
-  build:
-    command: "pnpm build"
-    inputs:
-      - "src/**/*"
-      - "public/**/*"
-      - "packages/**/*"
-      - "package.json"
-      - "pnpm-lock.yaml"
-      - "pnpm-workspace.yaml"
-      - "tsconfig.json"
-      - "vite.config.ts"
-      - "alchemy.run.ts"
   wasm-test:
-    command: "pnpm wasm:test"
+    command: "bash scripts/wasm.sh test"
     inputs:
       - "packages/**/*"
       - "scripts/wasm.sh"
-    options:
-      runInCI: false
   packages:
-    command: "pnpm packages:build"
+    command: "node scripts/blood-packages.mjs build"
     inputs:
       - "packages/**/*"
-      - "src/libs/wasm/**/*"
+      - "apps/web/src/libs/wasm/**/*"
       - "scripts/blood-packages.mjs"
-    options:
-      runInCI: false
   pack:
-    command: "pnpm packages:pack"
+    command: "node scripts/blood-packages.mjs pack"
     inputs:
       - "packages/**/*"
-      - "src/libs/wasm/**/*"
+      - "apps/web/src/libs/wasm/**/*"
       - "scripts/blood-packages.mjs"
+  fuzz:
+    command: "node apps/web/scripts/fuzz-wasm-parity.mjs"
+    inputs:
+      - "apps/web/scripts/fuzz-wasm-parity.mjs"
+      - "apps/web/src/libs/wasm/**/*"
+      - "apps/web/tests/support/fixtures/**/*"
     options:
       runInCI: false

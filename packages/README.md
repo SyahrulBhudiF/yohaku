@@ -74,7 +74,7 @@ await init(await readFile(new URL(import.meta.resolve("@ryuko4w/blood-qr/wasm"))
 
 ## Build and publish
 
-Generated wrappers come from `src/libs/wasm/<core>/`. Run `pnpm wasm:build` after
+Generated wrappers come from `apps/web/src/libs/wasm/<core>/`. Run `pnpm wasm:build` after
 changing Blood source. Packaging copies those generated files into
 `dist-packages/` with scoped npm manifests and Node entries.
 
@@ -88,8 +88,10 @@ pnpm moon run blood-qr:test
 pnpm moon run blood-qr:pack
 ```
 
-The root `yohaku` Moon project exposes `check`, `test`, `build`, `wasm-test`,
-`packages`, and `pack`. Moon uses the system Node.js and pnpm toolchain.
+The `yohaku` root project exposes `check`, `wasm-test`, `packages`, `pack`, and
+`fuzz`; the `web` project in `apps/web` exposes `typecheck`, `test`, and
+`build`. Moon runs the tools directly; pnpm is used for dependency installation
+and workspace linking.
 
 ```sh
 pnpm packages:build                  # Build package directories

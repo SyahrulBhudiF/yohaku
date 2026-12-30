@@ -107,7 +107,7 @@ PDF image encoding baseline: encoding 50 A4 pages at 300 DPI takes 2.9 s for PNG
 
 ### SVG tracing
 
-SVG tracing timings are median WASM calls on the same machine. The fixtures are generated inside `tests/libs/utils/vectorizer.bench.ts` and measure `vectorizer-core` without browser decoding or canvas work.
+SVG tracing timings are median WASM calls on the same machine. The fixtures are generated inside `apps/web/tests/libs/utils/vectorizer.bench.ts` and measure `vectorizer-core` without browser decoding or canvas work.
 
 | Preset   | Fixture                          | Median |
 | -------- | -------------------------------- | -----: |
@@ -184,7 +184,7 @@ Browser timings run in headless Chrome 159 in the same 2 vCPU orb through `pnpm 
 | Video to GIF | 1.5 s clip, 240 px, 8 fps |  7.8 ms |
 | Video to MP3 | 0.5 s tone clip           | 76.6 ms |
 
-OCR (which downloads the PaddleOCR model) and the social media downloader (which needs network access) are not part of the benchmark suite. The Node benchmark fixtures live in `tests/**/*.bench.ts`. Run them with `pnpm bench`; results are written under `.amp/in/`. Browser benchmarks need `agent-browser` with Chromium installed; set `BROWSER_BENCH_URL` to reuse an existing dev server instead of starting Vite.
+OCR (which downloads the PaddleOCR model) and the social media downloader (which needs network access) are not part of the benchmark suite. The Node benchmark fixtures live in `apps/web/tests/**/*.bench.ts`. Run them with `pnpm bench`; results are written under `.amp/in/`. Browser benchmarks need `agent-browser` with Chromium installed; set `BROWSER_BENCH_URL` to reuse an existing dev server instead of starting Vite.
 
 ## Development
 
@@ -204,29 +204,31 @@ pnpm wasm:test        # Blood core tests
 pnpm wasm:build       # Rebuild generated Blood WASM packages
 pnpm moon projects    # List the Yohaku and Blood Moon projects
 pnpm moon run yohaku:check # Run the app checks through Moon
+pnpm moon run web:build # Build the web app through Moon
+pnpm moon run web:test # Run the web app tests through Moon
 pnpm moon run blood-qr:test # Run one Blood package task
 pnpm packages:build   # Build npm-ready Blood core package directories
 pnpm packages:pack    # Build and pack Blood core tarballs
 pnpm packages:publish # Publish Blood core packages to npm
 ```
 
-Run one test file with `pnpm test:run tests/path/to/test.test.ts`. Read [AGENTS.md](AGENTS.md) and [.agents/CONTEXT.md](.agents/CONTEXT.md) before making architectural changes. Blood packages live under `packages/`; their generated browser packages are committed under `src/libs/wasm/` so the app build does not require the Blood toolchain.
+Run one test file with `pnpm test:run tests/path/to/test.test.ts`. Read [AGENTS.md](AGENTS.md) and [.agents/CONTEXT.md](.agents/CONTEXT.md) before making architectural changes. Blood packages live under `packages/`; their generated browser packages are committed under `apps/web/src/libs/wasm/` so the app build does not require the Blood toolchain.
 
-The repository uses [Moonrepo](https://moonrepo.dev/) for task orchestration. The root project is `yohaku`; each Blood source package under `packages/` is a pnpm workspace project and a Moon project named `blood-*`. Moon tasks are `build`, `test`, and `pack` per Blood package, plus `check`, `test`, `build`, `wasm-test`, `packages`, and `pack` on `yohaku`. Moon uses the system Node.js and pnpm toolchain.
+The repository is a pnpm workspace with the web app in `apps/web` and the Blood packages in `packages/`. [Moonrepo](https://moonrepo.dev/) orchestrates three project kinds: the root `yohaku` project, the `web` app project, and the `blood-*` Blood package projects. Moon tasks are `typecheck`, `test`, and `build` on `web`; `build`, `test`, and `pack` per Blood package; and `check`, `wasm-test`, `packages`, `pack`, and `fuzz` on `yohaku`. Moon runs the tools directly; pnpm is used for dependency installation and workspace linking. Moon uses the system Node.js and pnpm toolchain.
 
 The Blood cores are also packaged as standalone WebAssembly (WASM) npm libraries. See [packages/README.md](packages/README.md) for the package list, install and usage examples, tarball packing, and the manual npm publish workflow. A separate repository is not needed; the sources and publishable packages stay in this repository.
 
-[Formal model coverage](verification/coverage.md) lists the properties Spock checks for each tool. [Implementation contracts](verification/contracts.md) link to the Vitest tests that exercise real code.
+[Formal model coverage](apps/web/verification/coverage.md) lists the properties Spock checks for each tool. [Implementation contracts](apps/web/verification/contracts.md) link to the Vitest tests that exercise real code.
 
 ## Architecture
 
-Yohaku is a TanStack Start application deployed to Cloudflare Workers with Alchemy. Feature pages and UI live in `src/features/`; routes stay thin. Client-side processing is organized behind Effect services. Image codecs use WebAssembly where appropriate, PDF rendering uses pdf.js, spreadsheet, Word, PowerPoint, GIF, TIFF, SVG tracing, QR/barcode, Word→Markdown, CSV/JSON/XLSX, and PDF image decoding cores use Blood/WASM, image-to-PDF assembly and background removal use Blood/WASM cores, and media conversion uses Mediabunny with browser-native decoding and a LAME WASM MP3 encoder in a worker. Public Instagram and Facebook link resolution uses a Blood/WASM parser behind a browser fetch bridge; the Worker only validates and streams allowlisted upstream requests. UI components use Base UI with Material Design 3 styling.
+Yohaku is a TanStack Start application deployed to Cloudflare Workers with Alchemy. Feature pages and UI live in `apps/web/src/features/`; routes stay thin. Client-side processing is organized behind Effect services. Image codecs use WebAssembly where appropriate, PDF rendering uses pdf.js, spreadsheet, Word, PowerPoint, GIF, TIFF, SVG tracing, QR/barcode, Word→Markdown, CSV/JSON/XLSX, and PDF image decoding cores use Blood/WASM, image-to-PDF assembly and background removal use Blood/WASM cores, and media conversion uses Mediabunny with browser-native decoding and a LAME WASM MP3 encoder in a worker. Public Instagram and Facebook link resolution uses a Blood/WASM parser behind a browser fetch bridge; the Worker only validates and streams allowlisted upstream requests. UI components use Base UI with Material Design 3 styling.
 
 ## Deployment
 
 GitHub Actions checks changes and deploys `main` after checks pass. Configure the repository's `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` Actions secrets for deployment. The token needs the Cloudflare permissions documented in [AGENTS.md](AGENTS.md); never commit credentials.
 
-For a manual production deployment, authenticate Alchemy with `pnpm exec alchemy profile edit --add Cloudflare`, then run:
+For a manual production deployment, authenticate Alchemy with `pnpm --filter yohaku-web exec alchemy profile edit --add Cloudflare`, then run:
 
 ```sh
 pnpm run deploy

@@ -46,7 +46,7 @@ const readCores = async () => {
 
 const loadCore = async (name, licenseFile, rootLicense) => {
   const packageDir = join(root, "packages", name)
-  const wasmDir = join(root, "src", "libs", "wasm", name)
+  const wasmDir = join(root, "apps", "web", "src", "libs", "wasm", name)
   const manifest = await readFile(join(packageDir, "package.blood"), "utf8")
   const version = /^\s*version:\s*"([^"]+)"/m.exec(manifest)?.[1]
 

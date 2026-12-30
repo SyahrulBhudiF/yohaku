@@ -10,7 +10,7 @@ import { decompressFrames, parseGIF } from "gifuct-js"
 import { PDFDocument } from "pdf-lib"
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs"
 
-const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..")
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..")
 const args = process.argv.slice(2)
 const option = (name, fallback) => {
   const index = args.indexOf(name)
@@ -118,7 +118,7 @@ const loadOld = async (packageName, jsName, wasmName) => {
   return module
 }
 const loadCurrent = async (packageName, jsName, wasmName) => {
-  const directory = join(repoRoot, "src/libs/wasm", packageName)
+  const directory = join(repoRoot, "apps/web/src/libs/wasm", packageName)
   const module = await import(pathToFileURL(join(directory, jsName)).href)
   const wasm = readFileSync(join(directory, wasmName))
 
@@ -237,10 +237,10 @@ const xmlMutations = (text) => [
 const zipWithText = (archive, key, text) => zipSync({ ...archive, [key]: strToU8(text) })
 
 const xlsxBytes = new Uint8Array(
-  readFileSync(join(repoRoot, "tests/support/fixtures/excel-to-pdf.xlsx")),
+  readFileSync(join(repoRoot, "apps/web/tests/support/fixtures/excel-to-pdf.xlsx")),
 )
 const pptxBytes = new Uint8Array(
-  readFileSync(join(repoRoot, "tests/support/fixtures/pptx-to-pdf.pptx")),
+  readFileSync(join(repoRoot, "apps/web/tests/support/fixtures/pptx-to-pdf.pptx")),
 )
 const makeDocx = async (paragraphs) => {
   const children = paragraphs.map((text) => new Paragraph(text))
@@ -874,7 +874,7 @@ try {
     const wordSection = (inner = "") =>
       `<w:sectPr>${inner}<w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr>`
     const palette = new Uint8Array(
-      readFileSync(join(repoRoot, "tests/support/fixtures/palette.png")),
+      readFileSync(join(repoRoot, "apps/web/tests/support/fixtures/palette.png")),
     )
     const wordImageRels = (extra = "") =>
       strToU8(
@@ -912,8 +912,12 @@ try {
       )
 
       if (mode === "tokens") {
-        const oldTokens = oldText.flatMap((page) => page.split(/\s+/)).sort()
-        const newTokens = newText.flatMap((page) => page.split(/\s+/)).sort()
+        const oldTokens = oldText
+          .flatMap((page) => page.split(/\s+/))
+          .sort((a, b) => a.localeCompare(b))
+        const newTokens = newText
+          .flatMap((page) => page.split(/\s+/))
+          .sort((a, b) => a.localeCompare(b))
 
         record(
           JSON.stringify(oldTokens) === JSON.stringify(newTokens),

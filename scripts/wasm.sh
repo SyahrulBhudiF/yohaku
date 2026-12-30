@@ -62,9 +62,9 @@ build_blood() {
   (
     cd "packages/$dir"
     blood build "$entry" --cdylib --target wasm32-unknown-unknown \
-      -o "../../src/libs/wasm/$dir/$output"
+      -o "../../apps/web/src/libs/wasm/$dir/$output"
   )
-  chmod 644 "src/libs/wasm/$dir/$output"
+  chmod 644 "apps/web/src/libs/wasm/$dir/$output"
 }
 
 filter="${2:-}"

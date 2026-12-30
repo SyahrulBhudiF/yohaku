@@ -3,7 +3,7 @@
 Run `pnpm verify:models` to check every Spock model and its negative controls.
 Spock explores the reachable states within each model's finite bounds. No Java
 runtime is needed. To run one file, use `pnpm exec spock test --no-cache
-verification/pdf-selection.spock`. These checks cover the listed properties,
+apps/web/verification/pdf-selection.spock`. These checks cover the listed properties,
 not entire features or the TypeScript implementation. See [coverage.md](coverage.md) for the feature-by-feature
 model inventory and [contracts.md](contracts.md) for implementation contracts
 and their Vitest evidence. CI checks both inventories against the public tool
@@ -28,7 +28,7 @@ determine whether a test's assertions justify the contract wording.
 ## Media proxy redirects
 
 `media-redirect.spock` abstracts `fetchAllowedTarget` in
-`src/apis/social-media-proxy.server.ts`. A fetch may succeed, redirect to a
+`apps/web/src/apis/social-media-proxy.server.ts`. A fetch may succeed, redirect to a
 validated target, or redirect to a rejected target. The invariants state that
 no rejected target is fetched and at most four redirects (five fetches) occur.
 Spock explores all reachable states. The `unsafe_redirect` negative control
@@ -40,13 +40,13 @@ not model URL parsing, DNS, headers, timeouts, streaming, or real HTTP behavior.
 This is a verification of the **model**, not a proof of the TypeScript code or
 of the entire app. Keep the model synchronized when the redirect policy changes.
 The implementation is independently exercised through
-`tests/apis/social-media-proxy.test.ts`, including rejected redirects and the
+`apps/web/tests/apis/social-media-proxy.test.ts`, including rejected redirects and the
 four-redirect limit; those examples are not exhaustive model-based tests.
 
 ## Image batch conversion and compression
 
 `image-batch.spock` abstracts the Effect worker scheduling in
-`src/features/image-tools/batch-process.ts`. For three items and a worker limit
+`apps/web/src/features/image-tools/batch-process.ts`. For three items and a worker limit
 of two, it checks all modeled interleavings of start, success, and failure:
 the number of running items never exceeds the limit, and each input position
 belongs to exactly one of the queued, running, successful, and failed sets.
@@ -56,7 +56,7 @@ must find a counterexample when a job reports another job's outcome.
 The model does not cover cancellation, defects, codecs, ZIP creation, filenames,
 result order, or the actual Effect worker pool. Other batch sizes and worker
 limits are not verified by this instance. Existing implementation tests in
-`tests/features/image-tools/batch-compress.test.ts` cover mixed successes and
+`apps/web/tests/features/image-tools/batch-compress.test.ts` cover mixed successes and
 failures, ZIP output, and duplicate filenames, but do not prove the scheduler.
 
 `batch-names.spock` separately checks name uniqueness and first-available suffixes
@@ -67,8 +67,8 @@ implementation test independently checks a numbered-name collision in a ZIP.
 ## PDF to Markdown OCR lifecycle
 
 `pdf-ocr.spock` abstracts the extraction and preparation lifecycle in
-`src/features/pdf-to-markdown/process.ts` and
-`src/libs/utils/pdf/extract-text-rows.ts`. It checks preparation starts at most
+`apps/web/src/features/pdf-to-markdown/process.ts` and
+`apps/web/src/libs/utils/pdf/extract-text-rows.ts`. It checks preparation starts at most
 once and only after a scanned page when OCR is enabled, recognition follows a
 successful preparation join, and the modeled scanned-page limit stops work.
 Preparation may complete or fail while extraction or rendering proceeds.
@@ -83,13 +83,13 @@ It does not model the separate Image to Text feature.
 ## PDF form flattening
 
 `pdf-form-flatten.spock` abstracts the file, byte, encryption, XFA, page, and
-field-count gates in `src/features/pdf-form-flatten/form.ts`. For the accepted
+field-count gates in `apps/web/src/features/pdf-form-flatten/form.ts`. For the accepted
 path it checks that completion removes the form fields and preserves the page
 count. The negative control leaves editable fields in the output. The model
 uses boolean gate summaries and one to three pages; it does not
 model PDF structure, appearance streams, digital signatures, or pdf-lib. Those
 observable output properties are separately tested with a generated AcroForm
-and PDF.js in `tests/features/pdf-form-flatten/process.test.ts`.
+and PDF.js in `apps/web/tests/features/pdf-form-flatten/process.test.ts`.
 
 ## Additional bounded models
 
@@ -100,7 +100,7 @@ and PDF.js in `tests/features/pdf-form-flatten/process.test.ts`.
   crop rectangles for 14,641 combinations of finite scaled-integer inputs.
   Floating-point, non-finite values and the TypeScript implementation are not
   modeled. The same finite inputs are separately exercised against TypeScript in
-  `tests/libs/utils/image-resize.test.ts`.
+  `apps/web/tests/libs/utils/image-resize.test.ts`.
 - `image-ocr.spock` models input gates and bitmap lifetime for one image OCR
   invocation. It assumes closing works and excludes cancellation, concurrent
   invocations, image dimensions, pixel limits and recognition accuracy. An

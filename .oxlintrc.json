@@ -13,9 +13,9 @@
     ".nitro/**",
     ".tanstack/**",
     "repos/**",
-    "src/libs/wasm/**",
+    "apps/web/src/libs/wasm/**",
     "dist-packages/**",
-    "src/routeTree.gen.ts"
+    "apps/web/src/routeTree.gen.ts"
   ],
   "rules": {
     "no-console": "warn",

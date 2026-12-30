@@ -7,9 +7,9 @@ that violates the hard rules cannot pass the pre-commit gate.
 ## The only allowed flow
 
 ```text
-src/routes/<tool>.tsx          thin route: createFileRoute + feature page only
+apps/web/src/routes/<tool>.tsx          thin route: createFileRoute + feature page only
         ↓
-src/features/<feature>/        page component
+apps/web/src/features/<feature>/        page component
         ↓
 TanStack Form + TanStack Query  form state + request state
         ↓
@@ -17,7 +17,7 @@ process.ts / use-*.ts          local orchestration and typed failures
         ↓
 Effect service or codec worker domain work, WASM, files, bytes
         ↓
-src/libs/schemas/              shared Effect Schema contract
+apps/web/src/libs/schemas/              shared Effect Schema contract
 ```
 
 Zustand stores only client-owned state: selected files, previews, result
@@ -28,12 +28,12 @@ duplicate Query data.
 
 1. **Routes are thin.** A route imports `createFileRoute` and one feature page.
    No schemas, infrastructure, codecs, or feature internals in a route.
-2. **Schemas are Effect Schema.** `src/libs/schemas/` contains `Schema.Struct`,
+2. **Schemas are Effect Schema.** `apps/web/src/libs/schemas/` contains `Schema.Struct`,
    `Schema.Literals`, and derived `type`s. Do not add `interface` contracts
    there. Parse at the form/server/process boundary.
-3. **Process work is Effect.** Every `src/features/<feature>/process.ts` uses
+3. **Process work is Effect.** Every `apps/web/src/features/<feature>/process.ts` uses
    `runEffect`; dependencies, async work, and failures live in the Effect
-   channel. Plain `new Error` is forbidden in `src/`; use `Schema.TaggedError`.
+   channel. Plain `new Error` is forbidden in `apps/web/src/`; use `Schema.TaggedError`.
 4. **Views do not own domain work.** Components must not import codecs,
    infrastructure services, `runEffect`, or `fetch`. Use TanStack Query
    mutations/queries and call the feature process.
@@ -51,8 +51,8 @@ duplicate Query data.
 8. **Form owns options.** TanStack Form with
    `Schema.toStandardSchemaV1(sharedSchema)` owns editable options and
    validation. Do not hand-roll form state with `useState`.
-9. **Server work is `createServerFn`.** Add `src/apis/<name>.ts` and
-   `<name>.server.ts`; never add `src/routes/api/**`. Streaming proxy handlers
+9. **Server work is `createServerFn`.** Add `apps/web/src/apis/<name>.ts` and
+   `<name>.server.ts`; never add `apps/web/src/routes/api/**`. Streaming proxy handlers
    are the documented exception because a server function cannot stream a
    long-lived media response.
 10. **Data-oriented hot paths.** Keep bytes/pixels in flat typed arrays, avoid
@@ -62,11 +62,11 @@ duplicate Query data.
 
 ## Media proxy boundary
 
-`src/apis/social-media-proxy.server.ts` is the one allowed streaming exception to
+`apps/web/src/apis/social-media-proxy.server.ts` is the one allowed streaming exception to
 the server-function rule. Its security contract is:
 
 - Same-origin requests only, checked again in the handler and before the rate
-  limit in `src/start.ts`.
+  limit in `apps/web/src/start.ts`.
 - Upstream URLs must use HTTPS, carry no credentials, and match the platform
   host allowlist. Every redirect is revalidated against the same rules.
 - Forward only the documented upstream header allowlist; never forward cookies,
@@ -79,7 +79,7 @@ the server-function rule. Its security contract is:
   response.
 - Do not store media. Stream it to the client or the user-selected file handle.
 
-Any change to this file needs tests in `tests/apis/social-media-proxy.test.ts`
+Any change to this file needs tests in `apps/web/tests/apis/social-media-proxy.test.ts`
 covering the changed boundary.
 
 ## OCR document boundary
@@ -89,7 +89,7 @@ browser inference. Links entering or leaving an isolated OCR path
 (`/pdf/to-markdown` or `/image/to-text`) must use document navigation;
 client-side navigation cannot change a document's isolation policy. Keep the
 document headers on those routes, not globally: media tools embed third-party
-previews. Worker assets need an embedder policy in Vite and `public/_headers`.
+previews. Worker assets need an embedder policy in Vite and `apps/web/public/_headers`.
 The OCR service falls back to one thread when the browser is not isolated.
 
 ## Verification
@@ -107,9 +107,9 @@ empty/selected/pending/success/error states, and inspect the capture.
 
 ## When adding a tool
 
-1. Add the shared schemas and limits in `src/libs/schemas/`.
-2. Add tagged errors in `src/infrastructure/errors/`.
-3. Put the Effect program in `src/features/<tool>/process.ts`; expose it with
+1. Add the shared schemas and limits in `apps/web/src/libs/schemas/`.
+2. Add tagged errors in `apps/web/src/infrastructure/errors/`.
+3. Put the Effect program in `apps/web/src/features/<tool>/process.ts`; expose it with
    `runEffect`.
 4. Add the Zustand store only for files/results/UI selection.
 5. Build the page with TanStack Form + Query; keep the route thin.
@@ -117,7 +117,7 @@ empty/selected/pending/success/error states, and inspect the capture.
    tools starting from Word, Excel, PowerPoint, or Markdown belong in Documents.
    Image-to-PDF belongs in Image.
 7. For a public tool, follow [Motion and pictograms](#motion-and-pictograms) and [Search and share previews](#search-and-share-previews).
-8. Add tests under `tests/` and run the verification commands above.
+8. Add tests under `apps/web/tests/` and run the verification commands above.
 
 ### Motion and pictograms
 
@@ -129,7 +129,7 @@ empty/selected/pending/success/error states, and inspect the capture.
 
 ### Search and share previews
 
-- Register the public route in `src/features/tools/registry.ts`. Add a distinct search title, description, short usage guide, and links to relevant tools in `src/features/tools/search-content.ts`. Use the names and file formats people search for, and describe only supported behavior. The registry and search content drive the server-rendered metadata and tool guides.
+- Register the public route in `apps/web/src/features/tools/registry.ts`. Add a distinct search title, description, short usage guide, and links to relevant tools in `apps/web/src/features/tools/search-content.ts`. Use the names and file formats people search for, and describe only supported behavior. The registry and search content drive the server-rendered metadata and tool guides.
 - Add a tool-specific illustration to `ToolPictogram`. Share cards reuse the tool grid's light theme, Roboto Flex, Yohaku wordmark, category chip, and pictogram. Use the shared template, not a separate visual style for each feature.
-- Run `node scripts/generate-seo-assets.mjs` from the repository root. It uses Chromium (`CHROME_BIN` can point to Chrome for Testing) and a Japanese-capable system font such as Noto Sans CJK JP. Include the resulting `public/social/<tool-id>.png` (1200×630) and `public/sitemap.xml` in the same change. Regenerate after changing titles, descriptions, pictograms, or theme tokens that affect the cards.
+- Run `pnpm --filter yohaku-web seo:assets` from the repository root. It uses Chromium (`CHROME_BIN` can point to Chrome for Testing) and a Japanese-capable system font such as Noto Sans CJK JP. Include the resulting `apps/web/public/social/<tool-id>.png` (1200×630) and `apps/web/public/sitemap.xml` in the same change. Regenerate after changing titles, descriptions, pictograms, or theme tokens that affect the cards.
 - Open the generated PNG at full size and as a thumbnail to catch clipping, missing artwork, and unreadable text. Verify that the route's server-rendered canonical and `og:image` URLs match the sitemap and a fetchable PNG. Run `pnpm test:run tests/features/tools/seo.test.ts`.

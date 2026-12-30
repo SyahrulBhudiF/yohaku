@@ -21,8 +21,8 @@ editing.
    `// architecture: external synchronization` and a genuine external-system
    reason? Replace data fetching with `useQuery`.
 5. **Domain** — Does `process.ts` expose `runEffect`, use tagged errors, and
-   keep plain `Error` out of `src/`?
-6. **Contract** — Are schemas in `src/libs/schemas/` Effect Schema types, and
+   keep plain `Error` out of `apps/web/src/`?
+6. **Contract** — Are schemas in `apps/web/src/libs/schemas/` Effect Schema types, and
    is the boundary parsed?
 7. **Hot path** — Are bytes/pixels flat typed arrays, workers bounded, and
    buffers copied only at the required boundary?

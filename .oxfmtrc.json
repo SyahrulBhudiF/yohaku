@@ -2,15 +2,15 @@
   "$schema": "./node_modules/oxfmt/configuration_schema.json",
   "semi": false,
   "ignorePatterns": [
-    "src/routeTree.gen.ts",
-    "src/libs/wasm/**",
+    "apps/web/src/routeTree.gen.ts",
+    "apps/web/src/libs/wasm/**",
     "dist-packages/**",
     "node_modules/**",
     ".output/**",
     ".nitro/**",
     ".tanstack/**",
     "repos/**",
-    "public/google615804a8ea74f853.html",
+    "apps/web/public/google615804a8ea74f853.html",
     "pnpm-lock.yaml"
   ]
 }

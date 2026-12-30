@@ -1,8 +1,11 @@
 import { execFileSync, spawn } from "node:child_process"
 import { mkdirSync, writeFileSync } from "node:fs"
+import { dirname, resolve } from "node:path"
 import { setTimeout as delay } from "node:timers/promises"
+import { fileURLToPath } from "node:url"
 
 const session = "yohaku-browser-bench"
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..")
 const providedUrl = process.env.BROWSER_BENCH_URL
 const port = Number(process.env.BROWSER_BENCH_PORT ?? 4174)
 let server = null
@@ -94,8 +97,11 @@ try {
 
   if (!result) throw new Error("Timed out waiting for browser benchmark results.")
 
-  mkdirSync(".amp/in", { recursive: true })
-  writeFileSync(".amp/in/bench-browser.json", `${JSON.stringify(result, null, 2)}\n`)
+  mkdirSync(resolve(repoRoot, ".amp/in"), { recursive: true })
+  writeFileSync(
+    resolve(repoRoot, ".amp/in/bench-browser.json"),
+    `${JSON.stringify(result, null, 2)}\n`,
+  )
 
   for (const entry of result.results) {
     process.stdout.write(

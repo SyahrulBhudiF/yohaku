@@ -18,7 +18,7 @@ Yohaku's image converter.
 
 Median WASM timings from `pnpm bench` on a 2 vCPU Intel Xeon orb running
 Node.js 26.15, tracing synthetic fixtures defined in
-`tests/libs/utils/vectorizer.bench.ts` without browser decoding or canvas work:
+`apps/web/tests/libs/utils/vectorizer.bench.ts` without browser decoding or canvas work:
 
 | Preset   | Fixture                          | Median |
 | -------- | -------------------------------- | -----: |

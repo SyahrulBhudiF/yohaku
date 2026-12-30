@@ -17,23 +17,23 @@ Markdown, and downloads public Instagram or Facebook videos.
 ## Architecture decisions
 
 1. **Keep routes thin.** Route files render feature modules from
-   `src/features/`. Page behavior belongs in the feature.
-2. **One tool, one slice.** A tool has a page route in `src/routes/<tool>/`,
-   schemas in `src/libs/schemas/`, a feature folder, and a registry entry tagged
+   `apps/web/src/features/`. Page behavior belongs in the feature.
+2. **One tool, one slice.** A tool has a page route in `apps/web/src/routes/<tool>/`,
+   schemas in `apps/web/src/libs/schemas/`, a feature folder, and a registry entry tagged
    `category: "image" | "pdf" | "document" | "media"`. The home page renders
    one section per category.
-   A tool that needs a server adds a `createServerFn` in `src/apis/<tool>.ts`
+   A tool that needs a server adds a `createServerFn` in `apps/web/src/apis/<tool>.ts`
    with its Effect handler in `<tool>.server.ts`.
 3. **Use Effect where it earns its keep.** Processing sits behind
    `Context.Service` classes (`ImageProcessor`, `PdfProcessor`). Typed failures
    are `Schema.TaggedError`s mapped once at the boundary that presents them.
 4. **Schemas define the contract.** Request options, error bodies, limits, and
-   format maps live in `src/libs/schemas/` and are used by both client and server.
+   format maps live in `apps/web/src/libs/schemas/` and are used by both client and server.
 5. **Nothing is stored.** Uploaded files are read into memory, processed, and
    turned into a download URL. Public media URLs are streamed through the
    same-origin Worker proxy and are not stored. Enforce `MAX_IMAGE_BYTES` and
-   the PDF limits in `src/libs/schemas/pdf.ts`; the local media-to-MP3 tool
-   caps its input in `src/libs/schemas/video.ts`.
+   the PDF limits in `apps/web/src/libs/schemas/pdf.ts`; the local media-to-MP3 tool
+   caps its input in `apps/web/src/libs/schemas/video.ts`.
 6. **Process in the browser.** Cloudflare Workers Free allows 10 ms of CPU per
    request, so no native or WASM encoder can run on the server. Image work uses
    `@jsquash` codecs in the browser behind `ImageProcessor`; PDF merge/split and
@@ -68,8 +68,8 @@ Markdown, and downloads public Instagram or Facebook videos.
    validates redirects, rate-limits requests, and streams downloads without
    storing media. Private or
    login-protected content is not supported.
-7. **Shared UI boundary.** Primitives under `src/components/ui/` wrap Base UI and
-   follow Material Design 3. Feature UI lives under `src/features/`.
+7. **Shared UI boundary.** Primitives under `apps/web/src/components/ui/` wrap Base UI and
+   follow Material Design 3. Feature UI lives under `apps/web/src/features/`.
 8. **Query, Form, Zustand.** TanStack Query owns request state and mutations,
    TanStack Form owns editable options, and Zustand holds only selected files,
    result object URLs, and UI selection. Do not mirror Query state in Zustand.
@@ -87,7 +87,7 @@ Markdown, and downloads public Instagram or Facebook videos.
    and resize dimensions come from metadata, avoiding full-image decodes.
 10. **Tooling is TS Go.** `@effect/tsgo` provides the Effect diagnostics and an
     oxlint preset. Do not add ESLint or typescript-eslint.
-11. **Cloudflare is deployed with Alchemy.** `alchemy.run.ts` declares
+11. **Cloudflare is deployed with Alchemy.** `apps/web/alchemy.run.ts` declares
     `Cloudflare.Website.Vite`, which runs the Vite build with Alchemy's
     Cloudflare plugin and deploys the Worker plus static assets. No Wrangler
     config and no `@cloudflare/vite-plugin`.
@@ -101,7 +101,7 @@ Markdown, and downloads public Instagram or Facebook videos.
     decoded `ImageData` buffer. `pnpm bench` measures the codecs; AVIF encodes
     at `speed: 9` (default 6 is ~9x slower), WebP at `method: 2` (default 4 is
     ~2x slower), and JPEG with `progressive: false` (~2x faster, ~1% larger).
-14. **Tagged errors only.** No plain `Error` in `src/`; codec and PDF
+14. **Tagged errors only.** No plain `Error` in `apps/web/src/`; codec and PDF
     exceptions are mapped to tagged errors at the `Effect.tryPromise` boundary.
 15. **PDF pages and image cards are sortable grids.** dnd-kit reorders page
     thumbnails and image-to-PDF cards; qpdf receives page runs in that order.
@@ -124,7 +124,7 @@ Markdown, and downloads public Instagram or Facebook videos.
     `packages/qr-core`; Code 128/EAN-13/UPC-A generation/scanning lives in
     `packages/barcode-core`; TIFF encoding and decoding live in
     `packages/tiff-core`; Word→Markdown extraction lives in
-    `packages/document-core`. Generated packages under `src/libs/wasm/` are
+    `packages/document-core`. Generated packages under `apps/web/src/libs/wasm/` are
     committed so the app build does not need Blood. CI runs the Blood package
     tests. Run `pnpm wasm:build` after changing any core source and
     `pnpm wasm:test` for the native tests. `scripts/blood-packages.mjs` packages

@@ -35,9 +35,9 @@ catches the hard violations and unmarked effects.
 ## Processing checks
 
 Image tools run in the browser, so the tests exercise the codecs in Node (see
-`tests/support/image-codecs.ts`) and the browser check below proves the real
+`apps/web/tests/support/image-codecs.ts`) and the browser check below proves the real
 path. For a tool that has a server step, test its handler through
-`tests/apis/*.test.ts` and keep the same browser pass.
+`apps/web/tests/apis/*.test.ts` and keep the same browser pass.
 
 ## UI changes
 

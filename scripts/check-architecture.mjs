@@ -24,7 +24,7 @@ const walk = async (directory) => {
 }
 
 const read = (path) => readFile(join(root, path), "utf8")
-const files = await walk("src")
+const files = await walk("apps/web/src")
 const sourceFiles = files.filter(
   (file) => (file.endsWith(".ts") || file.endsWith(".tsx")) && !file.includes("/libs/wasm/"),
 )
@@ -36,7 +36,10 @@ for (const file of sourceFiles) {
     failures.push(`${file}: construct a Schema.TaggedError instead of a plain Error`)
   }
 
-  if (file.startsWith("src/libs/schemas/") && /^\s*(export\s+)?interface\s+/m.test(content)) {
+  if (
+    file.startsWith("apps/web/src/libs/schemas/") &&
+    /^\s*(export\s+)?interface\s+/m.test(content)
+  ) {
     failures.push(`${file}: schemas must use Effect Schema, not interface declarations`)
   }
 
@@ -48,7 +51,11 @@ for (const file of sourceFiles) {
     failures.push(`${file}: process.ts must stay framework-free`)
   }
 
-  if (file.startsWith("src/routes/") && file.endsWith(".tsx") && !file.endsWith("__root.tsx")) {
+  if (
+    file.startsWith("apps/web/src/routes/") &&
+    file.endsWith(".tsx") &&
+    !file.endsWith("__root.tsx")
+  ) {
     const imports = [...content.matchAll(/from\s+"([^"]+)"/g)].map((match) => match[1])
     const invalid = imports.filter(
       (specifier) => specifier !== "@tanstack/react-router" && !specifier.startsWith("@/features/"),
@@ -82,7 +89,7 @@ for (const file of sourceFiles) {
   }
 
   if (
-    (file.startsWith("src/features/") || file.startsWith("src/components/")) &&
+    (file.startsWith("apps/web/src/features/") || file.startsWith("apps/web/src/components/")) &&
     (file.endsWith(".ts") || file.endsWith(".tsx"))
   ) {
     const lines = content.split("\n")
@@ -106,8 +113,8 @@ for (const file of sourceFiles) {
   }
 }
 
-if (files.some((file) => file.startsWith("src/routes/api/"))) {
-  failures.push("src/routes/api: use createServerFn in src/apis instead")
+if (files.some((file) => file.startsWith("apps/web/src/routes/api/"))) {
+  failures.push("apps/web/src/routes/api: use createServerFn in apps/web/src/apis instead")
 }
 
 const report = (label, items) => {

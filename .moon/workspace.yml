@@ -1,5 +1,6 @@
 projects:
   yohaku: "."
+  web: "apps/web"
   blood-background-removal: "packages/background-removal-core"
   blood-barcode: "packages/barcode-core"
   blood-document: "packages/document-core"
