@@ -119,7 +119,13 @@ ${source}
 
 \`\`\`sh
 npm install ${name}
+pnpm add ${name}
+yarn add ${name}
+bun add ${name}
+vp add ${name}
 \`\`\`
+
+\`vp\` is the Vite+ CLI and delegates to the package manager detected in your project.
 
 \`\`\`js
 import init from "${name}"

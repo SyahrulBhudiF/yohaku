@@ -30,8 +30,14 @@ core's README.
 ## Install
 
 ```sh
+npm install @ryuko4w/qr-core
 pnpm add @ryuko4w/qr-core
+yarn add @ryuko4w/qr-core
+bun add @ryuko4w/qr-core
+vp add @ryuko4w/qr-core
 ```
+
+`vp` is the Vite+ CLI and delegates to the package manager detected in your project.
 
 To install from a local tarball instead, pack the packages and add one:
 
