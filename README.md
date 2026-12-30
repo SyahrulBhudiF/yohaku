@@ -17,6 +17,14 @@ Local files are processed in your browser and are not uploaded or stored. A Clou
 
 Use the same settings across several files and download the successful outputs as a ZIP. The shared batch picker accepts 2 to 100 files, up to 500 MB total, and runs up to two Effect jobs at once. Each tool's per-file limits still apply. Some tools, such as Batch Image Compress, have their own limits. Tools that need a separate edit for each input, such as PDF signing and image cropping, still open one file at a time.
 
+## Blood core libraries
+
+The 14 Blood/WASM cores that power Yohaku are also distributed as standalone **WebAssembly (WASM) libraries**, packaged as scoped npm packages under `@yohaku/*`. Each package contains the generated JavaScript bindings, TypeScript declarations, the `.wasm` binary, a Node.js entry, and its README.
+
+You can build and download them as **`.tgz` npm tarballs** with `pnpm packages:pack`, or publish them to npm with `pnpm packages:publish` or the manual **Packages** workflow. See [packages/README.md](packages/README.md) for the package table, install and usage examples, and publishing instructions. No separate repository is needed.
+
+Packages: `@yohaku/background-removal-core`, `@yohaku/barcode-core`, `@yohaku/document-core`, `@yohaku/gif-core`, `@yohaku/image-pdf-core`, `@yohaku/pdf-image-core`, `@yohaku/pptx-pdf-core`, `@yohaku/qr-core`, `@yohaku/social-media-core`, `@yohaku/tabular-core`, `@yohaku/tiff-core`, `@yohaku/vectorizer-core`, `@yohaku/word-pdf-core`, and `@yohaku/xlsx-pdf-core`.
+
 ## Performance
 
 Median timings from `pnpm bench` in this orb: 2 vCPU Intel Xeon (2.60 GHz), Node.js 26.15. Benchmark files run one at a time so timings do not compete for the two CPUs. Node numbers cover codecs, WASM cores, and feature processes; real devices and files will vary. Raw results are written to `.amp/in/bench-*.json`. Browser results follow the Node tables.
@@ -191,7 +199,7 @@ pnpm packages:publish # Publish Blood core packages to npm
 
 Run one test file with `pnpm test:run tests/path/to/test.test.ts`. Read [AGENTS.md](AGENTS.md) and [.agents/CONTEXT.md](.agents/CONTEXT.md) before making architectural changes. Blood packages live under `packages/`; their generated browser packages are committed under `src/libs/wasm/` so the app build does not require the Blood toolchain.
 
-The Blood cores are also packaged as standalone npm libraries. See [packages/README.md](packages/README.md) for the package list, install and usage examples, tarball packing, and the manual npm publish workflow. A separate repository is not needed; the sources and publishable packages stay in this repository.
+The Blood cores are also packaged as standalone WebAssembly (WASM) npm libraries. See [packages/README.md](packages/README.md) for the package list, install and usage examples, tarball packing, and the manual npm publish workflow. A separate repository is not needed; the sources and publishable packages stay in this repository.
 
 [Formal model coverage](verification/coverage.md) lists the properties Spock checks for each tool. [Implementation contracts](verification/contracts.md) link to the Vitest tests that exercise real code.
 

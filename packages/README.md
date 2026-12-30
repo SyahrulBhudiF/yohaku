@@ -1,8 +1,10 @@
 # Blood core libraries
 
-The 14 Blood/WASM cores live in this repository and can also be installed as
-standalone npm libraries. A separate repository is not needed: the Blood
-sources, native tests, generated wrappers, and npm packaging stay together.
+The 14 Blood/WASM cores live in this repository and can also be distributed as
+standalone **WebAssembly (WASM) libraries** packaged as scoped npm packages.
+They can be installed from npm, or built and downloaded as `.tgz` npm tarballs.
+A separate repository is not needed: the Blood sources, native tests, generated
+wrappers, and npm packaging stay together.
 
 | npm package                       | Source                             | What it does                                        |
 | --------------------------------- | ---------------------------------- | --------------------------------------------------- |
