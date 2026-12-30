@@ -208,7 +208,6 @@ const build = async () => {
   const licenseFile = await findLicense()
   const rootLicense = licenseFile ? (await readJson(join(root, "package.json"))).license : null
 
-  await rm(output, { recursive: true, force: true })
   await mkdir(output, { recursive: true })
 
   const cores = []
@@ -216,6 +215,7 @@ const build = async () => {
   for (const name of names) {
     const core = await loadCore(name, licenseFile, rootLicense)
 
+    await rm(join(output, core.name), { recursive: true, force: true })
     cores.push(core)
     await buildCore(core)
   }
@@ -226,6 +226,7 @@ const build = async () => {
 const pack = async () => {
   const cores = await build()
 
+  await rm(tarballs, { recursive: true, force: true })
   await mkdir(tarballs, { recursive: true })
 
   for (const core of cores) {
