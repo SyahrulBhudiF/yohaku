@@ -307,6 +307,36 @@ const run = async () => {
     ),
   )
 
+  const { compressPdfFile } = await import("/src/features/pdf-compress/process.ts")
+  const imagePdf = await PDFDocument.create()
+  const embeddedImage = await imagePdf.embedPng(source.png)
+  const imagePage = imagePdf.addPage([595, 842])
+
+  imagePage.drawImage(embeddedImage, { x: 40, y: 200, width: 500, height: 333 })
+
+  const imagePdfFile = new File([await imagePdf.save()], "image-benchmark.pdf", {
+    type: "application/pdf",
+  })
+
+  results.push(
+    await measure(
+      "PDF compression",
+      "lossless qpdf · 100-page text PDF",
+      () => compressPdfFile({ file: pdfFile, quality: 100 }),
+      3,
+      1,
+    ),
+  )
+  results.push(
+    await measure(
+      "PDF compression",
+      "image recompression + qpdf · 1 embedded PNG",
+      () => compressPdfFile({ file: imagePdfFile, quality: 80 }),
+      3,
+      1,
+    ),
+  )
+
   window.__browserBenchResult = {
     environment: {
       userAgent: navigator.userAgent,

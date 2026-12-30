@@ -72,23 +72,25 @@ Browser timings run in headless Chrome 159 in the same 2 vCPU orb through `pnpm 
 
 | Operation           | Fixture                                      |  Median |
 | ------------------- | -------------------------------------------- | ------: |
-| Image encode        | 1200 × 800 PNG → WebP, quality 80            |  122 ms |
-| Image encode        | 1200 × 800 PNG → JPEG, quality 80            |  141 ms |
-| Image encode        | 1200 × 800 PNG → AVIF, quality 80            |  206 ms |
-| Image encode        | 1200 × 800 PNG → GIF, quality 80             |   71 ms |
-| Image encode        | 1200 × 800 PNG → TIFF, quality 80            |   56 ms |
-| Static GIF encode   | 1200 × 800 RGBA → GIF                        | 15.4 ms |
-| Images to PDF       | 10 × 1200 × 800 PNG → one PDF                |  347 ms |
+| Image encode        | 1200 × 800 PNG → WebP, quality 80            |  124 ms |
+| Image encode        | 1200 × 800 PNG → JPEG, quality 80            |  139 ms |
+| Image encode        | 1200 × 800 PNG → AVIF, quality 80            |  209 ms |
+| Image encode        | 1200 × 800 PNG → GIF, quality 80             |   70 ms |
+| Image encode        | 1200 × 800 PNG → TIFF, quality 80            |   57 ms |
+| Static GIF encode   | 1200 × 800 RGBA → GIF                        | 13.6 ms |
+| Images to PDF       | 10 × 1200 × 800 PNG → one PDF                |  357 ms |
 | Images to PDF       | 10 × 1200 × 800 JPEG → one PDF (passthrough) |  1.5 ms |
-| SVG tracing         | High · 1024 × 1024 gradient/noise photo      |   94 ms |
-| SVG tracing         | Balanced · 1024 × 1024 gradient/noise photo  | 56.5 ms |
-| SVG tracing         | Line · 1024 × 1024 gradient/noise photo      | 21.3 ms |
-| SVG tracing         | High · 512 × 512 gradient/noise photo        | 31.6 ms |
-| SVG tracing         | High · 512 × 512 transparent graphic         | 10.8 ms |
-| SVG tracing         | High · 512 × 512 flat card                   |  4.2 ms |
-| Codes               | QR code SVG · 128-byte payload               |  0.7 ms |
+| SVG tracing         | High · 1024 × 1024 gradient/noise photo      |   96 ms |
+| SVG tracing         | Balanced · 1024 × 1024 gradient/noise photo  |   60 ms |
+| SVG tracing         | Line · 1024 × 1024 gradient/noise photo      |   23 ms |
+| SVG tracing         | High · 512 × 512 gradient/noise photo        | 30.4 ms |
+| SVG tracing         | High · 512 × 512 transparent graphic         | 10.6 ms |
+| SVG tracing         | High · 512 × 512 flat card                   |  4.1 ms |
+| Codes               | QR code SVG · 128-byte payload               |  0.6 ms |
 | Codes               | Code 128 PNG · Yohaku-2026                   |  0.5 ms |
-| PDF text extraction | 100 pages                                    |  246 ms |
+| PDF text extraction | 100 pages                                    |  241 ms |
+| PDF compression     | Lossless qpdf · 100-page text PDF            |   35 ms |
+| PDF compression     | Image recompression + qpdf · 1 embedded PNG  |  134 ms |
 
 The Node benchmark fixtures live in `tests/**/*.bench.ts`. Run them with `pnpm bench`; results are written under `.amp/in/`. Browser benchmarks need `agent-browser` with Chromium installed; set `BROWSER_BENCH_URL` to reuse an existing dev server instead of starting Vite.
 
