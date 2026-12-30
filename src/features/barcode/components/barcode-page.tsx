@@ -194,7 +194,7 @@ export function BarcodePage() {
                     className="mx-auto max-h-40 w-full object-contain"
                   />
                 </div>
-                <p className="text-sm">
+                <p className="text-sm break-all">
                   {id ? "Isi barcode:" : "Encoded value:"}{" "}
                   <span className="font-mono text-on-surface">{generate.data.text}</span>
                 </p>
