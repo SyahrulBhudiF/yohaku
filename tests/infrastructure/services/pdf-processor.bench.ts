@@ -16,26 +16,8 @@ const run = (images: ReadonlyArray<PdfImageInput>, pageSize: ImagePdfPageSize) =
     ),
   )
 
-const options = (name: string) => ({
-  time: 1_000,
-  warmupTime: 0,
-  iterations: 3,
-  writeResult: `.amp/in/bench-pdf-${name}.json`,
-})
-
-const compressionOptions = {
-  time: 500,
-  warmupTime: 100,
-  iterations: 3,
-  writeResult: ".amp/in/bench-pdf-compress-a.json",
-}
-
-const qpdfFeatureOptions = (name: string) => ({
-  time: 1_000,
-  warmupTime: 100,
-  iterations: 3,
-  writeResult: `.amp/in/bench-pdf-${name}.json`,
-})
+const result = (name: string) => ({ writeResult: `.amp/in/bench-pdf-${name}.json` })
+const runOptions = { time: 500, warmupTime: 0, warmupIterations: 1, iterations: 3 }
 
 const IMAGE_COUNT = 10
 const PDF_PAGE_COUNT = 50
@@ -94,21 +76,22 @@ beforeAll(async () => {
 test("compresses a representative PDF", { timeout: 240_000 }, async ({ bench }) => {
   const file = await fixtureFile("a.pdf")
 
-  await bench("qpdf lossless compression", compressionOptions, () =>
+  await bench("qpdf lossless compression", result("compress-a"), () =>
     Effect.runPromise(
       Effect.provide(
         Effect.flatMap(PdfProcessor, (processor) => processor.compress(file)),
         PdfProcessor.layer,
       ),
     ),
-  ).run()
+  ).run(runOptions)
 })
 
 test("writes ten images into a PDF", { timeout: 240_000 }, async ({ bench }) => {
   await bench.compare(
-    bench("10 png · fit", options("png-fit"), () => run(pngs, "fit")),
-    bench("10 png · a4", options("png-a4"), () => run(pngs, "a4")),
-    bench("10 jpeg · fit", options("jpeg-fit"), () => run(jpegs, "fit")),
+    bench("10 png · fit", result("png-fit"), () => run(pngs, "fit")),
+    bench("10 png · a4", result("png-a4"), () => run(pngs, "a4")),
+    bench("10 jpeg · fit", result("jpeg-fit"), () => run(jpegs, "fit")),
+    runOptions,
   )
 })
 
@@ -118,32 +101,32 @@ test("reorganizes and rotates fifty PDF pages", { timeout: 240_000 }, async ({ b
     rotation: (index === 0 ? 90 : 0) as 0 | 90,
   }))
 
-  await bench("qpdf reorder 50 pages + rotate one", qpdfFeatureOptions("reorganize-50-pages"), () =>
+  await bench("qpdf reorder 50 pages + rotate one", result("reorganize-50-pages"), () =>
     Effect.runPromise(
       Effect.provide(
         Effect.flatMap(PdfProcessor, (processor) => processor.reorganizePages(multiPagePdf, pages)),
         PdfProcessor.layer,
       ),
     ),
-  ).run()
+  ).run(runOptions)
 })
 
 test("protects and unlocks a fifty-page PDF", { timeout: 240_000 }, async ({ bench }) => {
-  await bench("qpdf AES-256 protect 50 pages", qpdfFeatureOptions("protect-50-pages"), () =>
+  await bench("qpdf AES-256 protect 50 pages", result("protect-50-pages"), () =>
     Effect.runPromise(
       Effect.provide(
         Effect.flatMap(PdfProcessor, (processor) => processor.protect(multiPagePdf, PDF_PASSWORD)),
         PdfProcessor.layer,
       ),
     ),
-  ).run()
+  ).run(runOptions)
 
-  await bench("qpdf AES-256 unlock 50 pages", qpdfFeatureOptions("unlock-50-pages"), () =>
+  await bench("qpdf AES-256 unlock 50 pages", result("unlock-50-pages"), () =>
     Effect.runPromise(
       Effect.provide(
         Effect.flatMap(PdfProcessor, (processor) => processor.unlock(protectedPdf, PDF_PASSWORD)),
         PdfProcessor.layer,
       ),
     ),
-  ).run()
+  ).run(runOptions)
 })

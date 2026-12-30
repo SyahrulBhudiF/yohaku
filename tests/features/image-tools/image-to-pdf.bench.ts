@@ -7,12 +7,8 @@ import { initImagePdf } from "../../support/image-pdf"
 
 const IMAGE_COUNT = 10
 
-const options = (name: string) => ({
-  time: 2_000,
-  warmupTime: 0,
-  iterations: 3,
-  writeResult: `.amp/in/bench-image-pdf-${name}.json`,
-})
+const result = (name: string) => ({ writeResult: `.amp/in/bench-image-pdf-${name}.json` })
+const runOptions = { time: 500, warmupTime: 0, warmupIterations: 1, iterations: 3 }
 
 const entry = (file: File, index: number): ImagePdfFileEntry => ({
   id: `${index}`,
@@ -48,11 +44,12 @@ beforeAll(async () => {
 
 test("builds PDFs from ten images", { timeout: 240_000 }, async ({ bench }) => {
   await bench.compare(
-    bench("10 png · one PDF", options("png"), () =>
+    bench("10 png · one PDF", result("png"), () =>
       processImagesToPdf({ files: pngFiles, mode: "one", pageSize: "fit", quality: 90 }),
     ),
-    bench("10 jpeg · one PDF", options("jpeg"), () =>
+    bench("10 jpeg · one PDF", result("jpeg"), () =>
       processImagesToPdf({ files: jpegFiles, mode: "one", pageSize: "fit", quality: 90 }),
     ),
+    runOptions,
   )
 })

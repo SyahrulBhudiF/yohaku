@@ -19,39 +19,73 @@ Use the same settings across several files and download the successful outputs a
 
 ## Performance
 
-Median timings from `pnpm bench` in this orb: 2 vCPU Intel Xeon (2.60 GHz), Node.js 26.15. Benchmark files run one at a time so timings do not compete for the two CPUs. These are Node codec and core benchmarks; real devices and files will vary. Raw results are written to `.amp/in/bench-*.json`. Browser results follow the Node tables.
+Median timings from `pnpm bench` in this orb: 2 vCPU Intel Xeon (2.60 GHz), Node.js 26.15. Benchmark files run one at a time so timings do not compete for the two CPUs. Node numbers cover codecs, WASM cores, and feature processes; real devices and files will vary. Raw results are written to `.amp/in/bench-*.json`. Browser results follow the Node tables.
 
-### Images and PDF
+### Images and PDF (Node)
 
 | Operation             | Fixture                                      |         Median |
 | --------------------- | -------------------------------------------- | -------------: |
-| Image encode          | 1200 × 800 PNG → WebP, quality 80            |         126 ms |
-| Image encode          | 1200 × 800 PNG → JPEG, quality 80            |         237 ms |
+| Image encode          | 1200 × 800 PNG → WebP, quality 80            |         108 ms |
+| Image encode          | 1200 × 800 PNG → JPEG, quality 80            |         205 ms |
 | Image encode          | 1200 × 800 PNG → AVIF, quality 80            |         241 ms |
-| Image encode          | 1200 × 800 PNG → GIF, quality 80             |          37 ms |
-| Image encode          | 1200 × 800 PNG → TIFF, quality 80            |          26 ms |
-| HEIC decode           | `sample.heic` via `ts-heic`                  |         3.0 ms |
-| HEIC decode           | `sample.heic` via `heif-js`                  |         1.7 ms |
+| Image encode          | 1200 × 800 PNG → GIF, quality 80             |        42.8 ms |
+| Image encode          | 1200 × 800 PNG → TIFF, quality 80            |        27.9 ms |
+| HEIC decode           | `sample.heic` via `ts-heic` / `heif-js`      |   2.9 / 1.8 ms |
+| Image resize          | 2400 × 1600 bilinear → 1200 × 800            |        33.2 ms |
+| Image downscale       | 2400 × 1600 area → 600 × 400                 |        20.9 ms |
+| Image resize          | 1200 × 800 PNG → 600 × 400 WebP              |        55.4 ms |
+| Image compress        | 1200 × 800 PNG, quality 80                   |         158 ms |
+| Metadata cleaner      | JPEG comment segment / PNG tEXt chunk        |  0.63 / 2.7 ms |
+| Favicon generator     | 1024 × 1024 PNG → 6 icons + ZIP              |        92.8 ms |
 | Images to PDF         | 10 × 1200 × 800 PNG → one PDF                |         236 ms |
-| Images to PDF         | 10 × 1200 × 800 JPEG → one PDF (passthrough) |         8.9 ms |
-| PDF page organization | Reorder 50 pages and rotate one              |        18.6 ms |
-| PDF protection        | AES-256 protect / unlock 50 pages            | 21.6 / 22.9 ms |
-| PDF compression       | Representative PDF, lossless qpdf            |        13.8 ms |
+| Images to PDF         | 10 × 1200 × 800 JPEG → one PDF (passthrough) |         9.9 ms |
+| PDF merge             | 75 pages from two PDFs                       |        10.4 ms |
+| PDF split             | 50 pages into 10 chunks / 50 single pages    |   9.9 / 9.4 ms |
+| PDF extract           | 10 of 50 pages                               |         4.9 ms |
+| PDF page organization | Reorder 50 pages and rotate one              |        19.9 ms |
+| PDF protection        | AES-256 protect / unlock 50 pages            | 21.6 / 22.1 ms |
+| PDF page numbers      | 50 pages                                     |        17.1 ms |
+| PDF watermark         | Tiled text, 50 pages                         |        48.5 ms |
+| PDF form fill         | 50 text fields                               |        30.8 ms |
+| PDF form flatten      | 50 text fields                               |        15.6 ms |
+| PDF signing           | 5 pages of a 50-page PDF                     |         7.3 ms |
+| PDF compression       | Representative PDF, lossless qpdf            |        15.7 ms |
 
-PDF image encoding baseline: encoding 50 A4 pages at 300 DPI takes 3.0 s for PNG (9.6 MB) and 26.9 s for JPEG (9.0 MB) through the WASM codec path. PDF to image uses the native canvas encoder for PNG and JPEG; WebP, AVIF, GIF, and TIFF use the WASM path.
+PDF image encoding baseline: encoding 50 A4 pages at 300 DPI takes 2.9 s for PNG (9.6 MB) and 26.0 s for JPEG (9.0 MB) through the WASM codec path. PDF to image uses the native canvas encoder for PNG and JPEG; WebP, AVIF, GIF, and TIFF use the WASM path.
 
-### Documents
+### Documents and data (Node)
 
-| Operation           | Fixture             |  Median |
-| ------------------- | ------------------- | ------: |
-| PDF text extraction | 10 pages            | 26.5 ms |
-| PDF text extraction | 100 pages           |  198 ms |
-| PDF to Word         | 10 pages → DOCX     | 30.3 ms |
-| PDF to Word         | 100 pages → DOCX    |  249 ms |
-| PDF to Excel        | 10 pages → XLSX     | 23.0 ms |
-| PDF to Excel        | 100 pages → XLSX    |  214 ms |
-| Word to PDF         | 10-page DOCX → PDF  |  5.5 ms |
-| Word to PDF         | 100-page DOCX → PDF |  137 ms |
+| Operation           | Fixture                     |        Median |
+| ------------------- | --------------------------- | ------------: |
+| PDF text extraction | 10 pages / 100 pages        | 24.4 / 225 ms |
+| PDF to Word         | 10 pages / 100 pages → DOCX | 33.8 / 256 ms |
+| PDF to Excel        | 10 pages / 100 pages → XLSX | 24.0 / 209 ms |
+| PDF to Markdown     | 20 pages                    |       41.5 ms |
+| Word to PDF         | 10-page / 100-page DOCX     |  4.7 / 133 ms |
+| Markdown to Word    | 60 sections → DOCX          |       26.7 ms |
+| Markdown to PDF     | 60 sections → PDF           |       66.7 ms |
+| Word to Markdown    | 60 sections → Markdown      |       15.9 ms |
+| Word to PDF         | 60 sections → PDF           |       34.1 ms |
+| PowerPoint to PDF   | 3 slides (process)          |        2.7 ms |
+| PowerPoint to PDF   | 30 slides (core)            |        6.4 ms |
+| Excel to PDF        | 2-sheet fixture (process)   |       0.10 ms |
+| Excel to PDF        | 2000-row workbook (core)    |       11.7 ms |
+| CSV to Excel        | 2000 rows                   |       11.3 ms |
+| Excel to CSV        | 2000 rows                   |        8.3 ms |
+| JSON to CSV         | 2000 rows                   |        8.4 ms |
+| CSV to JSON         | 2000 rows                   |        4.7 ms |
+
+### Blood cores (Node)
+
+| Operation            | Fixture                                |                Median |
+| -------------------- | -------------------------------------- | --------------------: |
+| GIF encode           | Static 1200 × 800 / 10-frame 480 × 270 |        15.6 / 30.6 ms |
+| GIF decode           | 10-frame animated GIF                  |               12.7 ms |
+| TIFF encode / decode | 1200 × 800                             |          1.9 / 3.8 ms |
+| QR code              | SVG / PNG / scan                       |   0.53 / 2.4 / 2.4 ms |
+| Code 128             | SVG / PNG / scan                       | 0.01 / 0.33 / 0.23 ms |
+| DOCX to Markdown     | 120 sections                           |               0.92 ms |
+| Background removal   | 512 × 512 studio image                 |                1.5 ms |
 
 ### SVG tracing
 
@@ -59,40 +93,80 @@ SVG tracing timings are median WASM calls on the same machine. The fixtures are 
 
 | Preset   | Fixture                          | Median |
 | -------- | -------------------------------- | -----: |
-| High     | 1024 × 1024 gradient/noise photo |  90 ms |
+| High     | 1024 × 1024 gradient/noise photo |  89 ms |
 | Balanced | 1024 × 1024 gradient/noise photo |  54 ms |
-| Line     | 1024 × 1024 gradient/noise photo |  24 ms |
+| Line     | 1024 × 1024 gradient/noise photo |  21 ms |
 | High     | 512 × 512 gradient/noise photo   |  31 ms |
-| High     | 512 × 512 transparent graphic    |  12 ms |
+| High     | 512 × 512 transparent graphic    |  11 ms |
 | High     | 512 × 512 flat card              | 4.2 ms |
 
 ### Browser
 
-Browser timings run in headless Chrome 159 in the same 2 vCPU orb through `pnpm bench:browser`. The script starts a temporary Vite dev server, exercises the browser worker and WASM paths, and writes `.amp/in/bench-browser.json`.
+Browser timings run in headless Chrome 159 in the same 2 vCPU orb through `pnpm bench:browser`. The script starts a temporary Vite dev server, exercises the browser worker and WASM paths, and writes `.amp/in/bench-browser.json`. Browser scan and PDF form timings include worker startup where the process creates a worker per request. Media timings reuse the worker started during warmup.
 
-| Operation           | Fixture                                      |  Median |
-| ------------------- | -------------------------------------------- | ------: |
-| Image encode        | 1200 × 800 PNG → WebP, quality 80            |  124 ms |
-| Image encode        | 1200 × 800 PNG → JPEG, quality 80            |  139 ms |
-| Image encode        | 1200 × 800 PNG → AVIF, quality 80            |  209 ms |
-| Image encode        | 1200 × 800 PNG → GIF, quality 80             |   70 ms |
-| Image encode        | 1200 × 800 PNG → TIFF, quality 80            |   57 ms |
-| Static GIF encode   | 1200 × 800 RGBA → GIF                        | 13.6 ms |
-| Images to PDF       | 10 × 1200 × 800 PNG → one PDF                |  357 ms |
-| Images to PDF       | 10 × 1200 × 800 JPEG → one PDF (passthrough) |  1.5 ms |
-| SVG tracing         | High · 1024 × 1024 gradient/noise photo      |   96 ms |
-| SVG tracing         | Balanced · 1024 × 1024 gradient/noise photo  |   60 ms |
-| SVG tracing         | Line · 1024 × 1024 gradient/noise photo      |   23 ms |
-| SVG tracing         | High · 512 × 512 gradient/noise photo        | 30.4 ms |
-| SVG tracing         | High · 512 × 512 transparent graphic         | 10.6 ms |
-| SVG tracing         | High · 512 × 512 flat card                   |  4.1 ms |
-| Codes               | QR code SVG · 128-byte payload               |  0.6 ms |
-| Codes               | Code 128 PNG · Yohaku-2026                   |  0.5 ms |
-| PDF text extraction | 100 pages                                    |  241 ms |
-| PDF compression     | Lossless qpdf · 100-page text PDF            |   35 ms |
-| PDF compression     | Image recompression + qpdf · 1 embedded PNG  |  134 ms |
+#### Images and codes
 
-The Node benchmark fixtures live in `tests/**/*.bench.ts`. Run them with `pnpm bench`; results are written under `.amp/in/`. Browser benchmarks need `agent-browser` with Chromium installed; set `BROWSER_BENCH_URL` to reuse an existing dev server instead of starting Vite.
+| Operation         | Fixture                                      |                Median |
+| ----------------- | -------------------------------------------- | --------------------: |
+| Image encode      | 1200 × 800 PNG → WebP, quality 80            |                117 ms |
+| Image encode      | 1200 × 800 PNG → JPEG, quality 80            |                142 ms |
+| Image encode      | 1200 × 800 PNG → AVIF, quality 80            |                203 ms |
+| Image encode      | 1200 × 800 PNG → GIF, quality 80             |               69.1 ms |
+| Image encode      | 1200 × 800 PNG → TIFF, quality 80            |               52.5 ms |
+| Image encode      | HEIC → JPEG, `sample.heic`                   |                7.1 ms |
+| Static GIF encode | 1200 × 800 RGBA → GIF                        |               16.1 ms |
+| Image tools       | Convert PNG → WebP / compress PNG            |          120 / 781 ms |
+| Image tools       | Resize 1200 × 800 PNG → 600 × 400 WebP       |               73.6 ms |
+| Metadata cleaner  | JPEG comment / PNG tEXt chunk                |          1.2 / 6.1 ms |
+| Favicon generator | 1200 × 800 PNG → 6 icons + ZIP               |                153 ms |
+| Image watermark   | Tiled text, 1200 × 800 PNG → JPEG            |                258 ms |
+| SVG to image      | 1024 × 1024 → PNG                            |                 35 ms |
+| Remove background | 512 × 512 studio PNG                         |               11.6 ms |
+| Images to PDF     | 10 × 1200 × 800 PNG → one PDF                |                341 ms |
+| Images to PDF     | 10 × 1200 × 800 JPEG → one PDF (passthrough) |                1.6 ms |
+| SVG tracing       | High / Balanced / Line, 1024 × 1024 photo    | 90.7 / 55.1 / 22.6 ms |
+| SVG tracing       | High, 512 × 512 photo / transparent / card   |  32.3 / 10.8 / 4.2 ms |
+| QR code           | SVG generate / scan                          |          0.7 / 217 ms |
+| Code 128          | PNG generate / scan                          |          0.5 / 197 ms |
+
+#### PDF and documents
+
+| Operation             | Fixture                                 |             Median |
+| --------------------- | --------------------------------------- | -----------------: |
+| PDF text extraction   | 100 pages                               |             241 ms |
+| PDF merge             | 75 pages from two PDFs                  |            16.1 ms |
+| PDF split             | 50 pages into 10 chunks / single pages  |     13.3 / 27.8 ms |
+| PDF extract           | 10 of 50 pages                          |             7.5 ms |
+| PDF page organization | Reorder 50 pages and rotate one         |            12.1 ms |
+| PDF protection        | AES-256 protect / unlock 50 pages       |     21.3 / 23.7 ms |
+| PDF page numbers      | 50 pages                                |            15.0 ms |
+| PDF watermark         | Tiled text, 50 pages                    |            37.3 ms |
+| PDF forms             | Inspect / fill / flatten 25 fields      | 248 / 291 / 275 ms |
+| PDF signing           | 5 pages of a 50-page PDF                |             5.8 ms |
+| PDF to image          | 5 pages at 150 DPI → PNG / JPEG         |       106 / 115 ms |
+| PDF compression       | Lossless 100-page / image recompression |      35.4 / 129 ms |
+| PDF to Word           | 20 pages → DOCX                         |             165 ms |
+| PDF to Excel          | 20 pages → XLSX                         |             161 ms |
+| PDF to Markdown       | 20 pages                                |             155 ms |
+| Markdown to Word      | 60 sections → DOCX                      |            20.4 ms |
+| Markdown to PDF       | 60 sections → PDF                       |            64.4 ms |
+| Word to Markdown      | 60 sections → Markdown                  |            17.3 ms |
+| Word to PDF           | 60 sections → PDF                       |            37.6 ms |
+| PowerPoint to PDF     | 30 slides                               |            18.2 ms |
+| Excel to PDF          | 2-sheet fixture / 2000-row workbook     |      1.2 / 13.8 ms |
+| CSV to Excel          | 2000 rows                               |            11.7 ms |
+| Excel to CSV          | 2000 rows                               |            11.4 ms |
+| JSON to CSV           | 2000 rows                               |            11.6 ms |
+| CSV to JSON           | 2000 rows                               |             6.5 ms |
+
+#### Media
+
+| Operation    | Fixture                   |  Median |
+| ------------ | ------------------------- | ------: |
+| Video to GIF | 1.5 s clip, 240 px, 8 fps |  7.8 ms |
+| Video to MP3 | 0.5 s tone clip           | 76.6 ms |
+
+OCR (which downloads the PaddleOCR model) and the social media downloader (which needs network access) are not part of the benchmark suite. The Node benchmark fixtures live in `tests/**/*.bench.ts`. Run them with `pnpm bench`; results are written under `.amp/in/`. Browser benchmarks need `agent-browser` with Chromium installed; set `BROWSER_BENCH_URL` to reuse an existing dev server instead of starting Vite.
 
 ## Development
 

@@ -11,16 +11,13 @@ const fixture = process.env.HEIC_BENCH_FIXTURE
   : new URL("../../../support/fixtures/sample.heic", import.meta.url)
 const bytes = new Uint8Array(readFileSync(fixture))
 
-const options = (name: string) => ({
-  time: 5_000,
-  warmupTime: 0,
-  iterations: 1,
-  writeResult: `.amp/in/bench-heic-${name}.json`,
-})
+const result = (name: string) => ({ writeResult: `.amp/in/bench-heic-${name}.json` })
+const runOptions = { time: 500, warmupTime: 0, warmupIterations: 1, iterations: 3 }
 
 test("decodes HEIC", { timeout: 240_000 }, async ({ bench }) => {
   await bench.compare(
-    bench("ts-heic", options("ts-heic"), () => decodeHeic(bytes)),
-    bench("heif-js", options("heif-js"), () => decodeHeif(bytes)),
+    bench("ts-heic", result("ts-heic"), () => decodeHeic(bytes)),
+    bench("heif-js", result("heif-js"), () => decodeHeif(bytes)),
+    runOptions,
   )
 })

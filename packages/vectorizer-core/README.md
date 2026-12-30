@@ -22,11 +22,11 @@ Node.js 26.15, tracing synthetic fixtures defined in
 
 | Preset   | Fixture                          | Median |
 | -------- | -------------------------------- | -----: |
-| High     | 1024 × 1024 gradient/noise photo |  90 ms |
+| High     | 1024 × 1024 gradient/noise photo |  89 ms |
 | Balanced | 1024 × 1024 gradient/noise photo |  54 ms |
-| Line     | 1024 × 1024 gradient/noise photo |  24 ms |
+| Line     | 1024 × 1024 gradient/noise photo |  21 ms |
 | High     | 512 × 512 gradient/noise photo   |  31 ms |
-| High     | 512 × 512 transparent graphic    |  12 ms |
+| High     | 512 × 512 transparent graphic    |  11 ms |
 | High     | 512 × 512 flat card              | 4.2 ms |
 
 Build the browser package with `pnpm wasm:build`; run the tests with

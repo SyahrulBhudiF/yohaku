@@ -15,6 +15,17 @@ const config = defineConfig({
   },
   preview: { headers: assetHeaders },
   optimizeDeps: {
+    include: [
+      "@mediabunny/mp3-encoder",
+      "@mssio/qpdf-wasm",
+      "docx",
+      "dompurify",
+      "effect",
+      "fflate",
+      "mediabunny",
+      "pdf-lib",
+      "pdfjs-dist",
+    ],
     exclude: ["@jsquash/avif", "@jsquash/jpeg", "@jsquash/png", "@jsquash/webp"],
   },
   plugins: [devtools(), tailwindcss(), tanstackStart(), viteReact()],

@@ -11,6 +11,7 @@ const wasmPath = new URL(
 )
 const PAGE_COUNTS = [10, 100]
 const files = new Map<number, Uint8Array>()
+const runOptions = { time: 500, warmupTime: 0, warmupIterations: 1, iterations: 3 }
 
 initSync({ module: readFileSync(wasmPath) })
 
@@ -43,6 +44,6 @@ for (const pageCount of PAGE_COUNTS) {
       `jubarte Blood/WASM → PDF · ${pageCount} pages · ${bytes.byteLength} bytes`,
       { writeResult: `.amp/in/bench-word-pdf-${pageCount}.json` },
       () => convert_docx_to_pdf(bytes),
-    ).run()
+    ).run(runOptions)
   })
 }

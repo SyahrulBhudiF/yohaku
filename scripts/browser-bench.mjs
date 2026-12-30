@@ -71,9 +71,12 @@ try {
   })()`
 
   run(["open", `${baseUrl}/`])
-  run(["eval", "import('/scripts/browser-bench-runner.mjs')"])
+  run([
+    "eval",
+    "import('/scripts/browser-bench-runner.mjs').catch((cause) => { window.__browserBenchError = cause instanceof Error ? `${cause.message}\\n${cause.stack ?? ''}` : String(cause); })",
+  ])
 
-  const deadline = Date.now() + 180_000
+  const deadline = Date.now() + 600_000
   let result = null
 
   while (Date.now() < deadline) {

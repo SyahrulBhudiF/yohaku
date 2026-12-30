@@ -29,6 +29,7 @@ const positionedRows = async (bytes: Uint8Array) => {
 
 const PAGE_COUNTS = [10, 100]
 const files = new Map<number, Uint8Array>()
+const runOptions = { time: 500, warmupTime: 0, warmupIterations: 1, iterations: 3 }
 
 beforeAll(async () => {
   initTabularCore()
@@ -64,18 +65,18 @@ for (const pageCount of PAGE_COUNTS) {
       `pdfjs text extraction · ${pageCount} pages · ${bytes.byteLength} bytes`,
       { writeResult: `.amp/in/bench-pdf-text-${pageCount}.json` },
       () => extractPdfText(bytes),
-    ).run()
+    ).run(runOptions)
 
     await bench(
       `pdfjs → docx · ${pageCount} pages · ${bytes.byteLength} bytes`,
       { writeResult: `.amp/in/bench-pdf-docx-${pageCount}.json` },
       async () => createWordBlob(await positionedRows(bytes)),
-    ).run()
+    ).run(runOptions)
 
     await bench(
       `pdfjs → xlsx · ${pageCount} pages · ${bytes.byteLength} bytes`,
       { writeResult: `.amp/in/bench-pdf-xlsx-${pageCount}.json` },
       async () => createExcelBlob(await positionedRows(bytes)),
-    ).run()
+    ).run(runOptions)
   })
 }

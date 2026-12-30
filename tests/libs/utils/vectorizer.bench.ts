@@ -71,12 +71,8 @@ const makeFlatCard = (width: number, height: number) => {
   return pixels
 }
 
-const options = (name: string) => ({
-  time: 1_000,
-  warmupTime: 0,
-  iterations: 3,
-  writeResult: `.amp/in/bench-vectorizer-${name}.json`,
-})
+const result = (name: string) => ({ writeResult: `.amp/in/bench-vectorizer-${name}.json` })
+const runOptions = { time: 500, warmupTime: 0, warmupIterations: 1, iterations: 3 }
 
 const photo512 = makePhoto(512, 512)
 const photo1024 = makePhoto(1024, 1024)
@@ -85,22 +81,22 @@ const flatCard512 = makeFlatCard(512, 512)
 
 test("traces 1024 x 1024 photo presets", { timeout: 120_000 }, async ({ bench }) => {
   await bench.compare(
-    bench("high", options("photo-1024-high"), () => vectorizeRgba(photo1024, 1024, 1024, "high")),
-    bench("balanced", options("photo-1024-balanced"), () =>
+    bench("high", result("photo-1024-high"), () => vectorizeRgba(photo1024, 1024, 1024, "high")),
+    bench("balanced", result("photo-1024-balanced"), () =>
       vectorizeRgba(photo1024, 1024, 1024, "balanced"),
     ),
-    bench("line", options("photo-1024-line"), () => vectorizeRgba(photo1024, 1024, 1024, "line")),
+    bench("line", result("photo-1024-line"), () => vectorizeRgba(photo1024, 1024, 1024, "line")),
+    runOptions,
   )
 })
 
 test("traces 512 x 512 fixtures at High", { timeout: 120_000 }, async ({ bench }) => {
   await bench.compare(
-    bench("photo", options("photo-512-high"), () => vectorizeRgba(photo512, 512, 512, "high")),
-    bench("transparent", options("transparent-512-high"), () =>
+    bench("photo", result("photo-512-high"), () => vectorizeRgba(photo512, 512, 512, "high")),
+    bench("transparent", result("transparent-512-high"), () =>
       vectorizeRgba(transparent512, 512, 512, "high"),
     ),
-    bench("flat card", options("card-512-high"), () =>
-      vectorizeRgba(flatCard512, 512, 512, "high"),
-    ),
+    bench("flat card", result("card-512-high"), () => vectorizeRgba(flatCard512, 512, 512, "high")),
+    runOptions,
   )
 })
