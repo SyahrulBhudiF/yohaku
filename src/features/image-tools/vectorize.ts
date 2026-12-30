@@ -43,7 +43,7 @@ export const vectorizeImageProgram = Effect.fn("ImageTool.vectorize")(function* 
 
   if (size.width * size.height > MAX_IMAGE_PIXELS) {
     return yield* new ImageProcessingError({
-      message: "Use an image under 24 megapixels for SVG tracing.",
+      message: `Use an image under ${MAX_IMAGE_PIXELS / 1_000_000} megapixels for SVG tracing.`,
     })
   }
 

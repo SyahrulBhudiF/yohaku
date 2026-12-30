@@ -2,7 +2,7 @@ import { Schema } from "effect"
 
 export const MAX_BARCODE_VALUE_CHARS = 128
 export const MAX_BARCODE_IMAGE_BYTES = 100 * 1024 * 1024
-export const MAX_BARCODE_IMAGE_PIXELS = 24_000_000
+export const MAX_BARCODE_IMAGE_PIXELS = 50_000_000
 
 export const BarcodeFormatSchema = Schema.Literals(["code128", "ean13", "upca"])
 export type BarcodeFormat = typeof BarcodeFormatSchema.Type

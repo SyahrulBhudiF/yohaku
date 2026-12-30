@@ -2,7 +2,7 @@ import { Schema } from "effect"
 
 export const MAX_SVG_BYTES = 25 * 1024 * 1024
 export const MAX_SVG_SIDE = 4096
-export const MAX_SVG_PIXELS = 24_000_000
+export const MAX_SVG_PIXELS = 50_000_000
 
 export const SvgOutputFormatSchema = Schema.Literals(["png", "webp"])
 export type SvgOutputFormat = typeof SvgOutputFormatSchema.Type

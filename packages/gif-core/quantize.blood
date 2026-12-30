@@ -2,8 +2,8 @@ namespace gif_core;
 
 pub const MAX_GIF_SIDE: u64 = 480
 pub const MAX_GIF_PIXELS: u64 = 230_400
-pub const MAX_IMAGE_GIF_SIDE: u64 = 8_192
-pub const MAX_IMAGE_GIF_PIXELS: u64 = 24_000_000
+pub const MAX_IMAGE_GIF_SIDE: u64 = 16_384
+pub const MAX_IMAGE_GIF_PIXELS: u64 = 50_000_000
 pub const MAX_GIF_COLORS: u64 = 256
 pub const MIN_GIF_COLORS: u64 = 2
 pub const DEFAULT_GIF_COLORS: u64 = 128
@@ -36,21 +36,21 @@ priv const F_B: u64 = 3
 priv const F_2: u64 = 4
 priv const CLEAR_BOX_LIMIT: u64 = 4096
 
-/// Interleaved histogram cell. Weight and channel sums stay within i32 for the
-/// 24,000,000-pixel image limit; the squared-term sum needs i64.
+/// Interleaved histogram cell. Channel sums need i64 at the 50,000,000-pixel
+/// image limit; the squared-term sum also needs i64.
 @derive(Copy)
 priv struct HistBin {
-    v: [i32; 4]
+    v: [i64; 4]
     m2: i64
 }
 
 priv fn zero_bin() -> HistBin {
-    HistBin { v: [0i32; 4], m2: 0i64 }
+    HistBin { v: [0i64; 4], m2: 0i64 }
 }
 
 @inline(always)
 priv fn bin_field(b: HistBin, field: u64) -> i64 {
-    if field == F_2 { b.m2 } else { b.v[field].to_i64() }
+    if field == F_2 { b.m2 } else { b.v[field] }
 }
 
 @derive(Copy)
@@ -117,7 +117,7 @@ pub fn WuQuantizer.add_rgb(mut q: WuQuantizer, r: u8, g: u8, b: u8) {
     let bi: i64 = b.to_i64()
 
     let current = q.bins[index].v[F_WT]
-    if current == 0i32 {
+    if current == 0i64 {
         if ir < q.min_r { q.min_r = ir }
         if ir > q.max_r { q.max_r = ir }
         if ig < q.min_g { q.min_g = ig }
@@ -125,10 +125,10 @@ pub fn WuQuantizer.add_rgb(mut q: WuQuantizer, r: u8, g: u8, b: u8) {
         if ib < q.min_b { q.min_b = ib }
         if ib > q.max_b { q.max_b = ib }
     }
-    q.bins[index].v[F_WT] = current + 1i32
-    q.bins[index].v[F_R] += ri.to_i32()
-    q.bins[index].v[F_G] += gi.to_i32()
-    q.bins[index].v[F_B] += bi.to_i32()
+    q.bins[index].v[F_WT] = current + 1i64
+    q.bins[index].v[F_R] += ri
+    q.bins[index].v[F_G] += gi
+    q.bins[index].v[F_B] += bi
     q.bins[index].m2 += ri * ri + gi * gi + bi * bi
 }
 
@@ -236,9 +236,9 @@ pub fn WuQuantizer.collect_histogram(
             let ri: i64 = r.to_i64()
             let gi: i64 = g.to_i64()
             let bi: i64 = b.to_i64()
-            let current: i32 = bins[index].v[F_WT]
+            let current: i64 = bins[index].v[F_WT]
 
-            if current == 0i32 {
+            if current == 0i64 {
                 if ir < min_r { min_r = ir }
                 if ir > max_r { max_r = ir }
                 if ig < min_g { min_g = ig }
@@ -247,10 +247,10 @@ pub fn WuQuantizer.collect_histogram(
                 if ib > max_b { max_b = ib }
             }
 
-            bins[index].v[F_WT] = current + 1i32
-            bins[index].v[F_R] += ri.to_i32()
-            bins[index].v[F_G] += gi.to_i32()
-            bins[index].v[F_B] += bi.to_i32()
+            bins[index].v[F_WT] = current + 1i64
+            bins[index].v[F_R] += ri
+            bins[index].v[F_G] += gi
+            bins[index].v[F_B] += bi
             bins[index].m2 += ri * ri + gi * gi + bi * bi
             src += 4u64
             dst += 3u64
@@ -670,10 +670,10 @@ priv fn build_moments(mut q: WuQuantizer)
     && q.min_g >= 1u64 && q.min_g <= SIDE && q.max_g < SIDE
     && q.min_b >= 1u64 && q.min_b <= SIDE && q.max_b < SIDE
 {
-    let area_wt: [i32; 33] = [0i32; 33]
-    let area_r: [i32; 33] = [0i32; 33]
-    let area_g: [i32; 33] = [0i32; 33]
-    let area_b: [i32; 33] = [0i32; 33]
+    let area_wt: [i64; 33] = [0i64; 33]
+    let area_r: [i64; 33] = [0i64; 33]
+    let area_g: [i64; 33] = [0i64; 33]
+    let area_b: [i64; 33] = [0i64; 33]
     let area_2: [i64; 33] = [0i64; 33]
     let min_r = q.min_r
     let max_r = q.max_r
@@ -687,10 +687,10 @@ priv fn build_moments(mut q: WuQuantizer)
     while r <= max_r {
         let i: u64 = min_b
         while i <= max_b {
-            area_wt[i] = 0i32
-            area_r[i] = 0i32
-            area_g[i] = 0i32
-            area_b[i] = 0i32
+            area_wt[i] = 0i64
+            area_r[i] = 0i64
+            area_g[i] = 0i64
+            area_b[i] = 0i64
             area_2[i] = 0i64
             i += 1u64
         }
@@ -701,10 +701,10 @@ priv fn build_moments(mut q: WuQuantizer)
         while g <= max_g {
             let row_base: u64 = r_base + g * SIDE
             let prev_row_base: u64 = prev_base + g * SIDE
-            let line_wt: i32 = 0i32
-            let line_r: i32 = 0i32
-            let line_g: i32 = 0i32
-            let line_b: i32 = 0i32
+            let line_wt: i64 = 0i64
+            let line_r: i64 = 0i64
+            let line_g: i64 = 0i64
+            let line_b: i64 = 0i64
             let line_2: i64 = 0i64
             let b: u64 = min_b
 

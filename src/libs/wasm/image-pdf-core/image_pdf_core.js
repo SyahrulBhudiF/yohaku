@@ -5,7 +5,7 @@ const ERROR_MESSAGES = {
   3: "image data is truncated",
   4: "image data has trailing bytes",
   5: "image has no pixels",
-  6: "This image is larger than 24 megapixels.",
+  6: "This image is larger than 50 megapixels.",
   7: "unsupported image format",
   8: "Could not decode the image.",
 }

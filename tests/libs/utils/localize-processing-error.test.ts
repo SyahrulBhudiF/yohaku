@@ -15,6 +15,14 @@ describe("localizeProcessingError", () => {
     ],
     ["Images can be at most 12.5 MB each.", "Ukuran gambar maksimal 12.5 MB per file."],
     [
+      "Use an image under 50 megapixels for background removal.",
+      "Gunakan gambar di bawah 50 megapiksel untuk menghapus latar.",
+    ],
+    [
+      "Use an image under 50 megapixels for SVG tracing.",
+      "Gunakan gambar di bawah 50 megapiksel untuk membuat vektor SVG.",
+    ],
+    [
       "This video is larger than Yohaku's 1000 MB download limit.",
       "Ukuran video melebihi batas unduhan Yohaku, yaitu 1000 MB.",
     ],

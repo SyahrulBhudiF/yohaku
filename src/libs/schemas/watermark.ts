@@ -4,7 +4,7 @@ import { QualitySchema } from "./image"
 
 export const MAX_WATERMARK_BYTES = 100 * 1024 * 1024
 export const MAX_WATERMARK_LOGO_BYTES = 20 * 1024 * 1024
-export const MAX_WATERMARK_PIXELS = 24_000_000
+export const MAX_WATERMARK_PIXELS = 50_000_000
 export const MAX_WATERMARK_TEXT_CHARS = 120
 
 export const WatermarkTypeSchema = Schema.Literals(["text", "logo"])

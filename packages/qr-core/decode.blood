@@ -1296,7 +1296,7 @@ priv fn try_decode_binary(bits: Vec<u8>, width: u64, height: u64) -> Option<Vec<
 pub fn decode_qr(rgba: [u8], width: u32, height: u32) -> Vec<u8> fails { Error } {
     let w: u64 = width.to_u64()
     let h: u64 = height.to_u64()
-    if w == 0u64 || h == 0u64 || w > 8192u64 || h > 8192u64 || w * h > 24_000_000u64 {
+    if w == 0u64 || h == 0u64 || w > 16384u64 || h > 16384u64 || w * h > 50_000_000u64 {
         fail .InvalidInput
     }
     if rgba.len() < w * h * 4u64 {

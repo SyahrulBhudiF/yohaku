@@ -206,7 +206,7 @@ export class MyService extends Context.Service<
   stays DCT-encoded, and page geometry supports `fit` and A4. The browser path
   does not call pdf-lib; pdf-lib is only a test dependency for loading generated
   PDFs.
-- All three paths cap input at `MAX_IMAGE_PIXELS` (24 MP) where applicable and
+- All three paths cap input at `MAX_IMAGE_PIXELS` (50 MP) where applicable and
   process in memory; never upload the source image. Keep the WASM packages
   lazy-loaded.
 - Files are processed in memory and never uploaded or stored.

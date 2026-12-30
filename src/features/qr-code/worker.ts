@@ -1,7 +1,7 @@
 import { MAX_QR_IMAGE_PIXELS } from "@/libs/schemas/qr"
 import { scanQrPixels } from "@/libs/utils/qr-wasm"
 
-// Scanning is O(pixels); a 24 MP photo is needlessly slow. QR modules stay
+// Scanning is O(pixels); a 50 MP photo is needlessly slow. QR modules stay
 // readable at this side, and the canvas copy stays small.
 const MAX_SCAN_SIDE = 2_048
 

@@ -23,6 +23,7 @@ import {
 import { ToolPageHeader } from "@/features/tools/components/tool-page-header"
 import {
   MAX_SVG_BYTES,
+  MAX_SVG_PIXELS,
   MAX_SVG_SIDE,
   SvgToImageFormSchema,
   type SvgOutputFormat,
@@ -140,8 +141,8 @@ export function SvgToImagePage() {
 
       <p className="text-sm text-muted-foreground sm:col-span-2">
         {id
-          ? `Tinggi mengikuti rasio SVG. Ukuran dibatasi hingga ${MAX_SVG_SIDE} px per sisi dan 24 megapiksel.`
-          : `The height follows the SVG's aspect ratio. Large SVGs are capped at ${MAX_SVG_SIDE} px per side and 24 megapixels.`}
+          ? `Tinggi mengikuti rasio SVG. Ukuran dibatasi hingga ${MAX_SVG_SIDE} px per sisi dan ${MAX_SVG_PIXELS / 1_000_000} megapiksel.`
+          : `The height follows the SVG's aspect ratio. Large SVGs are capped at ${MAX_SVG_SIDE} px per side and ${MAX_SVG_PIXELS / 1_000_000} megapixels.`}
       </p>
     </div>
   )

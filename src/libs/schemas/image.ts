@@ -117,7 +117,7 @@ export const IMAGE_EXTENSION: Record<ImageFormat, string> = {
   tiff: "tiff",
 }
 
-export const MAX_IMAGE_PIXELS = 24_000_000
+export const MAX_IMAGE_PIXELS = 50_000_000
 export const MAX_VECTOR_SIDE = 1024
 export const MAX_RESIZE_SIDE = 8_192
 

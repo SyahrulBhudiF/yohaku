@@ -124,7 +124,7 @@ describe("barcode feature process", () => {
 
     await expect(scanBarcodeImage(file)).rejects.toMatchObject({
       _tag: "BarcodeProcessingError",
-      message: "Images can be up to 24 megapixels.",
+      message: `Images can be up to ${MAX_BARCODE_IMAGE_PIXELS / 1_000_000} megapixels.`,
     })
     expect(draw).not.toHaveBeenCalled()
     expect(close).toHaveBeenCalledOnce()

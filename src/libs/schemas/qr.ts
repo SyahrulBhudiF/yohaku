@@ -3,7 +3,7 @@ import { Schema } from "effect"
 export const MAX_QR_TEXT_CHARS = 2_048
 export const MAX_QR_TEXT_BYTES = 2_048
 export const MAX_QR_IMAGE_BYTES = 100 * 1024 * 1024
-export const MAX_QR_IMAGE_PIXELS = 24_000_000
+export const MAX_QR_IMAGE_PIXELS = 50_000_000
 
 export const QrCodeFormatSchema = Schema.Literals(["png", "svg"])
 export type QrCodeFormat = typeof QrCodeFormatSchema.Type

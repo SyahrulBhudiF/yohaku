@@ -128,6 +128,23 @@ test "rejects malformed gif input" {
     assert (try GifDecoder.new(bad, 10u32, 1_000_000u64)).err() is .Some(Error.InvalidGif)
     assert (try encode_static_gif(8u32, 8u32, 16u32, [0u8, 0, 0])).err()
         is .Some(Error.FrameSize)
-    assert (try encode_static_gif(8193u32, 8u32, 16u32, [0u8, 0, 0])).err()
+    assert (try encode_static_gif(16385u32, 8u32, 16u32, [0u8, 0, 0])).err()
         is .Some(Error.InvalidDimensions)
+    assert (try encode_static_gif(10000u32, 5001u32, 16u32, [0u8, 0, 0, 0])).err()
+        is .Some(Error.InvalidPixelCount)
+}
+
+test "keeps palette colors exact when channel sums exceed i32" {
+    let width: u64 = 3000
+    let height: u64 = 3000
+    let pixels_count: u64 = width * height
+    let rgba = solid_rgba(width, height, 250u8, 200u8, 100u8)
+    let gif = encode_static_gif(3000u32, 3000u32, 2u32, rgba.view_of())?
+    let decoder = GifDecoder.new(gif.view_of(), 1u32, pixels_count)?
+    let frame: Vec<u8> = Vec.filled(pixels_count * 4u64, 0u8)
+    let pixels = frame.slice_mut(0, pixels_count * 4u64)
+    assert decoder.next(mut pixels) == 1i32
+    assert pixels[0] == 250u8
+    assert pixels[1] == 200u8
+    assert pixels[2] == 100u8
 }

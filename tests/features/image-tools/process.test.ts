@@ -240,7 +240,7 @@ describe("removeImageBackground", () => {
 
     await expect(removeImageBackground({ file })).rejects.toMatchObject({
       _tag: "ImageProcessingError",
-      message: "Use an image under 24 megapixels for background removal.",
+      message: `Use an image under ${MAX_IMAGE_PIXELS / 1_000_000} megapixels for background removal.`,
     })
     expect(close).toHaveBeenCalledOnce()
     expect(worker).not.toHaveBeenCalled()

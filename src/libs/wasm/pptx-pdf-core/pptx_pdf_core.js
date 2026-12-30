@@ -8,7 +8,7 @@ const ERROR_MESSAGES = {
   6: "This presentation has too many shapes to render (limit 20000).",
   7: "This presentation has too many table cells to render (limit 20000).",
   8: "This presentation has more than 200 images.",
-  9: "An image in this presentation is larger than 24 megapixels.",
+  9: "An image in this presentation is larger than 50 megapixels.",
   10: "A part of this presentation is larger than 128 MB.",
   11: "This presentation expands to more than 512 MB.",
   12: "This presentation has more than 8 MB of text.",

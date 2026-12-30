@@ -113,14 +113,6 @@ const translations = new Map<string, string>([
   ["Add at least one image.", "Tambahkan minimal satu gambar."],
   ["Choose valid image output settings.", "Periksa pengaturan gambar keluaran."],
   ["Choose valid watermark settings.", "Periksa pengaturan watermark."],
-  [
-    "Use an image under 24 megapixels for background removal.",
-    "Gunakan gambar di bawah 24 megapiksel untuk menghapus latar.",
-  ],
-  [
-    "Use an image under 24 megapixels for SVG tracing.",
-    "Gunakan gambar di bawah 24 megapiksel untuk membuat vektor SVG.",
-  ],
   ["Enter watermark text.", "Masukkan teks watermark."],
   ["Could not read the watermark image.", "Gambar watermark tidak bisa dibaca."],
   ["This file is not a valid SVG image.", "File ini bukan gambar SVG yang valid."],
@@ -349,6 +341,18 @@ export function localizeProcessingError(message: string, locale: "en" | "id"): s
 
   if (pixels)
     return `Ukuran gambar ${pixels[1] === "Use an image" ? "masukan" : "keluaran"} harus di bawah ${pixels[2]} megapiksel.`
+
+  const backgroundPixels = /^Use an image under (\d+) megapixels for background removal\.$/.exec(
+    message,
+  )
+
+  if (backgroundPixels)
+    return `Gunakan gambar di bawah ${backgroundPixels[1]} megapiksel untuk menghapus latar.`
+
+  const tracingPixels = /^Use an image under (\d+) megapixels for SVG tracing\.$/.exec(message)
+
+  if (tracingPixels)
+    return `Gunakan gambar di bawah ${tracingPixels[1]} megapiksel untuk membuat vektor SVG.`
 
   const checkDigit =
     /^The check digit should be (\d)\. Remove it and let the tool add it, or correct it\.$/.exec(

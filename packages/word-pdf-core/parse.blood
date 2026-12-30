@@ -1,6 +1,6 @@
 namespace word_pdf_core;
 
-pub const MAX_IMAGE_PIXELS: u64 = 24_000_000
+pub const MAX_IMAGE_PIXELS: u64 = 50_000_000
 
 pub struct Rel {
     pub id: str

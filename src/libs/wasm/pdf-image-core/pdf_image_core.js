@@ -70,7 +70,7 @@ const ERROR_MESSAGES = {
   2: "Unsupported PDF image predictor.",
   3: "Could not decompress the PDF image.",
   4: "The PDF image data is truncated.",
-  5: "This PDF image is larger than 24 megapixels.",
+  5: "This PDF image is larger than 50 megapixels.",
   6: "Invalid PDF image parameters.",
 }
 

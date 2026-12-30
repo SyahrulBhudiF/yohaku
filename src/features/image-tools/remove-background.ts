@@ -80,7 +80,7 @@ const removeBackgroundProgram = Effect.fn("ImageTool.removeBackground")(function
 
   if (size.width * size.height > MAX_IMAGE_PIXELS) {
     return yield* new ImageProcessingError({
-      message: "Use an image under 24 megapixels for background removal.",
+      message: `Use an image under ${MAX_IMAGE_PIXELS / 1_000_000} megapixels for background removal.`,
     })
   }
 
