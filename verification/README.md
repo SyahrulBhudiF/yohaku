@@ -74,7 +74,7 @@ successful preparation join, and the modeled scanned-page limit stops work.
 Preparation may complete or fail while extraction or rendering proceeds.
 
 The model uses one conversion, three pages, a two-scanned-page limit, and one
-page per batch; production limits are 100 scanned pages and four per batch.
+page per batch; production limits are 300 scanned pages and four per batch.
 Spock checks all reachable states. The model assumes no concurrent conversion
 changes the cached engine or quality. It abstracts extraction callbacks and
 does not cover OCR accuracy, cleanup, cancellation, progress, or liveness.

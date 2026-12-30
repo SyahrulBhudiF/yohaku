@@ -16,7 +16,7 @@ struct State {
 impl State {
     action init() -> State {
         any mime: Bool, suffix: Bool, size in {0, 1, 104857600, 104857601},
-            pages in {0, 1, 2000, 2001}, password: Bool {
+            pages in {0, 1, 5000, 5001}, password: Bool {
             State { mime, suffix, size, pages, password, phase: Validate, error: NoError,
                 loaded: false, info_called: false, compress_called: false,
                 info_password: false, compress_password: false, output_size: 0,
@@ -57,7 +57,7 @@ impl State {
     // Only check the page limit after compression returns a nonempty result.
     action page_check(self) -> State {
         require self.phase == PageCheck;
-        if self.pages > 2000 { Self { ..self, phase: Error, error: Pages } }
+        if self.pages > 5000 { Self { ..self, phase: Error, error: Pages } }
         else { Self { ..self, phase: Done, input_bytes: self.size,
             output_bytes: self.output_size, result_pages: self.pages } }
     }
@@ -88,13 +88,13 @@ impl State {
         (self.error != LoadFailed || (self.valid() && !self.loaded))
             && ((self.error != Password && self.error != Other) || self.info_called)
             && (self.error != Empty || (self.compress_called && self.output_size == 0))
-            && (self.error != Pages || (self.compress_called && self.output_size > 0 && self.pages > 2000))
+            && (self.error != Pages || (self.compress_called && self.output_size > 0 && self.pages > 5000))
     }
     fn result_contract(self) -> Bool {
-        self.phase != Done || (self.valid() && self.compress_called && self.output_size > 0 && self.pages <= 2000
+        self.phase != Done || (self.valid() && self.compress_called && self.output_size > 0 && self.pages <= 5000
             && self.input_bytes == self.size && self.output_bytes == self.output_size && self.result_pages == self.pages)
     }
-    fn negative_page_limit_before_compression(self) -> Bool { !(self.compress_called && self.pages > 2000) }
+    fn negative_page_limit_before_compression(self) -> Bool { !(self.compress_called && self.pages > 5000) }
 }
 
 model pdf_compress {

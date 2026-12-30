@@ -4,12 +4,12 @@ import { ImageFormatSchema, QualitySchema } from "./image"
 
 export const MAX_PDF_BYTES = 100 * 1024 * 1024
 export const MAX_PDF_TOTAL_BYTES = 250 * 1024 * 1024
-export const MAX_PDF_PAGES = 2_000
+export const MAX_PDF_PAGES = 5_000
 export const MAX_PDF_FILES = 100
-export const MAX_SPLIT_OUTPUTS = 500
-export const MAX_PDF_IMAGE_PAGES = 500
+export const MAX_SPLIT_OUTPUTS = 1_000
+export const MAX_PDF_IMAGE_PAGES = 2_000
 export const MAX_PDF_IMAGE_PIXELS = 50_000_000
-export const MAX_PDF_OCR_PAGES = 100
+export const MAX_PDF_OCR_PAGES = 300
 export const MAX_PDF_OCR_BATCH_PAGES = 4
 export const MAX_PDF_OCR_IMAGE_PIXELS = 8_000_000
 export const MAX_PDF_OCR_IMAGE_SIDE = 640

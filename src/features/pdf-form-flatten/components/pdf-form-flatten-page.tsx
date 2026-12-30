@@ -7,7 +7,7 @@ import { FileDropzone } from "@/features/document-tools/components/file-dropzone
 import { ConversionResult } from "@/features/tools/components/conversion-result"
 import { ToolPageHeader } from "@/features/tools/components/tool-page-header"
 import { formatBytes } from "@/libs/utils/format"
-import { MAX_PDF_BYTES } from "@/libs/schemas/pdf"
+import { MAX_PDF_BYTES, MAX_PDF_FORM_FIELDS, MAX_PDF_PAGES } from "@/libs/schemas/pdf"
 import { useLocale } from "@/libs/stores/locale"
 import { processPdfFormFlattenBatch } from "../process"
 import { usePdfFormFlatten } from "../use-pdf-form-flatten"
@@ -122,8 +122,8 @@ export function PdfFormFlattenPage() {
 
       <p className="text-xs text-muted-foreground">
         {id
-          ? "Mendukung AcroForm standar, bukan hasil pindai atau formulir XFA. PDF bersandi, formulir tanpa kolom interaktif, dan PDF dengan lebih dari 2.000 halaman atau 300 kolom tidak didukung."
-          : "Supports standard PDF AcroForms, not scanned pages or XFA forms. Password-protected files, forms without interactive fields, and PDFs with more than 2,000 pages or 300 fields are not supported."}
+          ? `Mendukung AcroForm standar, bukan hasil pindai atau formulir XFA. PDF bersandi, formulir tanpa kolom interaktif, dan PDF dengan lebih dari ${MAX_PDF_PAGES.toLocaleString("id-ID")} halaman atau ${MAX_PDF_FORM_FIELDS} kolom tidak didukung.`
+          : `Supports standard PDF AcroForms, not scanned pages or XFA forms. Password-protected files, forms without interactive fields, and PDFs with more than ${MAX_PDF_PAGES.toLocaleString("en-US")} pages or ${MAX_PDF_FORM_FIELDS} fields are not supported.`}
       </p>
     </div>
   )

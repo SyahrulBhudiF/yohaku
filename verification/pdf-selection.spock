@@ -1,7 +1,7 @@
 // Decoded page selection tokens; pages 1..3, endpoints 0..4 and at most
 // three tokens. Three is rejected under the reduced two-range limit. Unused
 // tokens, blank input and tokens beyond the limit need no endpoint choices.
-// String parsing and the production 500-range limit are outside this model.
+// String parsing and the production 1,000-range limit are outside this model.
 type Phase = | Validate | Expand | Done | Error
 struct Token { start: Int, end: Int, syntax: Bool }
 struct State { blank: Bool, count: Int, total: Int, tokens: Seq<Token>, phase: Phase, cursor: Int, pages: Seq<Int> }

@@ -9,6 +9,7 @@ import { ConversionResult } from "@/features/tools/components/conversion-result"
 import { ToolPageHeader } from "@/features/tools/components/tool-page-header"
 import {
   MAX_PDF_BYTES,
+  MAX_PDF_OCR_PAGES,
   PdfToMarkdownFormSchema,
   type PdfToMarkdownFormValues,
 } from "@/libs/schemas/pdf"
@@ -111,8 +112,8 @@ export function PdfToMarkdownPage() {
                 </span>
                 <span id="pdf-to-markdown-ocr-hint" className="text-sm text-muted-foreground">
                   {id
-                    ? "Browser mengunduh data OCR saat pertama digunakan. PDF tetap di browser ini. Maksimal 100 halaman hasil pindai per file."
-                    : "First use downloads recognition data; your PDF stays in this browser. Up to 100 scanned pages per file."}
+                    ? `Browser mengunduh data OCR saat pertama digunakan. PDF tetap di browser ini. Maksimal ${MAX_PDF_OCR_PAGES} halaman hasil pindai per file.`
+                    : `First use downloads recognition data; your PDF stays in this browser. Up to ${MAX_PDF_OCR_PAGES} scanned pages per file.`}
                 </span>
               </span>
             </label>
