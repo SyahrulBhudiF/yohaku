@@ -1,0 +1,13 @@
+{
+  "name": "@ryuko4w/blood-qr",
+  "version": "0.1.0",
+  "private": true,
+  "description": "QR code encoder and scanner in Blood/WASM.",
+  "type": "module",
+  "scripts": {
+    "build": "bash ../../scripts/wasm.sh build qr-core",
+    "test": "bash ../../scripts/wasm.sh test qr-core",
+    "pack": "node ../../scripts/blood-packages.mjs pack qr-core",
+    "publish": "node ../../scripts/blood-packages.mjs publish qr-core"
+  }
+}

@@ -129,4 +129,6 @@ Markdown, and downloads public Instagram or Facebook videos.
     tests. Run `pnpm wasm:build` after changing any core source and
     `pnpm wasm:test` for the native tests. `scripts/blood-packages.mjs` packages
     the generated wrappers as scoped npm libraries with Node entries; publishing
-    uses the same repository, not a separate one.
+    uses the same repository, not a separate one. Moonrepo orchestrates the
+    root `yohaku` project and the `blood-*` workspace projects under `packages/`;
+    each Blood project has `build`, `test`, and `pack` tasks.

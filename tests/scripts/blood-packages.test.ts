@@ -56,4 +56,37 @@ describe("Blood npm packages", () => {
 
     expect(svg).toContain("<svg")
   })
+
+  it("registers every Blood core as a pnpm workspace and Moon project", async () => {
+    const cores = (await readdir(resolve(root, "packages"), { withFileTypes: true }))
+      .filter((entry) => entry.isDirectory() && entry.name.endsWith("-core"))
+      .map((entry) => entry.name)
+      .sort()
+    const workspace = await readFile(resolve(root, "pnpm-workspace.yaml"), "utf8")
+    const moonWorkspace = await readFile(resolve(root, ".moon/workspace.yml"), "utf8")
+
+    expect(workspace).toContain('"packages/*"')
+
+    for (const core of cores) {
+      const dir = resolve(root, "packages", core)
+      const manifest = JSON.parse(await readFile(resolve(dir, "package.json"), "utf8"))
+      const source = await readFile(resolve(dir, "package.blood"), "utf8")
+      const version = /^\s*version:\s*"([^"]+)"/m.exec(source)?.[1]
+      const base = core.replace(/-core$/, "")
+
+      expect(manifest).toMatchObject({
+        name: `@ryuko4w/blood-${base}`,
+        version,
+        private: true,
+        type: "module",
+        scripts: {
+          build: `bash ../../scripts/wasm.sh build ${core}`,
+          test: `bash ../../scripts/wasm.sh test ${core}`,
+          pack: `node ../../scripts/blood-packages.mjs pack ${core}`,
+        },
+      })
+      expect((await stat(resolve(dir, "moon.yml"))).isFile()).toBe(true)
+      expect(moonWorkspace).toContain(`blood-${base}: "packages/${core}"`)
+    }
+  })
 })

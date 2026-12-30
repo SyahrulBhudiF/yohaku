@@ -70,6 +70,8 @@ with `pnpm repos:sync` (`.agents/setup` runs it). Never edit files under `repos/
 - `pnpm bench:browser` — run all browser benchmarks in Chromium
 - `pnpm wasm:build` — rebuild the Blood WASM packages
 - `pnpm wasm:test` — run the Blood package tests
+- `pnpm moon projects` — list the root and Blood Moon projects
+- `pnpm moon run <project>:<task>` — run a Moon task (for example `blood-qr:test` or `yohaku:check`)
 - `pnpm packages:build` — build npm-ready Blood core package directories
 - `pnpm packages:pack` — build and pack Blood core tarballs
 - `pnpm packages:publish` — publish Blood core packages to npm
@@ -108,7 +110,7 @@ src/libs/utils/           Client and shared helpers
 src/libs/stores/          Cross-feature Zustand stores
 src/styles.css            M3 tokens (--md-*) mapped onto shadcn tokens
 tests/                    Mirrors src/ paths; tests/support/ holds shared fixtures
-packages/                 Blood WASM cores (generated packages go under src/libs/wasm/)
+packages/                 Blood WASM workspace packages (generated packages go under src/libs/wasm/)
 repos/                    Vendored upstream source (read-only)
 ```
 

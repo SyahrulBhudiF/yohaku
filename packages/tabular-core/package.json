@@ -1,0 +1,13 @@
+{
+  "name": "@ryuko4w/blood-tabular",
+  "version": "0.1.0",
+  "private": true,
+  "description": "CSV, JSON and XLSX table conversion in Blood/WASM.",
+  "type": "module",
+  "scripts": {
+    "build": "bash ../../scripts/wasm.sh build tabular-core",
+    "test": "bash ../../scripts/wasm.sh test tabular-core",
+    "pack": "node ../../scripts/blood-packages.mjs pack tabular-core",
+    "publish": "node ../../scripts/blood-packages.mjs publish tabular-core"
+  }
+}

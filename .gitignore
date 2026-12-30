@@ -32,5 +32,9 @@ packages/**/target
 # Generated npm package directories and tarballs
 dist-packages/
 
+# Moonrepo cache
+.moon/cache
+.moon/docker
+
 # Quint model checker output
 _apalache-out/

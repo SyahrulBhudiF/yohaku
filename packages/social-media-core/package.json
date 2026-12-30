@@ -1,0 +1,13 @@
+{
+  "name": "@ryuko4w/blood-social-media",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Browser-side public video metadata extraction for Yohaku.",
+  "type": "module",
+  "scripts": {
+    "build": "bash ../../scripts/wasm.sh build social-media-core",
+    "test": "bash ../../scripts/wasm.sh test social-media-core",
+    "pack": "node ../../scripts/blood-packages.mjs pack social-media-core",
+    "publish": "node ../../scripts/blood-packages.mjs publish social-media-core"
+  }
+}

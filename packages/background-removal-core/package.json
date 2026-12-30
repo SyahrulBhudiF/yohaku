@@ -1,0 +1,13 @@
+{
+  "name": "@ryuko4w/blood-background-removal",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Fast non-AI background removal for uniform studio backgrounds.",
+  "type": "module",
+  "scripts": {
+    "build": "bash ../../scripts/wasm.sh build background-removal-core",
+    "test": "bash ../../scripts/wasm.sh test background-removal-core",
+    "pack": "node ../../scripts/blood-packages.mjs pack background-removal-core",
+    "publish": "node ../../scripts/blood-packages.mjs publish background-removal-core"
+  }
+}

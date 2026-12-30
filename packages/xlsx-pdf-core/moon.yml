@@ -1,0 +1,27 @@
+layer: library
+language: javascript
+tasks:
+  build:
+    command: "bash ../../scripts/wasm.sh build xlsx-pdf-core"
+    inputs:
+      - "*.blood"
+      - "package.blood"
+      - "package.lock"
+    options:
+      cache: false
+  test:
+    command: "bash ../../scripts/wasm.sh test xlsx-pdf-core"
+    inputs:
+      - "*.blood"
+      - "package.blood"
+      - "package.lock"
+  pack:
+    command: "node ../../scripts/blood-packages.mjs pack xlsx-pdf-core"
+    deps:
+      - "build"
+    inputs:
+      - "package.json"
+      - "package.blood"
+      - "README.md"
+    options:
+      cache: false

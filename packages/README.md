@@ -78,6 +78,19 @@ Generated wrappers come from `src/libs/wasm/<core>/`. Run `pnpm wasm:build` afte
 changing Blood source. Packaging copies those generated files into
 `dist-packages/` with scoped npm manifests and Node entries.
 
+Each Blood source package under `packages/` is a pnpm workspace project and a
+Moon project named `blood-<name>`. Use Moon for per-package tasks:
+
+```sh
+pnpm moon projects
+pnpm moon run blood-qr:build
+pnpm moon run blood-qr:test
+pnpm moon run blood-qr:pack
+```
+
+The root `yohaku` Moon project exposes `check`, `test`, `build`, `wasm-test`,
+`packages`, and `pack`. Moon uses the system Node.js and pnpm toolchain.
+
 ```sh
 pnpm packages:build                  # Build package directories
 pnpm packages:pack                   # Build and create dist-packages/tarballs/*.tgz

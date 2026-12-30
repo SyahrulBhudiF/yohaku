@@ -67,16 +67,24 @@ build_blood() {
   chmod 644 "src/libs/wasm/$dir/$output"
 }
 
+filter="${2:-}"
+
+matches_filter() {
+  [[ -z "$filter" || "$1" == "$filter" ]]
+}
+
 case "${1:-build}" in
   build)
     for spec in "${BLOOD_PACKAGES[@]}"; do
       read -r dir entry output <<<"$spec"
+      matches_filter "$dir" || continue
       build_blood "$dir" "$entry" "$output"
     done
     ;;
   test)
     for spec in "${BLOOD_PACKAGES[@]}"; do
       read -r dir _ _ <<<"$spec"
+      matches_filter "$dir" || continue
       prepare_blood "$dir"
       (cd "packages/$dir" && blood check && blood test && blood lint)
     done

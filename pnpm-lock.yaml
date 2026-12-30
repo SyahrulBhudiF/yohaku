@@ -254,6 +254,9 @@ importers:
       '@effect/vitest':
         specifier: ^4.2.1
         version: 4.2.1(effect@4.2.1)(vitest@5.1.1(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(jiti@2.7.0)))
+      '@moonrepo/cli':
+        specifier: 2.6.10
+        version: 2.6.10
       '@oxlint/plugins':
         specifier: ^1.94.0
         version: 1.94.0
@@ -329,6 +332,34 @@ importers:
       wasm-feature-detect:
         specifier: ^1.10.1
         version: 1.10.1
+
+  packages/background-removal-core: {}
+
+  packages/barcode-core: {}
+
+  packages/document-core: {}
+
+  packages/gif-core: {}
+
+  packages/image-pdf-core: {}
+
+  packages/pdf-image-core: {}
+
+  packages/pptx-pdf-core: {}
+
+  packages/qr-core: {}
+
+  packages/social-media-core: {}
+
+  packages/tabular-core: {}
+
+  packages/tiff-core: {}
+
+  packages/vectorizer-core: {}
+
+  packages/word-pdf-core: {}
+
+  packages/xlsx-pdf-core: {}
 
 packages:
 
@@ -1063,6 +1094,49 @@ packages:
   '@modelcontextprotocol/server@2.4.0':
     resolution: {integrity: sha512-rgR9yxSaAJ+bcsi/XroT/S2AfPiIWloXAnrdfYSCms9ivVju0ishu/wW0J21Ho6+ZOR1r7RyeRbjiRuF87ix5Q==}
     engines: {node: '>=20'}
+
+  '@moonrepo/cli@2.6.10':
+    resolution: {integrity: sha512-KOZQM/5oqb9Uu6URdQvcqdwlpJEnebouuLlGFDgJoQe+mLSsBXu69X6Ps9KLBZA9AVm8WtHH7H9l3s1ekWLB+Q==}
+    hasBin: true
+
+  '@moonrepo/core-linux-arm64-gnu@2.6.10':
+    resolution: {integrity: sha512-ZB6z+XJYD9+Jl1FCvcXGUBleJuPEUyKtlWndNuF5k5QJo4E7ViRvc0kVqlGLdC6Ovm9aVmuh8dOMYx43HNNmlg==}
+    cpu: [arm64]
+    os: [linux]
+    libc: [glibc]
+
+  '@moonrepo/core-linux-arm64-musl@2.6.10':
+    resolution: {integrity: sha512-gSx+LfBF8sXRUWrHIuouCfSuNoLGzbWDyj7vKn9PVFTZN6sA+4E4E8JMzkLvI7+tZdWrxZZg41JzPrgsUuGvtg==}
+    cpu: [arm64]
+    os: [linux]
+    libc: [musl]
+
+  '@moonrepo/core-linux-x64-gnu@2.6.10':
+    resolution: {integrity: sha512-Ljf9JBCsIg/YaS/jVlVhlPzkEL1pFngvfF2dER1K3S1d5xmmqE8UucdSkcDashjtWfKXzUUlHWGu5L+CUaqrqw==}
+    cpu: [x64]
+    os: [linux]
+    libc: [glibc]
+
+  '@moonrepo/core-linux-x64-musl@2.6.10':
+    resolution: {integrity: sha512-h4I0/AMR7brF5y/UhUZ7adzzAW9qs7hux+U8S5LsUZQTvMEYO77oJgMPkIUUNLdCqxViI0/73svz9Kn54hOo4g==}
+    cpu: [x64]
+    os: [linux]
+    libc: [musl]
+
+  '@moonrepo/core-macos-arm64@2.6.10':
+    resolution: {integrity: sha512-nZVC6vrfh4DzEtTn2Leczo3V0ZwMaDY6TBYuID8INm2Sr83+vxgfrgOMOIVJetw9NtLMZsJq4n+jdRLNub0IVA==}
+    cpu: [arm64]
+    os: [darwin]
+
+  '@moonrepo/core-macos-x64@2.6.10':
+    resolution: {integrity: sha512-9qz1lEU6HF9dPd7HC0t70NgynjDQ+0cLH6SFug/P44CwvAuzjOVjMD61dIGH/ZtOIwH4rQDvfqD5MLveiderxg==}
+    cpu: [x64]
+    os: [darwin]
+
+  '@moonrepo/core-windows-x64-msvc@2.6.10':
+    resolution: {integrity: sha512-OoiCFWHJb9jycjZBO3TQG/b2AhW1fZyAFMmIUAfZYfFwx7wdTPV3t/U0b55uOwdjy8QMCmuaM/wS+ahh+Eqp6A==}
+    cpu: [x64]
+    os: [win32]
 
   '@mssio/qpdf-wasm@1.1.0':
     resolution: {integrity: sha512-lAvC7DQkf+Un7wlZbH7HBbfrcW13pP8t25TkAqWbglSehxX1cAz5gwVZE6PAW46/eXb7LA8mHQTaq1r5SKCeyA==}
@@ -4924,6 +4998,39 @@ snapshots:
     dependencies:
       '@modelcontextprotocol/core': 2.4.0
       zod: 4.6.7
+
+  '@moonrepo/cli@2.6.10':
+    dependencies:
+      detect-libc: 2.1.2
+    optionalDependencies:
+      '@moonrepo/core-linux-arm64-gnu': 2.6.10
+      '@moonrepo/core-linux-arm64-musl': 2.6.10
+      '@moonrepo/core-linux-x64-gnu': 2.6.10
+      '@moonrepo/core-linux-x64-musl': 2.6.10
+      '@moonrepo/core-macos-arm64': 2.6.10
+      '@moonrepo/core-macos-x64': 2.6.10
+      '@moonrepo/core-windows-x64-msvc': 2.6.10
+
+  '@moonrepo/core-linux-arm64-gnu@2.6.10':
+    optional: true
+
+  '@moonrepo/core-linux-arm64-musl@2.6.10':
+    optional: true
+
+  '@moonrepo/core-linux-x64-gnu@2.6.10':
+    optional: true
+
+  '@moonrepo/core-linux-x64-musl@2.6.10':
+    optional: true
+
+  '@moonrepo/core-macos-arm64@2.6.10':
+    optional: true
+
+  '@moonrepo/core-macos-x64@2.6.10':
+    optional: true
+
+  '@moonrepo/core-windows-x64-msvc@2.6.10':
+    optional: true
 
   '@mssio/qpdf-wasm@1.1.0': {}
 

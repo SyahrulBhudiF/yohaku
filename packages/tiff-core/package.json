@@ -1,0 +1,13 @@
+{
+  "name": "@ryuko4w/blood-tiff",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Baseline TIFF encoder and decoder in Blood/WASM.",
+  "type": "module",
+  "scripts": {
+    "build": "bash ../../scripts/wasm.sh build tiff-core",
+    "test": "bash ../../scripts/wasm.sh test tiff-core",
+    "pack": "node ../../scripts/blood-packages.mjs pack tiff-core",
+    "publish": "node ../../scripts/blood-packages.mjs publish tiff-core"
+  }
+}

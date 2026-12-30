@@ -1,0 +1,23 @@
+projects:
+  yohaku: "."
+  blood-background-removal: "packages/background-removal-core"
+  blood-barcode: "packages/barcode-core"
+  blood-document: "packages/document-core"
+  blood-gif: "packages/gif-core"
+  blood-image-pdf: "packages/image-pdf-core"
+  blood-pdf-image: "packages/pdf-image-core"
+  blood-pptx-pdf: "packages/pptx-pdf-core"
+  blood-qr: "packages/qr-core"
+  blood-social-media: "packages/social-media-core"
+  blood-tabular: "packages/tabular-core"
+  blood-tiff: "packages/tiff-core"
+  blood-vectorizer: "packages/vectorizer-core"
+  blood-word-pdf: "packages/word-pdf-core"
+  blood-xlsx-pdf: "packages/xlsx-pdf-core"
+
+vcs:
+  defaultBranch: "main"
+  provider: "github"
+
+pipeline:
+  cacheLifetime: "7 days"

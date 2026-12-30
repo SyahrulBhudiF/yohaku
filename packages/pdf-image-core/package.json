@@ -1,0 +1,13 @@
+{
+  "name": "@ryuko4w/blood-pdf-image",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Decodes PDF image XObject streams into RGBA pixels in Blood/WASM.",
+  "type": "module",
+  "scripts": {
+    "build": "bash ../../scripts/wasm.sh build pdf-image-core",
+    "test": "bash ../../scripts/wasm.sh test pdf-image-core",
+    "pack": "node ../../scripts/blood-packages.mjs pack pdf-image-core",
+    "publish": "node ../../scripts/blood-packages.mjs publish pdf-image-core"
+  }
+}

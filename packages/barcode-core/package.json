@@ -1,0 +1,13 @@
+{
+  "name": "@ryuko4w/blood-barcode",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Code 128, EAN-13 and UPC-A encoder and scanner in Blood/WASM.",
+  "type": "module",
+  "scripts": {
+    "build": "bash ../../scripts/wasm.sh build barcode-core",
+    "test": "bash ../../scripts/wasm.sh test barcode-core",
+    "pack": "node ../../scripts/blood-packages.mjs pack barcode-core",
+    "publish": "node ../../scripts/blood-packages.mjs publish barcode-core"
+  }
+}

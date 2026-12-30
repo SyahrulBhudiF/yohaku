@@ -1,0 +1,70 @@
+layer: application
+language: javascript
+tasks:
+  check:
+    command: "pnpm check"
+    inputs:
+      - "src/**/*"
+      - "tests/**/*"
+      - "packages/**/*"
+      - "scripts/**/*"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - "tsconfig.json"
+      - "vite.config.ts"
+      - "vitest.config.ts"
+      - "alchemy.run.ts"
+      - "AGENTS.md"
+      - ".agents/**/*"
+      - ".oxlintrc.json"
+      - ".oxfmtrc.json"
+  test:
+    command: "pnpm test:run"
+    inputs:
+      - "src/**/*"
+      - "tests/**/*"
+      - "packages/**/*"
+      - "scripts/**/*"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - "tsconfig.json"
+      - "vite.config.ts"
+      - "vitest.config.ts"
+      - "alchemy.run.ts"
+  build:
+    command: "pnpm build"
+    inputs:
+      - "src/**/*"
+      - "public/**/*"
+      - "packages/**/*"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - "tsconfig.json"
+      - "vite.config.ts"
+      - "alchemy.run.ts"
+  wasm-test:
+    command: "pnpm wasm:test"
+    inputs:
+      - "packages/**/*"
+      - "scripts/wasm.sh"
+    options:
+      runInCI: false
+  packages:
+    command: "pnpm packages:build"
+    inputs:
+      - "packages/**/*"
+      - "src/libs/wasm/**/*"
+      - "scripts/blood-packages.mjs"
+    options:
+      runInCI: false
+  pack:
+    command: "pnpm packages:pack"
+    inputs:
+      - "packages/**/*"
+      - "src/libs/wasm/**/*"
+      - "scripts/blood-packages.mjs"
+    options:
+      runInCI: false

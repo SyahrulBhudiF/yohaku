@@ -1,0 +1,13 @@
+{
+  "name": "@ryuko4w/blood-document",
+  "version": "0.1.0",
+  "private": true,
+  "description": "DOCX to Markdown extraction in Blood/WASM.",
+  "type": "module",
+  "scripts": {
+    "build": "bash ../../scripts/wasm.sh build document-core",
+    "test": "bash ../../scripts/wasm.sh test document-core",
+    "pack": "node ../../scripts/blood-packages.mjs pack document-core",
+    "publish": "node ../../scripts/blood-packages.mjs publish document-core"
+  }
+}

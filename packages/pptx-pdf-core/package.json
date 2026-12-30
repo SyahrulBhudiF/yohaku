@@ -1,0 +1,13 @@
+{
+  "name": "@ryuko4w/blood-pptx-pdf",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Render PPTX presentations to PDF in the browser.",
+  "type": "module",
+  "scripts": {
+    "build": "bash ../../scripts/wasm.sh build pptx-pdf-core",
+    "test": "bash ../../scripts/wasm.sh test pptx-pdf-core",
+    "pack": "node ../../scripts/blood-packages.mjs pack pptx-pdf-core",
+    "publish": "node ../../scripts/blood-packages.mjs publish pptx-pdf-core"
+  }
+}

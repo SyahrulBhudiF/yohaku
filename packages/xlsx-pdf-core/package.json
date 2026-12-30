@@ -1,0 +1,13 @@
+{
+  "name": "@ryuko4w/blood-xlsx-pdf",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Convert XLSX workbooks to PDF in the browser.",
+  "type": "module",
+  "scripts": {
+    "build": "bash ../../scripts/wasm.sh build xlsx-pdf-core",
+    "test": "bash ../../scripts/wasm.sh test xlsx-pdf-core",
+    "pack": "node ../../scripts/blood-packages.mjs pack xlsx-pdf-core",
+    "publish": "node ../../scripts/blood-packages.mjs publish xlsx-pdf-core"
+  }
+}

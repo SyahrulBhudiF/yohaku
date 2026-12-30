@@ -1,0 +1,13 @@
+{
+  "name": "@ryuko4w/blood-vectorizer",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Traces RGBA images into compact SVG paths in Blood/WASM.",
+  "type": "module",
+  "scripts": {
+    "build": "bash ../../scripts/wasm.sh build vectorizer-core",
+    "test": "bash ../../scripts/wasm.sh test vectorizer-core",
+    "pack": "node ../../scripts/blood-packages.mjs pack vectorizer-core",
+    "publish": "node ../../scripts/blood-packages.mjs publish vectorizer-core"
+  }
+}

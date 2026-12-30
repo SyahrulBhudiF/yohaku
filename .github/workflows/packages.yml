@@ -31,7 +31,7 @@ jobs:
           cache: pnpm
           registry-url: https://registry.npmjs.org
       - run: pnpm install --frozen-lockfile
-      - run: pnpm packages:pack
+      - run: pnpm exec moon run yohaku:pack
       - uses: actions/upload-artifact@v7
         with:
           name: blood-packages

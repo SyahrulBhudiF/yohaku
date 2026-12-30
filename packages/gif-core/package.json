@@ -1,0 +1,13 @@
+{
+  "name": "@ryuko4w/blood-gif",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Fast streaming animated GIF encoder with Wu color quantization and frame diffing.",
+  "type": "module",
+  "scripts": {
+    "build": "bash ../../scripts/wasm.sh build gif-core",
+    "test": "bash ../../scripts/wasm.sh test gif-core",
+    "pack": "node ../../scripts/blood-packages.mjs pack gif-core",
+    "publish": "node ../../scripts/blood-packages.mjs publish gif-core"
+  }
+}

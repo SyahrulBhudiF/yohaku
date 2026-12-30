@@ -1,0 +1,13 @@
+{
+  "name": "@ryuko4w/blood-word-pdf",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Render Word documents to PDF in the browser.",
+  "type": "module",
+  "scripts": {
+    "build": "bash ../../scripts/wasm.sh build word-pdf-core",
+    "test": "bash ../../scripts/wasm.sh test word-pdf-core",
+    "pack": "node ../../scripts/blood-packages.mjs pack word-pdf-core",
+    "publish": "node ../../scripts/blood-packages.mjs publish word-pdf-core"
+  }
+}

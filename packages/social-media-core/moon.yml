@@ -1,0 +1,27 @@
+layer: library
+language: javascript
+tasks:
+  build:
+    command: "bash ../../scripts/wasm.sh build social-media-core"
+    inputs:
+      - "*.blood"
+      - "package.blood"
+      - "package.lock"
+    options:
+      cache: false
+  test:
+    command: "bash ../../scripts/wasm.sh test social-media-core"
+    inputs:
+      - "*.blood"
+      - "package.blood"
+      - "package.lock"
+  pack:
+    command: "node ../../scripts/blood-packages.mjs pack social-media-core"
+    deps:
+      - "build"
+    inputs:
+      - "package.json"
+      - "package.blood"
+      - "README.md"
+    options:
+      cache: false

@@ -36,10 +36,10 @@ jobs:
       - run: pnpm wasm:test
       - run: pnpm fuzz:wasm
       - run: sudo sysctl vm.overcommit_memory=1
-      - run: pnpm check
-      - run: pnpm test:run
-      - run: pnpm packages:build
-      - run: pnpm build
+      - run: pnpm exec moon run yohaku:check
+      - run: pnpm exec moon run yohaku:test
+      - run: pnpm exec moon run yohaku:packages
+      - run: pnpm exec moon run yohaku:build
 
   verify-models:
     runs-on: ubuntu-latest
