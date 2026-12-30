@@ -38,6 +38,7 @@ jobs:
       - run: sudo sysctl vm.overcommit_memory=1
       - run: pnpm check
       - run: pnpm test:run
+      - run: pnpm packages:build
       - run: pnpm build
 
   verify-models:

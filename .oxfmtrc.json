@@ -4,6 +4,7 @@
   "ignorePatterns": [
     "src/routeTree.gen.ts",
     "src/libs/wasm/**",
+    "dist-packages/**",
     "node_modules/**",
     ".output/**",
     ".nitro/**",

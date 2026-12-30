@@ -184,9 +184,14 @@ pnpm bench            # Run all Node codec and core benchmarks
 pnpm bench:browser    # Run the browser codec and core benchmarks in Chromium
 pnpm wasm:test        # Blood core tests
 pnpm wasm:build       # Rebuild generated Blood WASM packages
+pnpm packages:build   # Build npm-ready Blood core package directories
+pnpm packages:pack    # Build and pack Blood core tarballs
+pnpm packages:publish # Publish Blood core packages to npm
 ```
 
 Run one test file with `pnpm test:run tests/path/to/test.test.ts`. Read [AGENTS.md](AGENTS.md) and [.agents/CONTEXT.md](.agents/CONTEXT.md) before making architectural changes. Blood packages live under `packages/`; their generated browser packages are committed under `src/libs/wasm/` so the app build does not require the Blood toolchain.
+
+The Blood cores are also packaged as standalone npm libraries. See [packages/README.md](packages/README.md) for the package list, install and usage examples, tarball packing, and the manual npm publish workflow. A separate repository is not needed; the sources and publishable packages stay in this repository.
 
 [Formal model coverage](verification/coverage.md) lists the properties Spock checks for each tool. [Implementation contracts](verification/contracts.md) link to the Vitest tests that exercise real code.
 

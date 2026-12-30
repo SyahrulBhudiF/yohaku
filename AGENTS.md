@@ -70,6 +70,9 @@ with `pnpm repos:sync` (`.agents/setup` runs it). Never edit files under `repos/
 - `pnpm bench:browser` — run all browser benchmarks in Chromium
 - `pnpm wasm:build` — rebuild the Blood WASM packages
 - `pnpm wasm:test` — run the Blood package tests
+- `pnpm packages:build` — build npm-ready Blood core package directories
+- `pnpm packages:pack` — build and pack Blood core tarballs
+- `pnpm packages:publish` — publish Blood core packages to npm
 - `pnpm fuzz:wasm` — run differential parity fuzzing against the old Rust Wasm artifacts
 - `pnpm lint:fix` / `pnpm format` — auto-fix lint / format
 - Single test: `pnpm test:run tests/infrastructure/services/image-processor.test.ts`

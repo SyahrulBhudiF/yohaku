@@ -29,5 +29,8 @@ packages/**/target
 # Blood compiler store
 .blood/
 
+# Generated npm package directories and tarballs
+dist-packages/
+
 # Quint model checker output
 _apalache-out/

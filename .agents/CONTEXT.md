@@ -127,4 +127,6 @@ Markdown, and downloads public Instagram or Facebook videos.
     `packages/document-core`. Generated packages under `src/libs/wasm/` are
     committed so the app build does not need Blood. CI runs the Blood package
     tests. Run `pnpm wasm:build` after changing any core source and
-    `pnpm wasm:test` for the native tests.
+    `pnpm wasm:test` for the native tests. `scripts/blood-packages.mjs` packages
+    the generated wrappers as scoped npm libraries with Node entries; publishing
+    uses the same repository, not a separate one.
