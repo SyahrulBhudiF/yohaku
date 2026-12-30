@@ -383,9 +383,9 @@ const CONTENT: Record<
     related: ["/media/video-to-mp3", "/image/compress"],
   },
   "/media/social-downloader": {
-    title: "YouTube, Instagram & Facebook Video Downloader",
+    title: "Instagram & Facebook Video Downloader",
     description:
-      "Download videos or extract audio from supported public YouTube, Instagram and Facebook links. Private or login-protected posts are not supported.",
+      "Download videos or extract audio from supported public Instagram and Facebook links. Private or login-protected posts are not supported.",
     guide:
       "Paste a supported public video URL and choose an available download or audio option. Use this only for media you are allowed to download. For a video already saved on your device, use the local Video to MP3 converter.",
     guideId:

@@ -71,7 +71,7 @@ const shouldRetryResolve = (cause: unknown) => {
   const detail = typeof cause === "string" ? cause : ""
 
   if (
-    /bot-check|http 403|http 429|timed out|timeout|network|failed to fetch|request failed|worker/i.test(
+    /http 403|http 429|timed out|timeout|network|failed to fetch|request failed|worker/i.test(
       detail,
     )
   ) {
@@ -83,8 +83,6 @@ const shouldRetryResolve = (cause: unknown) => {
   )
 }
 
-// Each attempt is a new Worker request, so a transient YouTube bot check can
-// land on a different egress IP and succeed without asking the user to retry.
 const resolveWithRetry = async (url: string) => {
   let last: unknown = "worker"
 
@@ -104,7 +102,6 @@ const resolveWithRetry = async (url: string) => {
 }
 
 const PLATFORM_NAMES: Record<SocialMediaPlatform, string> = {
-  youtube: "YouTube",
   instagram: "Instagram",
   facebook: "Facebook",
 }
@@ -112,12 +109,6 @@ const PLATFORM_NAMES: Record<SocialMediaPlatform, string> = {
 const mapResolveFailure = (cause: unknown, platform: SocialMediaPlatform) => {
   const detail = typeof cause === "string" ? cause : ""
   const platformName = PLATFORM_NAMES[platform]
-
-  if (/bot-check/i.test(detail)) {
-    return new SocialMediaDownloaderError({
-      message: `${platformName} is asking for a bot check, so this link cannot be resolved right now. Try again later.`,
-    })
-  }
 
   if (/rate limit|please wait|try again later/i.test(detail)) {
     return new SocialMediaDownloaderError({
@@ -133,8 +124,7 @@ const mapResolveFailure = (cause: unknown, platform: SocialMediaPlatform) => {
 
   if (/unsupported url|no extractor|only individual video|not a public video/i.test(detail)) {
     return new SocialMediaDownloaderError({
-      message:
-        "Paste a direct YouTube video, YouTube Short, Instagram Reel, or Facebook video link.",
+      message: "Paste an Instagram or Facebook video link.",
     })
   }
 
@@ -188,12 +178,9 @@ export const resolveSocialMedia = Effect.fn("SocialMedia.resolve")(function* (in
     })
   }
 
-  const videoId = parsed.platform === "youtube" ? new URL(parsed.url).searchParams.get("v") : null
-
   return {
     info,
     platform: parsed.platform,
-    videoId,
     videoFormat,
     audioFormat,
     mergedVideo,

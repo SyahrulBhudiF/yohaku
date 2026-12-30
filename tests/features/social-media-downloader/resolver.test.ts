@@ -11,53 +11,6 @@ const wasmPath = new URL(
 
 initSync({ module: readFileSync(wasmPath) })
 
-const PLAYER_JS = `
-var H = {
-  reverse: function (a) { a.reverse() },
-  swap: function (a, b) { var c = a[0]; a[0] = a[b % a.length]; a[b % a.length] = c }
-};
-function sig(a) { a = a.split(""); H.reverse(a); H.swap(a, 2); return a.join("") }
-var nfd = [nsig];
-function nsig(a) { a = a.split(""); a.reverse(); return a.join("") }
-var helper = { set: function (key, value) { return value } };
-helper.set("signature", sig(decodeURIComponent("abc")));
-helper.set("n", nfd[0](decodeURIComponent("abc")));
-`
-
-const PLAYER_JSON = JSON.stringify({
-  playabilityStatus: { status: "OK" },
-  videoDetails: {
-    videoId: "abc123",
-    title: "Sample video",
-    lengthSeconds: "60",
-    author: "Creator",
-    isLiveContent: false,
-  },
-  streamingData: {
-    formats: [
-      {
-        itag: 18,
-        url: "https://rr.googlevideo.com/videoplayback?n=abcdef&x=1",
-        mimeType: 'video/mp4; codecs="avc1.42001E, mp4a.40.2"',
-        bitrate: 500000,
-        width: 640,
-        height: 360,
-        fps: 30,
-      },
-      {
-        itag: 137,
-        signatureCipher:
-          "s=0123456789&sp=sig&url=https%3A%2F%2Frr.googlevideo.com%2Fvideoplayback%3Fid%3D137",
-        mimeType: 'video/mp4; codecs="avc1.640028"',
-        bitrate: 2500000,
-        width: 1920,
-        height: 1080,
-        fps: 30,
-      },
-    ],
-  },
-})
-
 const INSTAGRAM_HOME =
   '<html><script>{"csrf_token":"CSRF","LSD",[],{"token":"LSDTOKEN"},"IG_USER_EIMU":"129477"}</script></html>'
 
@@ -92,33 +45,6 @@ const INSTAGRAM_GRAPHQL = JSON.stringify({
 })
 
 describe("MediaResolver", () => {
-  it("solves YouTube signatureCipher and n parameters with the player JS", async () => {
-    const bridge = async (url: string) => {
-      if (url.includes("iframe_api")) return new Response("player/1234abcd/en_US", { status: 200 })
-      if (url.includes("base.js")) return new Response(PLAYER_JS, { status: 200 })
-
-      if (url.includes("visitor_id")) {
-        return new Response(JSON.stringify({ responseContext: { visitorData: "VISITOR" } }), {
-          status: 200,
-        })
-      }
-
-      if (url.includes("youtubei/v1/player")) return new Response(PLAYER_JSON, { status: 200 })
-
-      return new Response("not found", { status: 404 })
-    }
-    const resolver = new MediaResolver(bridge)
-    const info = await resolver.resolve("https://www.youtube.com/watch?v=abc123")
-
-    expect(info.formats).toHaveLength(2)
-    expect(info.formats[0].url).toContain("n=fedcba")
-    expect(info.formats[1].url).toContain("sig=7896543210")
-    expect(
-      info.formats.every((format: { signature_cipher?: string }) => !format.signature_cipher),
-    ).toBe(true)
-    resolver.free()
-  })
-
   it("resolves Instagram GraphQL media and DASH formats with the current query", async () => {
     let graphqlRequest: { url: string; headers: Headers; body: string } | undefined
     const bridge = async (url: string, init?: RequestInit) => {
@@ -236,87 +162,5 @@ describe("MediaResolver", () => {
       /login wall/,
     )
     walled.free()
-  })
-
-  it("reports YouTube live stream and playability errors", async () => {
-    const bridge = async (url: string) => {
-      if (url.includes("iframe_api")) return new Response("player/1234abcd/en_US", { status: 200 })
-      if (url.includes("base.js")) return new Response(PLAYER_JS, { status: 200 })
-      if (url.includes("visitor_id")) return new Response("{}", { status: 200 })
-
-      if (url.includes("youtubei/v1/player")) {
-        return new Response(
-          JSON.stringify({
-            playabilityStatus: {
-              status: "LIVE_STREAM_OFFLINE",
-              reason: "This live event will begin soon.",
-            },
-          }),
-          { status: 200 },
-        )
-      }
-
-      return new Response("not found", { status: 404 })
-    }
-    const resolver = new MediaResolver(bridge)
-
-    await expect(resolver.resolve("https://www.youtube.com/watch?v=abc123")).rejects.toThrow(
-      /not currently live/,
-    )
-    resolver.free()
-  })
-
-  it("keeps direct YouTube formats when CSP blocks dynamic code evaluation", async () => {
-    const originalFunction = globalThis.Function
-
-    globalThis.Function = (() => {
-      throw new Error("blocked by CSP")
-    }) as unknown as FunctionConstructor
-
-    const bridge = async (url: string) => {
-      if (url.includes("iframe_api")) return new Response("player/7777abcd/en_US", { status: 200 })
-      if (url.includes("base.js")) return new Response("var nothing = 1;", { status: 200 })
-      if (url.includes("visitor_id")) return new Response("{}", { status: 200 })
-
-      if (url.includes("youtubei/v1/player")) {
-        return new Response(
-          JSON.stringify({
-            playabilityStatus: { status: "OK" },
-            videoDetails: { videoId: "abc123", title: "Direct", lengthSeconds: "10" },
-            streamingData: {
-              formats: [
-                {
-                  itag: 18,
-                  url: "https://rr.googlevideo.com/videoplayback?id=direct",
-                  mimeType: 'video/mp4; codecs="avc1.42001E, mp4a.40.2"',
-                  bitrate: 500000,
-                },
-                {
-                  itag: 137,
-                  signatureCipher:
-                    "s=abc&sp=sig&url=https%3A%2F%2Frr.googlevideo.com%2Fvideoplayback%3Fid%3Dcipher",
-                  mimeType: 'video/mp4; codecs="avc1.640028"',
-                  bitrate: 2500000,
-                },
-              ],
-            },
-          }),
-          { status: 200 },
-        )
-      }
-
-      return new Response("not found", { status: 404 })
-    }
-    const resolver = new MediaResolver(bridge)
-
-    try {
-      const info = await resolver.resolve("https://www.youtube.com/watch?v=abc123")
-
-      expect(info.formats).toHaveLength(1)
-      expect(info.formats[0].url).toBe("https://rr.googlevideo.com/videoplayback?id=direct")
-    } finally {
-      globalThis.Function = originalFunction
-      resolver.free()
-    }
   })
 })

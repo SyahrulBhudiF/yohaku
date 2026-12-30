@@ -12,7 +12,7 @@ SVG, handles PDF pages, signatures, page numbers, watermarks, and interactive
 form filling and flattening, converts
 between PDF, images, Word, Excel, and PowerPoint, extracts audio from local
 media files to MP3, converts Markdown and DOCX/PDF documents to and from
-Markdown, and downloads public YouTube, Instagram, or Facebook videos.
+Markdown, and downloads public Instagram or Facebook videos.
 
 ## Architecture decisions
 
@@ -61,9 +61,8 @@ Markdown, and downloads public YouTube, Instagram, or Facebook videos.
    `imagetracerjs`; the earlier VTracer experiment was reverted for photographic
    quality. Local and public-media audio conversion use Mediabunny for demuxing
    and browser-native decoding, with the LAME WASM encoder in a worker. Public
-   YouTube, Instagram, and Facebook metadata is resolved by the `social-media-core`
+   Instagram and Facebook metadata is resolved by the `social-media-core`
    Blood/WASM parsers behind a browser fetch bridge (Facebook page/embed,
-   YouTube innertube with the vendored EJS player solver, Instagram
    PolarisPostRootQuery GraphQL plus HTML fallback). A same-origin Worker proxy
    forwards only allowlisted platform and CDN hosts, strips credentials,
    validates redirects, rate-limits requests, and streams downloads without

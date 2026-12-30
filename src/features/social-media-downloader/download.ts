@@ -36,7 +36,6 @@ const downloadFormatResponse = (
   format: SocialMediaFormat,
   platform: SocialMediaPlatform,
   fileName: string,
-  videoId?: string,
 ) =>
   fetch("/api/media/download", {
     method: "POST",
@@ -46,8 +45,6 @@ const downloadFormatResponse = (
       platform,
       fileName,
       headers: (format.http_headers ?? []).map(([name, value]) => ({ name, value })),
-      ...(videoId ? { videoId } : {}),
-      ...(format.itag != null ? { itag: format.itag } : {}),
     }),
   })
 
@@ -183,7 +180,7 @@ const downloadMergedVideo = (
   Effect.gen(function* () {
     const { video, audio, container } = request.merge
     const videoResponse = yield* Effect.tryPromise({
-      try: () => downloadFormatResponse(video, request.platform, request.fileName, request.videoId),
+      try: () => downloadFormatResponse(video, request.platform, request.fileName),
       catch: (cause) =>
         new SocialMediaDownloaderError({
           message: "Could not connect to the media download service. Try again in a moment.",
@@ -216,7 +213,7 @@ const downloadMergedVideo = (
     }
 
     const audioResponse = yield* Effect.tryPromise({
-      try: () => downloadFormatResponse(audio, request.platform, request.fileName, request.videoId),
+      try: () => downloadFormatResponse(audio, request.platform, request.fileName),
       catch: (cause) =>
         new SocialMediaDownloaderError({
           message: "Could not connect to the media download service. Try again in a moment.",
@@ -318,8 +315,7 @@ export const downloadSocialMedia: (
     }
 
     const response = yield* Effect.tryPromise({
-      try: () =>
-        downloadFormatResponse(request.format, request.platform, request.fileName, request.videoId),
+      try: () => downloadFormatResponse(request.format, request.platform, request.fileName),
       catch: (cause) =>
         new SocialMediaDownloaderError({
           message: "Could not connect to the media download service. Try again in a moment.",

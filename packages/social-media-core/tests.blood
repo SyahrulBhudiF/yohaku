@@ -62,40 +62,6 @@ test "builds facebook embed urls from video ids" {
     assert embed_url("https://fb.watch/abc123/") is .None
 }
 
-priv const YOUTUBE_PLAYER: str = "{\"playabilityStatus\":{\"status\":\"OK\"},\"videoDetails\":{\"videoId\":\"abc123\",\"title\":\"Sample video\",\"lengthSeconds\":\"61\",\"author\":\"Creator\",\"shortDescription\":\"A sample\",\"isLiveContent\":false},\"streamingData\":{\"formats\":[{\"itag\":18,\"url\":\"https://rr.googlevideo.com/videoplayback?id=18\",\"mimeType\":\"video/mp4; codecs=\\\"avc1.42001E, mp4a.40.2\\\"\",\"bitrate\":500000,\"width\":640,\"height\":360,\"fps\":30,\"contentLength\":\"1000\"}],\"adaptiveFormats\":[{\"itag\":137,\"url\":\"https://rr.googlevideo.com/videoplayback?id=137\",\"mimeType\":\"video/mp4; codecs=\\\"avc1.640028\\\"\",\"bitrate\":2500000,\"width\":1920,\"height\":1080,\"fps\":30},{\"itag\":251,\"url\":\"https://rr.googlevideo.com/videoplayback?id=251\",\"mimeType\":\"audio/webm; codecs=\\\"opus\\\"\",\"bitrate\":160000,\"audioSampleRate\":\"48000\",\"audioChannels\":2}]}}"
-
-test "parses a youtube player response" {
-    let json = resolve_youtube_json(
-        std.bytes.of_str(YOUTUBE_PLAYER).view_of(),
-        "abc123",
-        "https://www.youtube.com/watch?v=abc123",
-    )
-
-    assert json.contains("\"id\":\"abc123\"")
-    assert json.contains("\"title\":\"Sample video\"")
-    assert json.contains("\"uploader\":\"Creator\"")
-    assert json.contains("\"secs\":61")
-    assert json.contains("\"is_live\":false")
-    assert json.contains("https://rr.googlevideo.com/videoplayback?id=18")
-    assert json.contains("\"codec\":\"avc1.42001E\"")
-    assert json.contains("\"codec\":\"mp4a.40.2\"")
-    assert json.contains("\"container\":\"Mp4\"")
-    assert json.contains("\"container\":\"Weba\"")
-    assert json.contains("\"codec\":\"opus\"")
-    assert json.contains("\"sample_rate\":48000")
-}
-
-test "reports youtube playability failures" {
-    let json = resolve_youtube_json(
-        std.bytes.of_str("{\"playabilityStatus\":{\"status\":\"LOGIN_REQUIRED\",\"reason\":\"Sign in to confirm you're not a bot\"}}").view_of(),
-        "abc123",
-        "https://www.youtube.com/watch?v=abc123",
-    )
-
-    assert json.contains("\"error\"")
-    assert json.contains("bot check")
-}
-
 priv const INSTAGRAM_PAGE: str = "<html><head><meta property=\"og:title\" content=\"Creator on Instagram: Sample reel\" /><meta property=\"og:description\" content=\"Sample caption\" /></head><body><script>{\"owner\":{\"username\":\"creator\"},\"dimensions\":{\"width\":720,\"height\":1280},\"video_url\":\"https:\\/\\/scontent.cdninstagram.com\\/video.mp4\"}</script></body></html>"
 
 test "parses an instagram reel page" {
@@ -189,46 +155,4 @@ test "reports instagram rate limits and login walls" {
     let login = "{\"message\":\"You must log in to continue.\",\"require_login\":true,\"status\":\"fail\"}"
     let login_error = resolve_instagram_graphql_json(std.bytes.of_str(login).view_of(), "AbC123")
     assert login_error.contains("login wall")
-}
-
-test "keeps youtube signature cipher formats for the wrapper" {
-    let player = "{\"playabilityStatus\":{\"status\":\"OK\"},\"videoDetails\":{\"videoId\":\"abc123\",\"title\":\"Cipher\",\"lengthSeconds\":\"10\"},\"streamingData\":{\"formats\":[{\"itag\":18,\"signatureCipher\":\"s=abc&sp=sig&url=https%3A%2F%2Fr.test%2Fv\",\"mimeType\":\"video/mp4; codecs=\\\"avc1, mp4a\\\"\"}]}}"
-    let json = resolve_youtube_json(std.bytes.of_str(player).view_of(), "abc123", "https://www.youtube.com/watch?v=abc123")
-    assert json.contains("\"signature_cipher\":\"s=abc&sp=sig&url=https%3A%2F%2Fr.test%2Fv\"")
-    assert json.contains("\"container\":\"Mp4\"")
-}
-
-test "maps youtube playability statuses and live streams" {
-    let offline = resolve_youtube_json(
-        std.bytes.of_str("{\"playabilityStatus\":{\"status\":\"LIVE_STREAM_OFFLINE\",\"reason\":\"This live event will begin in 3 hours.\"}}").view_of(),
-        "abc123",
-        "https://www.youtube.com/watch?v=abc123",
-    )
-    assert offline.contains("not currently live")
-
-    let upcoming = resolve_youtube_json(
-        std.bytes.of_str("{\"playabilityStatus\":{\"status\":\"UPCOMING\"}}").view_of(),
-        "abc123",
-        "https://www.youtube.com/watch?v=abc123",
-    )
-    assert upcoming.contains("has not started yet")
-
-    let age = resolve_youtube_json(
-        std.bytes.of_str("{\"playabilityStatus\":{\"status\":\"AGE_CHECK_REQUIRED\",\"reason\":\"This video may be inappropriate for some users.\"}}").view_of(),
-        "abc123",
-        "https://www.youtube.com/watch?v=abc123",
-    )
-    assert age.contains("age-restricted")
-
-    let unavailable = resolve_youtube_json(
-        std.bytes.of_str("{\"playabilityStatus\":{\"status\":\"UNPLAYABLE\",\"reason\":\"The uploader has not made this video available in your country.\"}}").view_of(),
-        "abc123",
-        "https://www.youtube.com/watch?v=abc123",
-    )
-    assert unavailable.contains("unavailable")
-
-    let live = "{\"playabilityStatus\":{\"status\":\"OK\"},\"videoDetails\":{\"videoId\":\"abc123\",\"title\":\"Live\",\"lengthSeconds\":\"0\",\"isLiveContent\":true,\"isLive\":true},\"streamingData\":{\"formats\":[{\"itag\":18,\"url\":\"https://rr.googlevideo.com/videoplayback?id=18\",\"mimeType\":\"video/mp4; codecs=\\\"avc1.42001E, mp4a.40.2\\\"\",\"bitrate\":500000}]}}"
-    let live_json = resolve_youtube_json(std.bytes.of_str(live).view_of(), "abc123", "https://www.youtube.com/watch?v=abc123")
-    assert live_json.contains("\"is_live\":true")
-    assert live_json.contains("https://rr.googlevideo.com/videoplayback?id=18")
 }

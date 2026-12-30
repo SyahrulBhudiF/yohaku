@@ -19,7 +19,7 @@ export const parseSocialMediaUrl = (input: string): SocialMediaUrlResult => {
   const value = input.trim()
 
   if (!value || value.length > MAX_SOCIAL_MEDIA_URL_LENGTH) {
-    return { ok: false, message: "Paste a YouTube, Instagram, or Facebook video link." }
+    return { ok: false, message: "Paste an Instagram or Facebook video link." }
   }
 
   let url: URL
@@ -31,36 +31,10 @@ export const parseSocialMediaUrl = (input: string): SocialMediaUrlResult => {
   }
 
   if (url.protocol !== "https:" || url.username || url.password || url.port) {
-    return { ok: false, message: "Use a public HTTPS link from YouTube, Instagram, or Facebook." }
+    return { ok: false, message: "Use a public HTTPS link from Instagram or Facebook." }
   }
 
   const host = url.hostname.toLowerCase()
-
-  if (
-    host === "youtu.be" ||
-    isHostOrSubdomain(host, "youtube.com") ||
-    isHostOrSubdomain(host, "youtube-nocookie.com")
-  ) {
-    const segments = url.pathname.split("/").filter(Boolean)
-    const videoId =
-      host === "youtu.be"
-        ? segments[0]
-        : url.pathname === "/watch"
-          ? url.searchParams.get("v")
-          : ["shorts", "embed", "live", "v"].includes(segments[0] ?? "")
-            ? segments[1]
-            : null
-
-    if (!videoId || !/^[a-zA-Z0-9_-]{6,20}$/.test(videoId)) {
-      return { ok: false, message: "Use a direct YouTube video or Shorts link, not a playlist." }
-    }
-
-    const canonical = new URL("https://www.youtube.com/watch")
-
-    canonical.searchParams.set("v", videoId)
-
-    return { ok: true, url: canonical.toString(), platform: "youtube" }
-  }
 
   if (isHostOrSubdomain(host, "instagram.com")) {
     const segments = url.pathname.split("/").filter(Boolean)
@@ -83,7 +57,7 @@ export const parseSocialMediaUrl = (input: string): SocialMediaUrlResult => {
     return parseFacebookUrl(url)
   }
 
-  return { ok: false, message: "Only YouTube, Instagram, and Facebook links are supported." }
+  return { ok: false, message: "Only Instagram and Facebook links are supported." }
 }
 
 const FACEBOOK_VIDEO_ID = /^\d{5,25}$/
@@ -186,12 +160,6 @@ export const getSocialMediaEmbedUrl = (
 
   if (!parsed.ok || parsed.platform !== platform) return null
 
-  if (platform === "youtube") {
-    const videoId = new URL(parsed.url).searchParams.get("v")
-
-    return videoId ? `https://www.youtube-nocookie.com/embed/${encodeURIComponent(videoId)}` : null
-  }
-
   if (platform === "facebook") {
     const url = new URL(parsed.url)
     const isVideoPage =
@@ -225,13 +193,7 @@ const isSupportedMediaUrl = (value: string) => {
       url.protocol === "https:" &&
       !url.username &&
       !url.password &&
-      (isHostOrSubdomain(host, "youtube.com") ||
-        isHostOrSubdomain(host, "youtube-nocookie.com") ||
-        host === "youtu.be" ||
-        isHostOrSubdomain(host, "youtubei.googleapis.com") ||
-        isHostOrSubdomain(host, "googlevideo.com") ||
-        isHostOrSubdomain(host, "ytimg.com") ||
-        isHostOrSubdomain(host, "instagram.com") ||
+      (isHostOrSubdomain(host, "instagram.com") ||
         isHostOrSubdomain(host, "cdninstagram.com") ||
         isHostOrSubdomain(host, "facebook.com") ||
         host === "fb.watch" ||

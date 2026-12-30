@@ -513,12 +513,11 @@ export const TOOLS: ReadonlyArray<ToolDefinition> = [
   },
   {
     id: "social-media-downloader",
-    title: "YouTube, Instagram & Facebook downloader",
-    description: "Download public YouTube, Instagram or Facebook videos, or extract their audio.",
+    title: "Instagram & Facebook downloader",
+    description: "Download public Instagram or Facebook videos, or extract their audio.",
     indonesian: {
-      title: "Unduh video YouTube, Instagram & Facebook",
-      description:
-        "Unduh video publik dari YouTube, Instagram, atau Facebook, atau ambil audionya saja.",
+      title: "Unduh video Instagram & Facebook",
+      description: "Unduh video publik dari Instagram atau Facebook, atau ambil audionya saja.",
     },
     keywords: ["unduh video"],
     category: "media",

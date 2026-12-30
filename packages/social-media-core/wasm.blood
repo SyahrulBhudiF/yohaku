@@ -23,19 +23,6 @@ pub fn resolve_facebook_export(
     copy_out(json, mut output)
 }
 
-@export("resolve_youtube")
-pub fn resolve_youtube_export(
-    player: [u8],
-    video_id: [u8],
-    webpage_url: [u8],
-    mut output: [u8],
-) -> u64 {
-    let video_id_str = std.text.from_utf8_slice(video_id) ?? ""
-    let url_str = std.text.from_utf8_slice(webpage_url) ?? ""
-    let json = resolve_youtube_json(player, video_id_str, url_str)
-    copy_out(json, mut output)
-}
-
 @export("resolve_instagram")
 pub fn resolve_instagram_export(
     html: [u8],
@@ -64,7 +51,6 @@ pub fn resolve_instagram_graphql_export(
 pub fn root(flag: u32) -> u32 {
     if flag == 0x534D_4544 {
         let _ = parse_page_json("", "")
-        let _ = resolve_youtube_json(b"{}", "", "")
         let _ = resolve_instagram_json("", "")
         let _ = resolve_instagram_graphql_json(b"{}", "")
     }

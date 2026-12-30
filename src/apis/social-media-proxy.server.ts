@@ -33,20 +33,9 @@ const proxy = async (
   platform?: SocialMediaPlatform,
   fileName?: string,
   suppliedHeaders?: Headers,
-  videoId?: string,
-  itag?: number,
 ) => {
   if (kind === "download") {
-    return proxyDownload(
-      request,
-      target,
-      fetcher,
-      platform,
-      fileName,
-      suppliedHeaders,
-      videoId,
-      itag,
-    )
+    return proxyDownload(request, target, fetcher, platform, fileName, suppliedHeaders)
   }
 
   const requestContentLength = Number(request.headers.get("content-length") ?? 0)
@@ -146,10 +135,7 @@ export const handleMediaResolveProxy = async (request: Request, fetcher: Fetcher
   const target = parseUpstreamUrl(new URL(request.url).searchParams.get("url"))
 
   if (!target || !isPlatformUrl(target.toString())) {
-    return mediaProxyResponse(
-      "Only public YouTube, Instagram, and Facebook URLs are supported.",
-      400,
-    )
+    return mediaProxyResponse("Only public Instagram and Facebook URLs are supported.", 400)
   }
 
   return proxy(request, target, "control", fetcher)
@@ -189,7 +175,5 @@ export const handleMediaDownloadProxy = async (request: Request, fetcher: Fetche
     download.platform,
     download.fileName,
     formatHeaders,
-    download.videoId,
-    download.itag,
   )
 }

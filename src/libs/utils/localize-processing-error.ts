@@ -170,21 +170,14 @@ const translations = new Map<string, string>([
   ["Enter Markdown text to convert.", "Masukkan teks Markdown untuk dikonversi."],
   ["Enter valid Markdown text to convert.", "Masukkan teks Markdown yang valid."],
   [
-    "Only YouTube, Instagram, and Facebook links are supported.",
-    "Hanya tautan YouTube, Instagram, dan Facebook yang didukung.",
+    "Only Instagram and Facebook links are supported.",
+    "Hanya tautan Instagram dan Facebook yang didukung.",
   ],
   ["That link is not a valid URL.", "URL tidak valid."],
+  ["Paste an Instagram or Facebook video link.", "Tempel tautan video Instagram atau Facebook."],
   [
-    "Paste a YouTube, Instagram, or Facebook video link.",
-    "Tempel tautan video YouTube, Instagram, atau Facebook.",
-  ],
-  [
-    "Use a public HTTPS link from YouTube, Instagram, or Facebook.",
-    "Gunakan tautan HTTPS publik dari YouTube, Instagram, atau Facebook.",
-  ],
-  [
-    "Use a direct YouTube video or Shorts link, not a playlist.",
-    "Gunakan tautan langsung ke video YouTube atau Shorts, bukan playlist.",
+    "Use a public HTTPS link from Instagram or Facebook.",
+    "Gunakan tautan HTTPS publik dari Instagram atau Facebook.",
   ],
   [
     "Use a public Instagram post or Reel link.",
@@ -378,16 +371,8 @@ export function localizeProcessingError(message: string, locale: "en" | "id"): s
 
   if (gifFrames) return `Pendekkan klip atau kurangi laju frame. Batas GIF: ${gifFrames[1]} frame.`
 
-  const botCheck =
-    /^(YouTube|Instagram|Facebook) is asking for a bot check, so this link cannot be resolved right now\. Try again later\.$/.exec(
-      message,
-    )
-
-  if (botCheck)
-    return `${botCheck[1]} meminta pemeriksaan bot, jadi tautan belum bisa diproses. Coba lagi nanti.`
-
   const blocked =
-    /^(YouTube|Instagram|Facebook) blocked this request\. Only public posts work, and access can change without notice\.$/.exec(
+    /^(Instagram|Facebook) blocked this request\. Only public posts work, and access can change without notice\.$/.exec(
       message,
     )
 

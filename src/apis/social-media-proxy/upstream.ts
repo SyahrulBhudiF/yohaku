@@ -8,12 +8,6 @@ import {
 } from "@/libs/schemas/social-media"
 
 const MEDIA_HOST_SUFFIXES = [
-  "youtube.com",
-  "youtube-nocookie.com",
-  "youtu.be",
-  "youtubei.googleapis.com",
-  "googlevideo.com",
-  "ytimg.com",
   "instagram.com",
   "cdninstagram.com",
   "facebook.com",
@@ -40,11 +34,8 @@ export const SAFE_UPSTREAM_HEADERS = new Set([
   "x-csrftoken",
   "x-fb-friendly-name",
   "x-fb-lsd",
-  "x-goog-api-key",
   "x-requested-with",
   "x-ig-app-id",
-  "x-youtube-client-name",
-  "x-youtube-client-version",
 ])
 
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308])
@@ -97,14 +88,11 @@ export const inferPlatform = (target: URL): SocialMediaPlatform => {
   const host = target.hostname.toLowerCase()
 
   if (host.includes("facebook") || host === "fb.watch" || host.includes("fbcdn")) return "facebook"
-  if (host.includes("instagram") || host.includes("cdninstagram") || host.includes("fbsbx"))
-    return "instagram"
 
-  return "youtube"
+  return "instagram"
 }
 
 const PLATFORM_ORIGINS: Record<SocialMediaPlatform, string> = {
-  youtube: "https://www.youtube.com",
   instagram: "https://www.instagram.com",
   facebook: "https://www.facebook.com",
 }
@@ -369,9 +357,3 @@ export const parseContentRangeTotal = (value: string | null) => {
 
   return match?.[1] ? Number(match[1]) : null
 }
-
-/**
- * Ask YouTube for a fresh direct URL for one format. The returned URL is bound
- * to the egress IP of this request, so the media fetch must happen in the same
- * request. The browser resolver remains the source of truth for metadata.
- */

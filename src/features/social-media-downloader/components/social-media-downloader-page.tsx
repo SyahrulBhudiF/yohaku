@@ -35,7 +35,6 @@ import { useSocialMediaDownloader } from "../use-social-media-downloader"
 import { SocialMediaPreview } from "./social-media-preview"
 
 const PLATFORM_LABELS: Record<SocialMediaPlatform, string> = {
-  youtube: "YouTube",
   instagram: "Instagram",
   facebook: "Facebook",
 }
@@ -103,14 +102,12 @@ export function SocialMediaDownloaderPage() {
     <div lang={locale} className="mx-auto flex w-full max-w-3xl flex-col gap-6">
       <ToolPageHeader id="social-media-downloader" japanese="動画をダウンロード">
         <h1 className="text-3xl font-normal tracking-tight">
-          {id
-            ? "Unduh video YouTube, Instagram, dan Facebook"
-            : "YouTube, Instagram & Facebook downloader"}
+          {id ? "Unduh video Instagram dan Facebook" : "Instagram & Facebook downloader"}
         </h1>
         <p className="text-muted-foreground">
           {id
-            ? "Tempel tautan publik dari YouTube, Instagram, atau Facebook untuk menyimpan video atau mengambil audionya sebagai MP3. Media diteruskan melalui Yohaku dan diproses di browser Anda."
-            : "Paste a public YouTube, Instagram, or Facebook link and save the video or extract an MP3. Media is streamed through Yohaku and processed in your browser."}
+            ? "Tempel tautan publik dari Instagram atau Facebook untuk menyimpan video atau mengambil audionya sebagai MP3. Media diteruskan melalui Yohaku dan diproses di browser Anda."
+            : "Paste a public Instagram or Facebook link and save the video or extract an MP3. Media is streamed through Yohaku and processed in your browser."}
         </p>
       </ToolPageHeader>
 
@@ -135,7 +132,7 @@ export function SocialMediaDownloaderPage() {
                     type="url"
                     inputMode="url"
                     autoComplete="url"
-                    placeholder="https://www.youtube.com/watch?v=…"
+                    placeholder="https://www.instagram.com/reel/…"
                     value={field.state.value}
                     onChange={(event) => field.handleChange(event.target.value)}
                     disabled={isPending}
@@ -153,8 +150,8 @@ export function SocialMediaDownloaderPage() {
                 <CameraIcon aria-hidden="true" className="size-4" />
                 <span>
                   {id
-                    ? "Video publik di YouTube, Instagram, dan Facebook"
-                    : "Public YouTube, Instagram and Facebook videos"}
+                    ? "Video publik di Instagram dan Facebook"
+                    : "Public Instagram and Facebook videos"}
                 </span>
               </div>
               <Button type="submit" disabled={isPending} aria-busy={isPending}>

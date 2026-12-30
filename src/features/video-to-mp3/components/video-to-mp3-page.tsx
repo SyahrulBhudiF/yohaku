@@ -44,8 +44,8 @@ export function VideoToMp3Page() {
       />
       <p className="text-sm text-muted-foreground">
         {id
-          ? "Browser membaca file media dan mengonversinya ke MP3 di latar belakang. Untuk tautan publik YouTube, Instagram, atau Facebook, gunakan alat unduh media sosial."
-          : "Uses your browser’s media decoders and a small WASM MP3 encoder in a worker. For public YouTube, Instagram, or Facebook links, use the separate media downloader."}
+          ? "Browser membaca file media dan mengonversinya ke MP3 di latar belakang. Untuk tautan publik Instagram atau Facebook, gunakan alat unduh media sosial."
+          : "Uses your browser’s media decoders and a small WASM MP3 encoder in a worker. For public Instagram or Facebook links, use the separate media downloader."}
       </p>
       {error && (
         <p

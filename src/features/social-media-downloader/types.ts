@@ -10,7 +10,6 @@ import type { MergedVideo } from "./validation"
 export interface ResolvedSocialMedia {
   readonly info: SocialMediaInfo
   readonly platform: SocialMediaPlatform
-  readonly videoId: string | null
   readonly videoFormat: SocialMediaFormat | null
   readonly audioFormat: SocialMediaFormat | null
   readonly mergedVideo: MergedVideo | null
@@ -31,7 +30,6 @@ export interface SocialMediaDownloadRequest {
   readonly platform: SocialMediaPlatform
   readonly fileName: string
   readonly mode: "video" | "mp3"
-  readonly videoId?: string
   readonly saveHandle?: BrowserFileHandle
   readonly merge?: {
     readonly video: SocialMediaFormat

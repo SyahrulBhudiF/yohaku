@@ -10,9 +10,7 @@
   "files": [
     "social_media_core_bg.wasm",
     "social_media_core.js",
-    "social_media_core.d.ts",
-    "youtube-solver-core.js",
-    "youtube-solver-lib.js"
+    "social_media_core.d.ts"
   ],
   "main": "social_media_core.js",
   "types": "social_media_core.d.ts",

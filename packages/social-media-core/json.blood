@@ -1,0 +1,78 @@
+namespace social_media_core;
+
+fn field_opt(c: std.json.Cursor, key: str) -> Option<std.json.Cursor> {
+    let value = c.opt_field(key) catch {
+        std.json.Bad { .. } => return .None,
+    }
+    value
+}
+
+fn cursor_str(c: std.json.Cursor) -> Option<str> {
+    let value = c.as_str() catch {
+        std.json.Bad { .. } => return .None,
+    }
+    .Some(value)
+}
+
+fn cursor_u64(c: std.json.Cursor) -> Option<u64> {
+    let value = c.as_u64() catch {
+        std.json.Bad { .. } => return .None,
+    }
+    .Some(value)
+}
+
+fn cursor_bool(c: std.json.Cursor) -> Option<bool> {
+    let value = c.as_bool() catch {
+        std.json.Bad { .. } => return .None,
+    }
+    .Some(value)
+}
+
+fn cursor_f64(c: std.json.Cursor) -> Option<f64> {
+    let value = c.as_f64() catch {
+        std.json.Bad { .. } => return .None,
+    }
+    .Some(value)
+}
+
+fn cursor_u64_flex(c: std.json.Cursor) -> Option<u64> {
+    let kind = c.kind() catch {
+        std.json.Bad { .. } => return .None,
+    }
+    match kind {
+        .Str => match cursor_str(c) {
+            .Some(text) => parse_u64_opt(text),
+            .None => .None,
+        },
+        .Number => cursor_u64(c),
+        _ => .None,
+    }
+}
+
+fn str_field(c: std.json.Cursor, key: str) -> Option<str> {
+    match field_opt(c, key) {
+        .Some(child) => cursor_str(child),
+        .None => .None,
+    }
+}
+
+fn u64_field(c: std.json.Cursor, key: str) -> Option<u64> {
+    match field_opt(c, key) {
+        .Some(child) => cursor_u64_flex(child),
+        .None => .None,
+    }
+}
+
+fn f64_field(c: std.json.Cursor, key: str) -> Option<f64> {
+    match field_opt(c, key) {
+        .Some(child) => cursor_f64(child),
+        .None => .None,
+    }
+}
+
+fn bool_field(c: std.json.Cursor, key: str) -> Option<bool> {
+    match field_opt(c, key) {
+        .Some(child) => cursor_bool(child),
+        .None => .None,
+    }
+}

@@ -13,11 +13,9 @@ const SECTIONS: ReadonlyArray<{
   readonly title: string
   readonly label: string
   readonly japanese: string
-  readonly description: string
   readonly indonesian: {
     readonly title: string
     readonly label: string
-    readonly description: string
   }
 }> = [
   {
@@ -25,13 +23,9 @@ const SECTIONS: ReadonlyArray<{
     title: "Image tools",
     label: "Image",
     japanese: "画像",
-    description:
-      "Convert, compress, resize, rotate, watermark, clean metadata, create icons, rasterize SVG, and turn images into PDFs.",
     indonesian: {
       title: "Alat gambar",
       label: "Gambar",
-      description:
-        "Konversi, kompres, putar, dan ubah ukuran gambar. Tambahkan tanda air, hapus metadata, buat ikon, ubah SVG ke PNG atau WebP, atau simpan gambar sebagai PDF.",
     },
   },
   {
@@ -39,13 +33,9 @@ const SECTIONS: ReadonlyArray<{
     title: "PDF tools",
     label: "PDF",
     japanese: "PDF",
-    description:
-      "Work with PDF files: organize, protect, annotate, sign, extract, or convert them.",
     indonesian: {
       title: "Alat PDF",
       label: "PDF",
-      description:
-        "Atur, lindungi, beri anotasi, tanda tangani, atau konversi PDF. Anda juga bisa mengambil halaman tertentu.",
     },
   },
   {
@@ -53,13 +43,9 @@ const SECTIONS: ReadonlyArray<{
     title: "Document tools",
     label: "Document",
     japanese: "文書",
-    description:
-      "Convert Markdown, Word, spreadsheets, JSON, CSV, and presentations to other formats.",
     indonesian: {
       title: "Alat dokumen",
       label: "Dokumen",
-      description:
-        "Konversi Markdown, Word, spreadsheet, JSON, CSV, dan presentasi ke format lain.",
     },
   },
   {
@@ -67,12 +53,9 @@ const SECTIONS: ReadonlyArray<{
     title: "Media tools",
     label: "Media",
     japanese: "メディア",
-    description: "Download public videos, extract MP3 audio, or convert local media.",
     indonesian: {
       title: "Alat media",
       label: "Media",
-      description:
-        "Unduh video publik, ambil audio sebagai MP3, atau konversi file media di perangkat Anda.",
     },
   },
 ]
@@ -124,51 +107,30 @@ const JAPANESE_TITLES: Record<string, string> = {
   "social-media-downloader": "動画のダウンロード",
 }
 
-function ToolCard({
-  tool,
-  japanese,
-  categoryLabel,
-  isIndonesian,
-}: {
-  tool: ToolDefinition
-  japanese: string
-  categoryLabel: string
-  isIndonesian: boolean
-}) {
+function ToolCard({ tool, isIndonesian }: { tool: ToolDefinition; isIndonesian: boolean }) {
   const { title, description } = isIndonesian ? tool.indonesian : tool
   const card = (
     <article
       className={cn(
-        "relative flex h-full min-h-40 items-center gap-4 rounded-md border border-outline-variant bg-card p-4 transition-colors motion-reduce:transition-none",
+        "grid h-full grid-cols-[auto_1fr_auto] items-center gap-x-3 gap-y-1 border-b border-outline-variant py-4 transition-colors motion-reduce:transition-none lg:grid-cols-[auto_1fr_1fr_auto] lg:py-5",
         tool.to ? "hover:bg-surface-container" : "opacity-60",
       )}
     >
-      <div className="min-w-0 flex-1 self-start">
-        <span className="mb-2 inline-flex rounded-md bg-secondary px-2 py-0.5 text-xs text-secondary-foreground">
-          <span lang="ja">{japanese}</span>
-          {japanese !== categoryLabel && (
-            <>
-              <span aria-hidden="true" className="mx-1.5">
-                /
-              </span>
-              {categoryLabel}
-            </>
-          )}
-        </span>
-        <h3 className="text-base leading-snug font-medium">{title}</h3>
+      <ToolPictogram id={tool.id} className="row-span-2 size-12 lg:row-span-1 lg:size-16" />
+      <div>
+        <h3 className="text-base leading-snug font-semibold">{title}</h3>
         <p lang="ja" className="mt-0.5 text-xs text-muted-foreground">
           {JAPANESE_TITLES[tool.id]}
         </p>
-        <p className="mt-2 text-sm text-muted-foreground">
-          {description}
-          {!tool.to && (isIndonesian ? " Segera hadir." : " Coming soon.")}
-        </p>
       </div>
-      <ToolPictogram id={tool.id} className="mr-2 size-20 shrink-0 sm:size-24" />
+      <p className="col-start-2 text-sm text-muted-foreground lg:col-start-3">
+        {description}
+        {!tool.to && (isIndonesian ? " Segera hadir." : " Coming soon.")}
+      </p>
       {tool.to && (
         <ArrowUpRightIcon
           aria-hidden="true"
-          className="absolute right-3 bottom-3 size-4 text-muted-foreground"
+          className="col-start-3 row-start-1 size-4 text-muted-foreground lg:col-start-4"
         />
       )}
     </article>
@@ -194,22 +156,23 @@ export function ToolGrid() {
   const isIndonesian = locale === "id"
 
   return (
-    <div lang={locale} className="mx-auto flex w-full max-w-5xl flex-col gap-8">
-      <div className="relative isolate flex min-h-44 items-center overflow-hidden py-4 sm:aspect-3/1 sm:min-h-48 sm:py-8">
+    <div lang={locale} className="mx-auto flex w-full max-w-5xl flex-col gap-6">
+      <div className="relative isolate flex flex-col gap-5 pt-4 sm:gap-6 sm:pt-6">
         <svg
           aria-hidden="true"
           viewBox="0 0 510 200"
           preserveAspectRatio="xMaxYMid meet"
-          className="pointer-events-none absolute -right-8 bottom-0 -z-10 h-full w-64 sm:right-0 sm:w-[85%]"
+          className="pointer-events-none absolute top-0 right-0 -z-10 h-24 w-[70%] max-sm:translate-x-5 sm:h-full sm:w-[55%]"
         >
           <defs>
             <radialGradient id="hero-halo" cx="50%" cy="15%" r="85%">
               <stop stopColor="var(--yohaku-sand)" stopOpacity=".19" />
               <stop offset="1" stopColor="var(--yohaku-sand)" stopOpacity="0" />
             </radialGradient>
-            <linearGradient id="hero-hills" x2="0" y2="1">
-              <stop stopColor="var(--yohaku-sage)" stopOpacity=".46" />
-              <stop offset="1" stopColor="var(--yohaku-sage)" stopOpacity="0" />
+            <linearGradient id="hero-ripples">
+              <stop stopColor="var(--yohaku-sage)" stopOpacity="0" />
+              <stop offset=".32" stopColor="var(--yohaku-sage)" stopOpacity=".65" />
+              <stop offset="1" stopColor="var(--yohaku-sand)" stopOpacity="0" />
             </linearGradient>
             <linearGradient id="hero-ink-wash" x2=".3" y2="1">
               <stop stopColor="var(--yohaku-sage)" stopOpacity=".65" />
@@ -221,16 +184,16 @@ export function ToolGrid() {
             </linearGradient>
           </defs>
           <circle cx="386" cy="116" r="110" fill="url(#hero-halo)" />
-          <path
-            d="M0 191c37-4 53-7 80-16 17-6 34-1 47-6 9-3 16 1 22 2 9-2 26-13 38-12 13 1 26 7 42 11 12-3 22-11 36-9 21 3 37 22 79 30Z"
-            fill="url(#hero-hills)"
-            className="hidden sm:block"
-          />
-          <path
-            d="M125 195c44-6 59-13 80-14 18-1 26-8 43-5 21 4 52 14 83 19Z"
-            fill="url(#hero-hills)"
-            className="hidden sm:block"
-          />
+          <g fill="none" stroke="url(#hero-ripples)" strokeWidth="1.4">
+            <path
+              id="hero-groove"
+              d="M88 151C154 151 158 98 222 119S263 174 343 174Q430 174 470 128"
+            />
+            <use href="#hero-groove" y="5" />
+            <use href="#hero-groove" y="10" />
+            <use href="#hero-groove" y="15" />
+            <use href="#hero-groove" y="20" />
+          </g>
           <g transform="translate(279 40) scale(1.15)">
             <path d="M0 0h58v58H0z" fill="url(#hero-ink-wash)" />
             <path d="M0 58 58 0v58z" fill="var(--yohaku-sage)" />
@@ -254,8 +217,8 @@ export function ToolGrid() {
             />
           </g>
         </svg>
-        <div className="flex w-[65%] flex-col gap-2 sm:w-[57%] sm:-translate-y-2 lg:-translate-y-3">
-          <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl lg:text-5xl">
+        <div className="flex w-[72%] flex-col gap-2">
+          <h1 className="text-[clamp(1.5rem,7.5vw,1.875rem)] leading-tight font-semibold tracking-tight sm:text-4xl lg:text-5xl">
             {isIndonesian ? "Alat sehari-hari." : "Everyday tools."}
           </h1>
           <p lang="ja" className="text-sm text-muted-foreground lg:text-xl">
@@ -265,24 +228,14 @@ export function ToolGrid() {
               className="ml-2 inline-block w-10 align-middle border-t border-outline"
             />
           </p>
-          <p className="mt-2 text-sm text-muted-foreground lg:text-base">
-            {isIndonesian
-              ? "Ubah PDF jadi gambar, kompres foto, dan ubah dokumen Office jadi PDF. Gratis, langsung di browser."
-              : "Convert PDFs to images, compress photos, and turn Office documents into PDFs with free browser-based tools."}
-          </p>
-          <p lang="ja" className="text-xs text-muted-foreground lg:text-sm">
-            画像・文書・メディアなど、日々の作業を少しだけ軽くするツールです。
-          </p>
         </div>
-        <span
-          aria-hidden="true"
-          className="absolute inset-x-0 bottom-0 border-t border-outline-variant"
-        />
+        <div className="sm:w-3/5">
+          <ToolSearch />
+        </div>
       </div>
-      <ToolSearch />
       <nav
         aria-label={isIndonesian ? "Kategori alat" : "Tool categories"}
-        className="flex flex-wrap items-start gap-x-8 gap-y-4 border-t border-outline-variant pt-4 sm:justify-between sm:gap-x-6"
+        className="flex flex-wrap items-start justify-between gap-x-2 gap-y-4 sm:justify-start sm:gap-x-12"
       >
         {CATEGORY_ITEMS.map((item) => {
           const active = category === item.id
@@ -325,36 +278,25 @@ export function ToolGrid() {
 
         if (tools.length === 0) return null
 
-        const { title, label, description } = isIndonesian ? section.indonesian : section
+        const { title } = isIndonesian ? section.indonesian : section
 
         return (
-          <section key={section.id} className="flex flex-col gap-4">
-            <div className="border-t border-outline-variant pt-4">
-              <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                <span className="text-xs tabular-nums text-muted-foreground">
-                  {String(sectionIndex + 1).padStart(2, "0")}
-                </span>
-                <h2 className="text-xl font-medium">{title}</h2>
-                <span lang="ja" className="text-sm text-muted-foreground">
-                  {section.japanese}
-                </span>
-                <span className="ml-auto text-xs text-muted-foreground">
-                  {String(tools.length).padStart(2, "0")} {isIndonesian ? "alat" : "utilities"}
-                </span>
-              </div>
-              <div className="mt-3 border-t border-outline-variant pt-3">
-                <p className="text-sm text-muted-foreground">{description}</p>
-              </div>
+          <section key={section.id}>
+            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-y border-outline-variant py-4">
+              <span className="text-xs tabular-nums text-muted-foreground">
+                {String(sectionIndex + 1).padStart(2, "0")}
+              </span>
+              <h2 className="text-xl font-medium">{title}</h2>
+              <span lang="ja" className="text-sm text-muted-foreground">
+                {section.japanese}
+              </span>
+              <span className="ml-auto text-xs text-muted-foreground">
+                {String(tools.length).padStart(2, "0")} {isIndonesian ? "alat" : "utilities"}
+              </span>
             </div>
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-x-8 md:grid-cols-2">
               {tools.map((tool) => (
-                <ToolCard
-                  key={tool.id}
-                  tool={tool}
-                  japanese={section.japanese}
-                  categoryLabel={label}
-                  isIndonesian={isIndonesian}
-                />
+                <ToolCard key={tool.id} tool={tool} isIndonesian={isIndonesian} />
               ))}
             </div>
           </section>

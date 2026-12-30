@@ -13,7 +13,7 @@ import {
 import type { SocialMediaFormat, SocialMediaInfo } from "@/libs/schemas/social-media"
 
 const makeFormat = (overrides: Partial<SocialMediaFormat>): SocialMediaFormat => ({
-  url: "https://rr.googlevideo.com/videoplayback?id=1",
+  url: "https://scontent.cdninstagram.com/videoplayback?id=1",
   mime_type: "video/mp4",
   container: "Mp4",
   filesize: 1_000,
@@ -30,7 +30,7 @@ const makeInfo = (formats: SocialMediaFormat[]): SocialMediaInfo => ({
   description: null,
   duration: { secs: 61, nanos: 0 },
   uploader: "Creator",
-  webpage_url: "https://www.youtube.com/watch?v=video-id",
+  webpage_url: "https://www.instagram.com/reel/abc123/",
   is_live: false,
   formats,
 })
@@ -39,7 +39,7 @@ const videoOnly = (
   codec: string,
   height: number,
   container: "Mp4" | "WebM" = "Mp4",
-  url = "https://rr.googlevideo.com/videoplayback?id=video",
+  url = "https://scontent.cdninstagram.com/videoplayback?id=video",
 ): SocialMediaFormat =>
   makeFormat({
     url,
@@ -56,7 +56,7 @@ const audioOnly = (
   container: "M4a" | "Weba" = "M4a",
 ): SocialMediaFormat =>
   makeFormat({
-    url: "https://rr.googlevideo.com/videoplayback?id=audio",
+    url: "https://scontent.cdninstagram.com/videoplayback?id=audio",
     video: null,
     audio: { codec, bitrate, sample_rate: 48_000, channels: 2 },
     container,
@@ -65,14 +65,6 @@ const audioOnly = (
   })
 
 describe("parseSocialMediaUrl", () => {
-  it("canonicalizes supported YouTube URLs and keeps only the video ID", () => {
-    expect(parseSocialMediaUrl("https://youtu.be/abc123_XY?si=tracking")).toEqual({
-      ok: true,
-      url: "https://www.youtube.com/watch?v=abc123_XY",
-      platform: "youtube",
-    })
-  })
-
   it("accepts public Instagram Reels and removes tracking data", () => {
     expect(
       parseSocialMediaUrl("https://www.instagram.com/reel/AbC123/?igsh=tracking#clip"),
@@ -125,26 +117,24 @@ describe("parseSocialMediaUrl", () => {
   })
 
   it("rejects lookalike hosts, credentials, and non-HTTPS URLs", () => {
-    expect(parseSocialMediaUrl("https://youtube.com.attacker.invalid/watch?v=abc123").ok).toBe(
+    expect(parseSocialMediaUrl("https://instagram.com.attacker.invalid/reel/abc123/").ok).toBe(
       false,
     )
-    expect(parseSocialMediaUrl("https://user:pass@youtube.com/watch?v=abc123").ok).toBe(false)
-    expect(parseSocialMediaUrl("http://youtube.com/watch?v=abc123").ok).toBe(false)
+    expect(parseSocialMediaUrl("https://user:pass@instagram.com/reel/abc123/").ok).toBe(false)
+    expect(parseSocialMediaUrl("http://instagram.com/reel/abc123/").ok).toBe(false)
   })
 
-  it("rejects playlists and non-video Instagram pages", () => {
-    expect(parseSocialMediaUrl("https://www.youtube.com/playlist?list=PL123456").ok).toBe(false)
+  it("rejects YouTube videos and non-video Instagram pages", () => {
+    expect(parseSocialMediaUrl("https://www.youtube.com/watch?v=jNQXAC9IVRw").ok).toBe(false)
+    expect(parseSocialMediaUrl("https://youtu.be/jNQXAC9IVRw").ok).toBe(false)
     expect(parseSocialMediaUrl("https://www.instagram.com/some.creator/").ok).toBe(false)
   })
 
   it("builds provider preview URLs only from supported public video links", () => {
-    expect(getSocialMediaEmbedUrl("youtube", "https://www.youtube.com/watch?v=abc123_XY")).toBe(
-      "https://www.youtube-nocookie.com/embed/abc123_XY",
-    )
     expect(getSocialMediaEmbedUrl("instagram", "https://www.instagram.com/reel/AbC123/")).toBe(
       "https://www.instagram.com/reel/AbC123/embed/",
     )
-    expect(getSocialMediaEmbedUrl("youtube", "https://www.instagram.com/reel/AbC123/")).toBeNull()
+    expect(getSocialMediaEmbedUrl("facebook", "https://www.instagram.com/reel/AbC123/")).toBeNull()
     expect(
       getSocialMediaEmbedUrl("instagram", "https://www.instagram.com/share/abc123/"),
     ).toBeNull()
@@ -184,7 +174,7 @@ describe("media selection and labels", () => {
     const formats = [
       makeFormat({ video: { width: 640, height: 360, fps: 30, codec: "avc1" } }),
       makeFormat({
-        url: "https://googlevideo.com.attacker.invalid/video",
+        url: "https://cdninstagram.com.attacker.invalid/video",
         video: { width: 3840, height: 2160, fps: 60, codec: "avc1" },
       }),
       makeFormat({ video: { width: 1920, height: 1080, fps: 30, codec: "avc1" } }),
@@ -244,7 +234,7 @@ describe("media selection and labels", () => {
     expect(
       selectMergedVideo(
         makeInfo([
-          videoOnly("avc1.640028", 1080, "Mp4", "https://googlevideo.com.attacker.invalid/video"),
+          videoOnly("avc1.640028", 1080, "Mp4", "https://cdninstagram.com.attacker.invalid/video"),
           audioOnly("mp4a.40.2", 128_000),
         ]),
       ),

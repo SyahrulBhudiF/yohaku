@@ -11,13 +11,11 @@ import {
   fetchAllowedTarget,
   MEDIA_RANGE_CHUNK_BYTES,
   parseContentRangeTotal,
-  parseUpstreamUrl,
   requestHeaders,
   safeFileName,
   UPSTREAM_BODY_IDLE_TIMEOUT_MS,
   UPSTREAM_TIMEOUT_MS,
 } from "./upstream"
-import { resolveFreshYoutubeUrl } from "./youtube"
 
 const fetchDownloadRange = async (
   target: URL,
@@ -56,11 +54,6 @@ const fetchDownloadRange = async (
   }
 }
 
-/**
- * Stream a complete media file as bounded ranges. googlevideo rejects a full
- * GET (and an open-ended range) with 403 for these URLs, while a bounded range
- * is served. The first bounded range is already open when this stream starts.
- */
 const rangedMediaBody = (
   url: string,
   headers: Headers,
@@ -205,34 +198,9 @@ export const proxyDownload = async (
   platform: SocialMediaPlatform | undefined,
   fileName: string | undefined,
   suppliedHeaders: Headers | undefined,
-  videoId: string | undefined,
-  itag: number | undefined,
 ) => {
   const headers = requestHeaders(suppliedHeaders ?? new Headers(), platform)
-  let currentTarget = target
-  let upstream = await fetchDownloadRange(currentTarget, headers, fetcher, request.signal)
-
-  if (!upstream) return mediaProxyResponse("The platform request could not be completed.", 502)
-
-  if ((upstream.status === 403 || upstream.status === 404) && videoId && itag !== undefined) {
-    await upstream.body?.cancel()
-
-    // Each player request mints a URL for this request's egress IP. If the
-    // first retry still gets a different IP, try one more time.
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      const freshUrl = await resolveFreshYoutubeUrl(videoId, itag, fetcher)
-      const freshTarget = freshUrl ? parseUpstreamUrl(freshUrl) : null
-
-      if (!freshTarget) break
-
-      currentTarget = freshTarget
-      upstream = await fetchDownloadRange(currentTarget, headers, fetcher, request.signal)
-
-      if (!upstream || upstream.ok) break
-
-      await upstream.body?.cancel()
-    }
-  }
+  const upstream = await fetchDownloadRange(target, headers, fetcher, request.signal)
 
   if (!upstream) return mediaProxyResponse("The platform request could not be completed.", 502)
 
@@ -247,7 +215,7 @@ export const proxyDownload = async (
     )
   }
 
-  const finalUrl = upstream.url || currentTarget.toString()
+  const finalUrl = upstream.url || target.toString()
   const contentType = upstream.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase()
   const safeContentType =
     contentType?.startsWith("video/") ||

@@ -1,4 +1,4 @@
-/// `social-media-core`: parses public video metadata for Facebook, YouTube, and Instagram.
+/// `social-media-core`: parses public video metadata for Facebook and Instagram.
 Package {
     name: "social-media-core"
     version: "0.1.0"
@@ -11,7 +11,6 @@ Package {
     ffi: Ffi {
         symbols: [
             "resolve_facebook",
-            "resolve_youtube",
             "resolve_instagram",
             "resolve_instagram_graphql",
             "social_media_root",

@@ -2,7 +2,7 @@
 /* eslint-disable */
 
 /**
- * Resolves public YouTube, Instagram, and Facebook video links into metadata.
+ * Resolves public Instagram and Facebook video links into metadata.
  */
 export class MediaResolver {
   constructor(fetch: Function)
