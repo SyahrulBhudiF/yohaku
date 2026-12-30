@@ -50,6 +50,17 @@ export const flattenPdfFormBytes = async (bytes: ArrayBuffer): Promise<PdfFormFl
 
   form.flatten()
 
+  // pdf-lib deletes child widgets but can leave their references on the page.
+  for (const page of document.getPages()) {
+    const annotations = page.node.Annots()
+
+    if (!annotations) continue
+
+    for (let index = annotations.size() - 1; index >= 0; index--) {
+      if (annotations.lookup(index) === undefined) annotations.remove(index)
+    }
+  }
+
   const output = await document.save()
 
   return {

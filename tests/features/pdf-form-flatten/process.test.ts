@@ -1,5 +1,5 @@
 import { unzipSync } from "fflate"
-import { PDFDocument, StandardFonts } from "pdf-lib"
+import { PDFDict, PDFDocument, PDFName, StandardFonts } from "pdf-lib"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 import {
@@ -47,6 +47,10 @@ const makeForm = async () => {
   country.addToPage(page, { x: 24, y: 205, width: 180, height: 24 })
   form.updateFieldAppearances(font)
 
+  const note = document.context.obj({ Type: "Annot", Subtype: "Text", Rect: [10, 10, 30, 30] })
+
+  page.node.addAnnot(document.context.register(note))
+
   return pdfFile(await document.save(), "application.pdf")
 }
 
@@ -71,6 +75,11 @@ describe("PDF form flatten process", () => {
     })
     expect(flattened.getPageCount()).toBe(1)
     expect(flattened.getForm().getFields()).toHaveLength(0)
+
+    const annotations = flattened.getPage(0).node.Annots()
+
+    expect(annotations?.size()).toBe(1)
+    expect(annotations?.lookup(0, PDFDict).get(PDFName.of("Subtype"))).toBe(PDFName.of("Text"))
 
     const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs")
     const task = getDocument({
