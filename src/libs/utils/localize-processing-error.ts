@@ -223,10 +223,6 @@ const translations = new Map<string, string>([
     "Terlalu banyak permintaan. Tunggu satu menit lalu coba lagi.",
   ],
   [
-    "This video is larger than Yohaku's 300 MB download limit.",
-    "Ukuran video melebihi batas unduhan Yohaku, yaitu 300 MB.",
-  ],
-  [
     "This video is private, restricted, or no longer available publicly.",
     "Video ini privat, dibatasi, atau sudah tidak tersedia untuk umum.",
   ],
@@ -301,6 +297,13 @@ export function localizeProcessingError(message: string, locale: "en" | "id"): s
 
   if (size && subject)
     return `Ukuran ${subject} maksimal ${size[2]} MB${size[3] ? " per file" : ""}.`
+
+  const downloadLimit = /^This video is larger than Yohaku's (\d+) MB download limit\.$/.exec(
+    message,
+  )
+
+  if (downloadLimit)
+    return `Ukuran video melebihi batas unduhan Yohaku, yaitu ${downloadLimit[1]} MB.`
 
   const count = /^Choose 2 to (\d+) files\.$/.exec(message)
 

@@ -22,6 +22,8 @@ import type {
 const isDownloadTooLarge = (cause: unknown) =>
   cause instanceof DOMException && cause.name === "QuotaExceededError"
 
+const downloadLimitMessage = `This video is larger than Yohaku's ${MAX_SOCIAL_MEDIA_DOWNLOAD_BYTES / 1024 / 1024} MB download limit.`
+
 type TransferResult =
   | { readonly ok: true; readonly blob: Blob; readonly bytes: number; readonly mimeType: string }
   | { readonly ok: false; readonly reason: "too-large" | "unavailable" }
@@ -50,7 +52,7 @@ const downloadFormatResponse = (
   })
 
 const readErrorResponse = (status: number) => {
-  if (status === 413) return "This video is larger than Yohaku's 300 MB download limit."
+  if (status === 413) return downloadLimitMessage
 
   if (status === 429) return "Too many requests. Wait a minute and try again."
 
@@ -341,14 +343,14 @@ export const downloadSocialMedia: (
         catch: (cause) =>
           new SocialMediaDownloaderError({
             message: isDownloadTooLarge(cause)
-              ? "This video is larger than Yohaku's 300 MB download limit."
+              ? downloadLimitMessage
               : "Could not save this video to the selected location. Choose another location and retry.",
           }),
       })
 
       if (!saved.ok) {
         return yield* new SocialMediaDownloaderError({
-          message: "This video is larger than Yohaku's 300 MB download limit.",
+          message: downloadLimitMessage,
         })
       }
 

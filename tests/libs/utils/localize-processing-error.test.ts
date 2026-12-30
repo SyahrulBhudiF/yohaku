@@ -14,6 +14,10 @@ describe("localizeProcessingError", () => {
       'Judul kolom "City: North" muncul lebih dari sekali dalam CSV.',
     ],
     ["Images can be at most 12.5 MB each.", "Ukuran gambar maksimal 12.5 MB per file."],
+    [
+      "This video is larger than Yohaku's 1000 MB download limit.",
+      "Ukuran video melebihi batas unduhan Yohaku, yaitu 1000 MB.",
+    ],
     ["Could not read holiday photo.png.", "File holiday photo.png tidak bisa dibaca."],
     ["scan.png is not a readable image.", "scan.png bukan gambar yang bisa dibaca."],
   ])("translates %s without losing details", (message, translated) => {
