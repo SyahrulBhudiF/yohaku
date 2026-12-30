@@ -207,6 +207,7 @@ pnpm moon run yohaku:check # Run the app checks through Moon
 pnpm moon run web:build # Build the web app through Moon
 pnpm moon run web:test # Run the web app tests through Moon
 pnpm moon run blood-qr:test # Run one Blood package task
+pnpm exec moon ci     # Run affected CI tasks through Moon
 pnpm packages:build   # Build npm-ready Blood core package directories
 pnpm packages:pack    # Build and pack Blood core tarballs
 pnpm packages:publish # Publish Blood core packages to npm
@@ -214,7 +215,7 @@ pnpm packages:publish # Publish Blood core packages to npm
 
 Run one test file with `pnpm test:run tests/path/to/test.test.ts`. Read [AGENTS.md](AGENTS.md) and [.agents/CONTEXT.md](.agents/CONTEXT.md) before making architectural changes. Blood packages live under `packages/`; their generated browser packages are committed under `apps/web/src/libs/wasm/` so the app build does not require the Blood toolchain.
 
-The repository is a pnpm workspace with the web app in `apps/web` and the Blood packages in `packages/`. [Moonrepo](https://moonrepo.dev/) orchestrates three project kinds: the root `yohaku` project, the `web` app project, and the `blood-*` Blood package projects. Moon tasks are `typecheck`, `test`, and `build` on `web`; `build`, `test`, and `pack` per Blood package; and `check`, `wasm-test`, `packages`, `pack`, and `fuzz` on `yohaku`. Moon runs the tools directly; pnpm is used for dependency installation and workspace linking. Moon uses the system Node.js and pnpm toolchain.
+The repository is a pnpm workspace with the web app in `apps/web` and the Blood packages in `packages/`. [Moonrepo](https://moonrepo.dev/) orchestrates three project kinds: the root `yohaku` project, the `web` app project, and the `blood-*` Blood package projects. Moon tasks are `typecheck`, `test`, and `build` on `web`; `build`, `test`, and `pack` per Blood package; and `check`, `wasm-test`, `pack`, and `fuzz` on `yohaku`. CI runs `moon ci` for affected tasks; Moon runs the tools directly, while pnpm installs dependencies and links workspace packages. Moon uses the system Node.js and pnpm toolchain.
 
 The Blood cores are also packaged as standalone WebAssembly (WASM) npm libraries. See [packages/README.md](packages/README.md) for the package list, install and usage examples, tarball packing, and the manual npm publish workflow. A separate repository is not needed; the sources and publishable packages stay in this repository.
 

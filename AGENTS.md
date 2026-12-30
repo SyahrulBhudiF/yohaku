@@ -72,6 +72,7 @@ with `pnpm repos:sync` (`.agents/setup` runs it). Never edit files under `repos/
 - `pnpm wasm:test` — run the Blood package tests
 - `pnpm moon projects` — list the root, web, and Blood Moon projects
 - `pnpm moon run <project>:<task>` — run a Moon task (for example `web:build`, `blood-qr:test`, or `yohaku:check`)
+- `pnpm exec moon ci` — run affected CI tasks through Moon
 - `pnpm packages:build` — build npm-ready Blood core package directories
 - `pnpm packages:pack` — build and pack Blood core tarballs
 - `pnpm packages:publish` — publish Blood core packages to npm

@@ -19,12 +19,8 @@ tasks:
     inputs:
       - "packages/**/*"
       - "scripts/wasm.sh"
-  packages:
-    command: "node scripts/blood-packages.mjs build"
-    inputs:
-      - "packages/**/*"
-      - "apps/web/src/libs/wasm/**/*"
-      - "scripts/blood-packages.mjs"
+    options:
+      runInCI: false
   pack:
     command: "node scripts/blood-packages.mjs pack"
     inputs:
@@ -37,5 +33,3 @@ tasks:
       - "apps/web/scripts/fuzz-wasm-parity.mjs"
       - "apps/web/src/libs/wasm/**/*"
       - "apps/web/tests/support/fixtures/**/*"
-    options:
-      runInCI: false

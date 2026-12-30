@@ -9,6 +9,7 @@ tasks:
       - "package.lock"
     options:
       cache: false
+      runInCI: false
   test:
     command: "bash ../../scripts/wasm.sh test image-pdf-core"
     inputs:
@@ -25,3 +26,4 @@ tasks:
       - "README.md"
     options:
       cache: false
+      runInCI: false

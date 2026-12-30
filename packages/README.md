@@ -88,10 +88,10 @@ pnpm moon run blood-qr:test
 pnpm moon run blood-qr:pack
 ```
 
-The `yohaku` root project exposes `check`, `wasm-test`, `packages`, `pack`, and
-`fuzz`; the `web` project in `apps/web` exposes `typecheck`, `test`, and
-`build`. Moon runs the tools directly; pnpm is used for dependency installation
-and workspace linking.
+The `yohaku` root project exposes `check`, `wasm-test`, `pack`, and `fuzz`; the
+`web` project in `apps/web` exposes `typecheck`, `test`, and `build`. Moon runs
+the tools directly; pnpm is used for dependency installation and workspace
+linking.
 
 ```sh
 pnpm packages:build                  # Build package directories
