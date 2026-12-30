@@ -9,11 +9,11 @@ export function CompressPage() {
     <ImageTool
       mode="compress"
       useStore={useCompressStore}
-      title={id ? "Kompres gambar" : "Compress image"}
+      title={id ? "Kompres gambar" : "Compress images"}
       description={
         id
-          ? "Perkecil ukuran file HEIC dan gambar lain dengan mengurangi kualitas atau mengganti formatnya. Semua diproses di browser Anda."
-          : "Compress HEIC and other images by lowering quality or changing format. Everything runs in your browser."
+          ? "Atur kualitas atau format untuk satu gambar atau hingga 100 gambar sekaligus. Unduh beberapa hasil dalam satu ZIP."
+          : "Adjust quality or format for up to 100 images at once. Multiple images download together as a ZIP."
       }
       allowOriginalFormat
       actionLabel={id ? "Kompres" : "Compress"}

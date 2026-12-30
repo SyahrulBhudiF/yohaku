@@ -60,7 +60,7 @@ const CONTENT: Record<
       "Choose one or more images and pick a format and quality. Multiple images download together as a ZIP. HEIC and HEIF inputs are exported as JPEG when keeping the original format. PNG compression is lossless, so an already optimized PNG may not shrink further.",
     guideId:
       "Pilih gambar, format, dan kualitas. Unduh beberapa hasil sekaligus sebagai ZIP. Jika memilih format asli, HEIC dan HEIF diekspor sebagai JPEG. Kompresi PNG tidak mengurangi kualitas, jadi PNG yang sudah dioptimalkan mungkin tidak bisa diperkecil lagi.",
-    related: ["/image/batch-compress", "/image/resize"],
+    related: ["/image/convert", "/image/resize"],
   },
   "/image/batch-compress": {
     title: "Batch Image Compressor — Compress Multiple Images",
@@ -70,7 +70,7 @@ const CONTENT: Record<
       "Select up to 100 pictures and choose one set of compression settings for the batch. Review the file sizes and download the successful results together. To use different settings, compress photos separately.",
     guideId:
       "Pilih hingga 100 gambar dan gunakan setelan kompresi yang sama. Bandingkan ukuran file, lalu unduh semua hasil yang berhasil. Kompres gambar secara terpisah jika setelannya berbeda.",
-    related: ["/image/compress", "/image/convert"],
+    related: ["/image/resize", "/image/convert"],
   },
   "/image/resize": {
     title: "Resize, Rotate and Crop Images Online",

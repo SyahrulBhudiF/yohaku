@@ -8,13 +8,17 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Progress } from "@/components/ui/progress"
 import { ConversionResult } from "@/features/tools/components/conversion-result"
+import { acceptFor } from "@/features/tools/file-routing"
+import { type FileRouting, useFileRouting } from "@/features/tools/use-file-routing"
 import { MAX_BATCH_BYTES, MAX_BATCH_FILES } from "@/libs/schemas/file-batch"
 import { useLocale } from "@/libs/stores/locale"
 import { formatBytes } from "@/libs/utils/format"
 import { useFileBatch, type ConvertBatch } from "../use-file-batch"
 
-interface FileDropzoneProps {
-  readonly accept: string
+type FileDropzoneProps = (
+  | { accept: string; routing?: never }
+  | { routing: FileRouting; accept?: never }
+) & {
   readonly file: File | null
   readonly icon: LucideIcon
   readonly helperText: string
@@ -28,6 +32,7 @@ interface FileDropzoneProps {
 
 export function FileDropzone({
   accept,
+  routing,
   file,
   icon: Icon,
   helperText,
@@ -74,6 +79,15 @@ export function FileDropzone({
     ? `${batch.files.length} file dipilih`
     : `${batch.files.length} files selected`
   const options = typeof batchOptions === "function" ? batchOptions(isPending) : batchOptions
+  const selection = useFileRouting(routing, (files) => {
+    if (convertBatch && files.length > 1) {
+      focusAfter.current = "selection"
+      onRemove()
+      batch.select(files)
+    } else {
+      onSelect(files[0])
+    }
+  })
 
   const focusOn = (state: typeof focusAfter.current, node: HTMLElement | null) => {
     if (node && focusAfter.current === state) {
@@ -214,7 +228,7 @@ export function FileDropzone({
         <Dropzone
           buttonRef={(node) => focusOn("clear", node)}
           icon={Icon}
-          accept={accept}
+          accept={routing ? acceptFor(routing.path) : accept}
           compact={compact}
           disabled={disabled}
           multiple={Boolean(convertBatch)}
@@ -234,16 +248,13 @@ export function FileDropzone({
                 : `${helperText} · up to ${MAX_BATCH_FILES} files, ${MAX_BATCH_BYTES / 1024 / 1024} MB total`
               : helperText
           }
-          onFiles={(files) => {
-            if (convertBatch && files.length > 1) {
-              focusAfter.current = "selection"
-              onRemove()
-              batch.select(files)
-            } else {
-              onSelect(files[0])
-            }
-          }}
+          onFiles={selection.onFiles}
         />
+      )}
+      {selection.error && (
+        <p role="alert" className="text-sm text-error">
+          {selection.error}
+        </p>
       )}
     </div>
   )

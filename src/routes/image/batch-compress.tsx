@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router"
 
-import { BatchCompressPage } from "@/features/image-tools/components/batch-compress-page"
+import { CompressPage } from "@/features/image-tools/components/compress-page"
 
 export const Route = createFileRoute("/image/batch-compress")({
-  component: BatchCompressPage,
+  component: CompressPage,
 })

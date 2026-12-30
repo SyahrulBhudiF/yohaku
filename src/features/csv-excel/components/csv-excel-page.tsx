@@ -1,4 +1,4 @@
-import { useForm } from "@tanstack/react-form"
+import { useForm, useStore } from "@tanstack/react-form"
 import { Schema } from "effect"
 import { FileSpreadsheetIcon, TablePropertiesIcon } from "lucide-react"
 
@@ -17,12 +17,6 @@ import {
 import { useLocale } from "@/libs/stores/locale"
 import { convertCsvExcelBatch } from "../process"
 import { useCsvExcel } from "../use-csv-excel"
-
-const MODE_ACCEPT: Record<CsvExcelMode, string> = {
-  "csv-to-excel": ".csv,text/csv",
-  "excel-to-csv":
-    ".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel",
-}
 
 export function CsvExcelPage() {
   const locale = useLocale((state) => state.locale)
@@ -44,9 +38,9 @@ export function CsvExcelPage() {
       })
     },
   })
-  const model = useCsvExcel(form.state.values.mode)
+  const mode = useStore(form.store, (state) => state.values.mode)
+  const model = useCsvExcel(mode)
   const error = model.selectionError ?? model.convert.error?.message
-  const mode = form.state.values.mode
 
   return (
     <div lang={locale} className="mx-auto flex w-full max-w-3xl flex-col gap-6">
@@ -94,13 +88,23 @@ export function CsvExcelPage() {
 
         <FileDropzone
           key={mode}
-          accept={MODE_ACCEPT[mode]}
+          routing={{
+            path: "/csv-excel",
+            csv: {
+              active: mode === "csv-to-excel",
+              toggle: () =>
+                form.setFieldValue(
+                  "mode",
+                  mode === "csv-to-excel" ? "excel-to-csv" : "csv-to-excel",
+                ),
+            },
+          }}
           file={model.file}
           icon={FileSpreadsheetIcon}
           helperText={
             id
-              ? `Khusus ${mode === "csv-to-excel" ? "CSV" : "XLSX atau XLS"} · maksimal ${MAX_CSV_EXCEL_BYTES / 1024 / 1024} MB`
-              : `${mode === "csv-to-excel" ? "CSV" : "XLSX or XLS"} only · up to ${MAX_CSV_EXCEL_BYTES / 1024 / 1024} MB`
+              ? `Deteksi otomatis CSV, XLSX, XLS, atau JSON · maksimal ${MAX_CSV_EXCEL_BYTES / 1024 / 1024} MB`
+              : `Auto-detect CSV, XLSX, XLS or JSON · up to ${MAX_CSV_EXCEL_BYTES / 1024 / 1024} MB`
           }
           onSelect={(file) => {
             model.selectFile(file)

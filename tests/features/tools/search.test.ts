@@ -4,6 +4,9 @@ import { searchTools } from "@/features/tools/search"
 
 describe("tool search", () => {
   it.each([
+    ["Office to PDF", "/word/to-pdf"],
+    ["Data converter", "/csv-excel"],
+    ["Batch compress images", "/image/compress"],
     ["HEIC", "/image/convert"],
     [".heif → .jpg", "/image/convert"],
     ["how to convert PDF to img online", "/pdf/to-image"],
@@ -81,7 +84,6 @@ describe("tool search", () => {
     expect(searchTools(query).matches.map((tool) => tool.to)).toEqual([
       "/image/convert",
       "/image/compress",
-      "/image/batch-compress",
       "/image/resize",
       "/image/to-pdf",
     ])

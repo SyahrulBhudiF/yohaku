@@ -21,6 +21,7 @@ import {
   ImageResultCard,
 } from "@/features/image-tools/components/image-result-parts"
 import { ToolPageHeader } from "@/features/tools/components/tool-page-header"
+import { useIncomingFiles } from "@/features/tools/use-file-routing"
 import {
   MAX_SVG_BYTES,
   MAX_SVG_PIXELS,
@@ -37,6 +38,7 @@ const formatLabel = (format: SvgOutputFormat) => (format === "png" ? "PNG" : "We
 
 export function SvgToImagePage() {
   const model = useSvgToImage()
+  const incoming = useIncomingFiles("/image/svg-to-image")
   const locale = useLocale((state) => state.locale)
   const id = locale === "id"
   const form = useForm({
@@ -160,15 +162,15 @@ export function SvgToImagePage() {
         </p>
       </ToolPageHeader>
 
-      {model.file === null ? (
+      {model.file === null || incoming ? (
         <FileDropzone
-          accept=".svg,image/svg+xml"
+          routing={{ path: "/image/svg-to-image" }}
           icon={ShapesIcon}
           file={null}
           helperText={
             id
-              ? `Hanya SVG, maksimal ${MAX_SVG_BYTES / 1024 / 1024} MB per file`
-              : `SVG only · up to ${MAX_SVG_BYTES / 1024 / 1024} MB per file`
+              ? `SVG hingga ${MAX_SVG_BYTES / 1024 / 1024} MB · Foto terdeteksi otomatis`
+              : `SVG up to ${MAX_SVG_BYTES / 1024 / 1024} MB · Photos detected automatically`
           }
           onSelect={model.selectFile}
           onRemove={model.clear}

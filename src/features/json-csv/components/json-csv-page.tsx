@@ -1,4 +1,4 @@
-import { useForm } from "@tanstack/react-form"
+import { useForm, useStore } from "@tanstack/react-form"
 import { Schema } from "effect"
 import { ArrowLeftRightIcon, BracesIcon, FileSpreadsheetIcon } from "lucide-react"
 
@@ -18,11 +18,6 @@ import { useLocale } from "@/libs/stores/locale"
 import { convertJsonCsvBatch } from "../process"
 import { useJsonCsv } from "../use-json-csv"
 
-const MODE_ACCEPT: Record<JsonCsvMode, string> = {
-  "json-to-csv": ".json,application/json",
-  "csv-to-json": ".csv,text/csv",
-}
-
 export function JsonCsvPage() {
   const locale = useLocale((state) => state.locale)
   const id = locale === "id"
@@ -39,12 +34,11 @@ export function JsonCsvPage() {
       model.convert.mutate({ file: model.file, mode: value.mode })
     },
   })
-  const model = useJsonCsv(form.state.values.mode)
-  const mode = form.state.values.mode
+  const mode = useStore(form.store, (state) => state.values.mode)
+  const model = useJsonCsv(mode)
   const error = model.selectionError ?? model.convert.error?.message ?? null
   const pending = model.convert.isPending
   const FileIcon = mode === "json-to-csv" ? BracesIcon : FileSpreadsheetIcon
-  const format = mode === "json-to-csv" ? "JSON" : "CSV"
 
   return (
     <div lang={locale} className="mx-auto flex w-full max-w-3xl flex-col gap-6">
@@ -91,13 +85,20 @@ export function JsonCsvPage() {
 
         <FileDropzone
           key={mode}
-          accept={MODE_ACCEPT[mode]}
+          routing={{
+            path: "/json-csv",
+            csv: {
+              active: mode === "csv-to-json",
+              toggle: () =>
+                form.setFieldValue("mode", mode === "csv-to-json" ? "json-to-csv" : "csv-to-json"),
+            },
+          }}
           file={model.file}
           icon={FileIcon}
           helperText={
             id
-              ? `Khusus ${format} · maksimal ${MAX_JSON_CSV_BYTES / 1024 / 1024} MB`
-              : `${format} only · up to ${MAX_JSON_CSV_BYTES / 1024 / 1024} MB`
+              ? `Deteksi otomatis CSV, XLSX, XLS, atau JSON · maksimal ${MAX_JSON_CSV_BYTES / 1024 / 1024} MB`
+              : `Auto-detect CSV, XLSX, XLS or JSON · up to ${MAX_JSON_CSV_BYTES / 1024 / 1024} MB`
           }
           onSelect={model.selectFile}
           onRemove={model.clear}

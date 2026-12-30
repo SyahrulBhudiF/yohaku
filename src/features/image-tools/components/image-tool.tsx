@@ -17,6 +17,8 @@ import {
 import { Slider } from "@/components/ui/slider"
 import { DownloadButton } from "@/features/tools/components/download-button"
 import { ToolPageHeader } from "@/features/tools/components/tool-page-header"
+import { acceptFor } from "@/features/tools/file-routing"
+import { useFileRouting } from "@/features/tools/use-file-routing"
 import { BatchImageError, ImageProcessingError } from "@/infrastructure/errors/image"
 import {
   IMAGE_FORMATS,
@@ -221,6 +223,10 @@ export function ImageTool({
     )
   }
 
+  const selection = useFileRouting(
+    mode === "convert" ? { path: "/image/convert" } : undefined,
+    handleFiles,
+  )
   const saved = imageResult
     ? Math.round((1 - imageResult.resultBytes / imageResult.originalBytes) * 100)
     : 0
@@ -245,6 +251,7 @@ export function ImageTool({
   const errorFailures =
     mutation.error && "failures" in mutation.error ? (mutation.error.failures ?? []) : []
   const error =
+    selection.error ??
     (runCancel.canceled
       ? null
       : mutation.error && errorFailures.length === 0
@@ -290,13 +297,18 @@ export function ImageTool({
         multiple
         compact={files.length > 0}
         disabled={busy}
-        onFiles={handleFiles}
+        {...(mode === "convert" ? { accept: acceptFor("/image/convert") } : {})}
+        onFiles={selection.onFiles}
         {...(prepare.isPending
           ? { label: id ? "Membaca gambar…" : "Reading images…" }
           : files.length > 0
             ? { label: id ? "Tambah gambar" : "Add more images" }
             : {})}
-        hint={batchHint}
+        hint={
+          mode === "convert"
+            ? `${id ? "SVG terdeteksi otomatis" : "SVG detected automatically"} · ${batchHint}`
+            : batchHint
+        }
       />
 
       {error && (

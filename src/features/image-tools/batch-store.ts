@@ -78,7 +78,6 @@ const createImageSelectionStore = <Output extends ImageSelectionOutput>() =>
     },
   }))
 
-export const useBatchCompressStore = createImageSelectionStore<BatchCompressOutput>()
 export const useConvertStore = createImageSelectionStore<ImageSelectionOutput>()
 export const useCompressStore = createImageSelectionStore<ImageSelectionOutput>()
 

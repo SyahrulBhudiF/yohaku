@@ -30,13 +30,13 @@ export function PowerPointToPdfPage() {
       </ToolPageHeader>
 
       <FileDropzone
-        accept=".pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation"
+        routing={{ path: "/powerpoint/to-pdf" }}
         file={model.file}
         icon={PresentationIcon}
         helperText={
           id
-            ? `Khusus PPTX · maksimal ${MAX_PPTX_BYTES / 1024 / 1024} MB · ${MAX_PPTX_SLIDES} slide`
-            : `PPTX only · up to ${MAX_PPTX_BYTES / 1024 / 1024} MB · ${MAX_PPTX_SLIDES} slides`
+            ? `PPTX hingga ${MAX_PPTX_BYTES / 1024 / 1024} MB, ${MAX_PPTX_SLIDES} slide · DOCX, XLSX, dan XLSM terdeteksi otomatis`
+            : `PPTX up to ${MAX_PPTX_BYTES / 1024 / 1024} MB, ${MAX_PPTX_SLIDES} slides · DOCX, XLSX and XLSM detected automatically`
         }
         onSelect={model.selectFile}
         onRemove={model.clear}

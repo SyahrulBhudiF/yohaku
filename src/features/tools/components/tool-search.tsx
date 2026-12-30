@@ -63,7 +63,7 @@ export function ToolSearch() {
               {(tool: ToolDefinition) => (
                 <Autocomplete.Item
                   key={tool.id}
-                  lang="en"
+                  lang={locale}
                   value={tool}
                   onClick={() => {
                     if (!tool.to) return
@@ -74,8 +74,12 @@ export function ToolSearch() {
                   className="flex cursor-pointer items-center gap-3 rounded-sm px-3 py-2.5 outline-none data-highlighted:bg-surface-container-high"
                 >
                   <span className="min-w-0 flex-1">
-                    <span className="block text-sm font-medium">{tool.title}</span>
-                    <span className="block text-xs text-muted-foreground">{tool.description}</span>
+                    <span className="block text-sm font-medium">
+                      {id ? tool.indonesian.title : tool.title}
+                    </span>
+                    <span className="block text-xs text-muted-foreground">
+                      {id ? tool.indonesian.description : tool.description}
+                    </span>
                   </span>
                   <ArrowUpRightIcon
                     aria-hidden="true"

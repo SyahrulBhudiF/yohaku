@@ -4,7 +4,8 @@ import { useState } from "react"
 
 import { useLocale } from "@/libs/stores/locale"
 import { cn } from "@/libs/utils/cn"
-import { isIsolatedOcrPath, TOOLS, type ToolCategory, type ToolDefinition } from "../registry"
+import { directory } from "../groups"
+import { isIsolatedOcrPath, type ToolCategory, type ToolDefinition } from "../registry"
 import { ToolPictogram } from "./tool-pictogram"
 import { ToolSearch } from "./tool-search"
 
@@ -68,42 +69,30 @@ const CATEGORY_ITEMS: ReadonlyArray<{
 }> = [{ id: "all", label: "All", japanese: "すべて", indonesian: { label: "Semua" } }, ...SECTIONS]
 
 const JAPANESE_TITLES: Record<string, string> = {
-  "qr-code": "QRコード作成・読取",
-  barcode: "バーコード作成・読取",
+  "qr-code": "QRコードとバーコード",
   "image-to-text": "画像からテキストへ",
   "image-convert": "画像の変換",
-  "svg-to-image": "SVGから画像へ",
   "image-compress": "画像の圧縮",
-  "image-batch-compress": "画像の一括圧縮",
   "image-resize": "画像のリサイズ・回転",
   "favicon-generator": "ファビコン作成",
   "image-watermark": "画像の透かし",
   "image-metadata-cleaner": "メタデータ削除",
   "image-to-pdf": "画像からPDFへ",
   "image-remove-background": "背景除去",
-  "pdf-merge": "PDFの結合",
+  "pdf-merge": "PDFの整理",
   "pdf-compress": "PDFの圧縮",
-  "pdf-extract": "PDFページの抽出",
-  "pdf-split": "PDFの分割",
-  "pdf-reorganize": "PDFページの整理",
+  "pdf-split": "PDFの分割と抽出",
   "pdf-protect": "PDFの保護と解除",
   "pdf-to-image": "PDFから画像へ",
-  "pdf-to-word": "PDFからWordへ",
-  "pdf-to-excel": "PDFからExcelへ",
+  "pdf-to-word": "PDFの変換",
   "pdf-sign": "PDFに署名",
   "pdf-annotate": "ページ番号と透かし",
   "pdf-form-fill": "PDFフォームに入力",
-  "excel-to-pdf": "ExcelからPDFへ",
-  "csv-excel": "CSVとExcelの変換",
-  "json-csv": "JSONとCSVの変換",
-  "word-to-pdf": "WordからPDFへ",
-  "powerpoint-to-pdf": "PowerPointからPDFへ",
-  "markdown-to-word": "MarkdownからWordへ",
-  "markdown-to-pdf": "MarkdownからPDFへ",
+  "csv-excel": "データの変換",
+  "word-to-pdf": "OfficeからPDFへ",
+  "markdown-to-word": "Markdownの変換",
   "word-to-markdown": "WordからMarkdownへ",
-  "pdf-to-markdown": "PDFからMarkdownへ",
-  "video-to-mp3": "音声の抽出",
-  "video-to-gif": "動画からGIFへ",
+  "video-to-mp3": "動画の変換",
   "social-media-downloader": "動画のダウンロード",
 }
 
@@ -274,7 +263,7 @@ export function ToolGrid() {
       {SECTIONS.map((section, sectionIndex) => {
         if (category !== "all" && category !== section.id) return null
 
-        const tools = TOOLS.filter((tool) => tool.category === section.id)
+        const tools = directory.filter((tool) => tool.category === section.id)
 
         if (tools.length === 0) return null
 

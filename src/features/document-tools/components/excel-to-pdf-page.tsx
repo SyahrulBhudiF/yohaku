@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/select"
 import { DownloadButton } from "@/features/tools/components/download-button"
 import { ToolPageHeader } from "@/features/tools/components/tool-page-header"
+import { useIncomingFiles } from "@/features/tools/use-file-routing"
 import {
   ExcelPdfFormSchema,
   MAX_EXCEL_BYTES,
@@ -45,6 +46,7 @@ export function ExcelToPdfPage() {
     portrait: id ? "Tegak" : "Portrait",
   }
   const { file, result, setFile, setResult, clearResult, reset } = useExcelToPdfStore()
+  const incoming = useIncomingFiles("/excel/to-pdf")
   const convert = useMutation({
     mutationFn: processExcelToPdf,
     onSuccess: setResult,
@@ -184,9 +186,9 @@ export function ExcelToPdfPage() {
         </p>
       </ToolPageHeader>
 
-      {file === null ? (
+      {file === null || incoming ? (
         <FileDropzone
-          accept=".xlsx,.xlsm,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel.sheet.macroEnabled.12"
+          routing={{ path: "/excel/to-pdf" }}
           file={null}
           icon={FileSpreadsheetIcon}
           disabled={convert.isPending}
@@ -194,8 +196,8 @@ export function ExcelToPdfPage() {
           onRemove={handleRemove}
           helperText={
             id
-              ? `XLSX atau XLSM · maksimal ${MAX_EXCEL_BYTES / 1024 / 1024} MB per file`
-              : `XLSX or XLSM · up to ${MAX_EXCEL_BYTES / 1024 / 1024} MB per file`
+              ? `XLSX atau XLSM hingga ${MAX_EXCEL_BYTES / 1024 / 1024} MB · DOCX dan PPTX terdeteksi otomatis`
+              : `XLSX or XLSM up to ${MAX_EXCEL_BYTES / 1024 / 1024} MB · DOCX and PPTX detected automatically`
           }
           convertBatch={(files, run) => processExcelToPdfBatch(files, form.state.values, run)}
           batchOptions={options}

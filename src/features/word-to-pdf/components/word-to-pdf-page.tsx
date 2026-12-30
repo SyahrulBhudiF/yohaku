@@ -29,13 +29,13 @@ export function WordToPdfPage() {
         </p>
       </ToolPageHeader>
       <FileDropzone
-        accept="application/vnd.openxmlformats-officedocument.wordprocessingml.document,.docx"
+        routing={{ path: "/word/to-pdf" }}
         file={model.file}
         icon={FileType2Icon}
         helperText={
           id
-            ? `Khusus DOCX · maksimal ${MAX_DOCX_BYTES / 1024 / 1024} MB`
-            : `DOCX only · up to ${MAX_DOCX_BYTES / 1024 / 1024} MB`
+            ? `DOCX hingga ${MAX_DOCX_BYTES / 1024 / 1024} MB · XLSX, XLSM, dan PPTX terdeteksi otomatis`
+            : `DOCX up to ${MAX_DOCX_BYTES / 1024 / 1024} MB · XLSX, XLSM and PPTX detected automatically`
         }
         onSelect={model.selectFile}
         onRemove={model.clear}
