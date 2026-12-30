@@ -13,12 +13,12 @@ const run = (input: Uint8Array, format: ImageFormat, quality: number) =>
     ),
   )
 
-const options = {
+const options = (name: string) => ({
   time: 1_000,
   warmupTime: 0,
   iterations: 3,
-  writeResult: ".amp/in/bench-image.json",
-}
+  writeResult: `.amp/in/bench-image-${name}.json`,
+})
 
 let source: Uint8Array
 
@@ -30,10 +30,10 @@ beforeAll(async () => {
 
 test("encodes a 1200x800 png at quality 80", { timeout: 240_000 }, async ({ bench }) => {
   await bench.compare(
-    bench("webp", options, () => run(source, "webp", 80)),
-    bench("jpeg", options, () => run(source, "jpeg", 80)),
-    bench("avif", options, () => run(source, "avif", 80)),
-    bench("gif", options, () => run(source, "gif", 80)),
-    bench("tiff", options, () => run(source, "tiff", 80)),
+    bench("webp", options("webp"), () => run(source, "webp", 80)),
+    bench("jpeg", options("jpeg"), () => run(source, "jpeg", 80)),
+    bench("avif", options("avif"), () => run(source, "avif", 80)),
+    bench("gif", options("gif"), () => run(source, "gif", 80)),
+    bench("tiff", options("tiff"), () => run(source, "tiff", 80)),
   )
 })

@@ -19,34 +19,54 @@ Use the same settings across several files and download the successful outputs a
 
 ## Performance
 
-Median timings from `pnpm bench` on a 2 vCPU AMD EPYC development machine running Node.js 26. These are codec and core benchmarks, not browser measurements; real devices and files will vary.
+Median timings from `pnpm bench` in this orb: 2 vCPU Intel Xeon (2.60 GHz), Node.js 26.15. Benchmark files run one at a time so timings do not compete for the two CPUs. These are Node codec and core benchmarks, not browser measurements; real devices and files will vary. Raw results are written to `.amp/in/bench-*.json`.
 
-| Operation             | Fixture                                      |     Median |
-| --------------------- | -------------------------------------------- | ---------: |
-| Images to PDF         | 10 × 1200 × 800 PNG → one PDF                |     300 ms |
-| Images to PDF         | 10 × 1200 × 800 JPEG → one PDF (passthrough) |      10 ms |
-| PDF text extraction   | 100 pages                                    |     196 ms |
-| PDF to Word           | 100 pages → DOCX                             |     256 ms |
-| PDF to Excel          | 100 pages → XLSX                             |     240 ms |
-| Word to PDF           | 100-page DOCX → PDF                          |     372 ms |
-| PDF page organization | Reorder 50 pages and rotate one              |      16 ms |
-| PDF protection        | AES-256 protect / unlock 50 pages            | 21 / 23 ms |
-| PDF compression       | Representative PDF, lossless qpdf            |      17 ms |
+### Images and PDF
+
+| Operation             | Fixture                                      |         Median |
+| --------------------- | -------------------------------------------- | -------------: |
+| Image encode          | 1200 × 800 PNG → WebP, quality 80            |         126 ms |
+| Image encode          | 1200 × 800 PNG → JPEG, quality 80            |         237 ms |
+| Image encode          | 1200 × 800 PNG → AVIF, quality 80            |         241 ms |
+| Image encode          | 1200 × 800 PNG → GIF, quality 80             |          37 ms |
+| Image encode          | 1200 × 800 PNG → TIFF, quality 80            |          26 ms |
+| HEIC decode           | `sample.heic` via `ts-heic`                  |         3.0 ms |
+| HEIC decode           | `sample.heic` via `heif-js`                  |         1.7 ms |
+| Images to PDF         | 10 × 1200 × 800 PNG → one PDF                |         236 ms |
+| Images to PDF         | 10 × 1200 × 800 JPEG → one PDF (passthrough) |         8.9 ms |
+| PDF page organization | Reorder 50 pages and rotate one              |        18.6 ms |
+| PDF protection        | AES-256 protect / unlock 50 pages            | 21.6 / 22.9 ms |
+| PDF compression       | Representative PDF, lossless qpdf            |        13.8 ms |
+
+PDF image encoding baseline: encoding 50 A4 pages at 300 DPI takes 3.0 s for PNG (9.6 MB) and 26.9 s for JPEG (9.0 MB) through the WASM codec path. PDF to image uses the native canvas encoder for PNG and JPEG; WebP, AVIF, GIF, and TIFF use the WASM path.
+
+### Documents
+
+| Operation           | Fixture             |  Median |
+| ------------------- | ------------------- | ------: |
+| PDF text extraction | 10 pages            | 26.5 ms |
+| PDF text extraction | 100 pages           |  198 ms |
+| PDF to Word         | 10 pages → DOCX     | 30.3 ms |
+| PDF to Word         | 100 pages → DOCX    |  249 ms |
+| PDF to Excel        | 10 pages → XLSX     | 23.0 ms |
+| PDF to Excel        | 100 pages → XLSX    |  214 ms |
+| Word to PDF         | 10-page DOCX → PDF  |  5.5 ms |
+| Word to PDF         | 100-page DOCX → PDF |  137 ms |
+
+### SVG tracing
+
+SVG tracing timings are median WASM calls on the same machine. The fixtures are generated inside `tests/libs/utils/vectorizer.bench.ts` and measure `vectorizer-core` without browser decoding or canvas work.
+
+| Preset   | Fixture                          | Median |
+| -------- | -------------------------------- | -----: |
+| High     | 1024 × 1024 gradient/noise photo |  90 ms |
+| Balanced | 1024 × 1024 gradient/noise photo |  54 ms |
+| Line     | 1024 × 1024 gradient/noise photo |  24 ms |
+| High     | 512 × 512 gradient/noise photo   |  31 ms |
+| High     | 512 × 512 transparent graphic    |  12 ms |
+| High     | 512 × 512 flat card              | 4.2 ms |
 
 The benchmark fixtures live in `tests/**/*.bench.ts`. Run them with `pnpm bench`; results are written under `.amp/in/`.
-
-SVG tracing timings are median WASM calls from 9 runs in Node.js 26 on a 2 vCPU Intel Xeon Amp orb. They measure the committed `vectorizer-core` package directly, without browser decoding or canvas work.
-
-| Preset   | Fixture                       | Median |
-| -------- | ----------------------------- | -----: |
-| High     | 1024 × 1024 photo             |  67 ms |
-| High     | 512 × 512 photo               |  29 ms |
-| Balanced | 1024 × 1024 photo             |  48 ms |
-| Line     | 1024 × 1024 photo             |  23 ms |
-| High     | 512 × 512 transparent graphic |   7 ms |
-| High     | 512 × 512 flat card           |   5 ms |
-
-The 1024 × 1024 High photo trace dropped from 498 ms before the histogram and pixel-list tracing changes.
 
 ## Development
 
@@ -60,7 +80,7 @@ pnpm check            # Formatting, lint, and type checks
 pnpm test:run         # Unit tests
 pnpm verify:models    # Spock models and expected counterexamples
 pnpm build            # Production build
-pnpm bench            # Image codec benchmarks
+pnpm bench            # Run all codec and core benchmarks
 pnpm wasm:test        # Blood core tests
 pnpm wasm:build       # Rebuild generated Blood WASM packages
 ```

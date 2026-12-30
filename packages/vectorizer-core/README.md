@@ -16,17 +16,18 @@ Yohaku's image converter.
 
 ## Performance
 
-Median WASM timings from 9 runs in Node.js 26 on a 2 vCPU Intel Xeon Amp orb,
-tracing inputs directly:
+Median WASM timings from `pnpm bench` on a 2 vCPU Intel Xeon orb running
+Node.js 26.15, tracing synthetic fixtures defined in
+`tests/libs/utils/vectorizer.bench.ts` without browser decoding or canvas work:
 
-| Preset   | 512 × 512 photo | 1024 × 1024 photo |
-| -------- | --------------: | ----------------: |
-| High     |           29 ms |             67 ms |
-| Balanced |           18 ms |             48 ms |
-| Line     |            7 ms |             23 ms |
-
-A 512 × 512 transparent graphic takes 7 ms at High, and a flat card takes
-5 ms.
+| Preset   | Fixture                          | Median |
+| -------- | -------------------------------- | -----: |
+| High     | 1024 × 1024 gradient/noise photo |  90 ms |
+| Balanced | 1024 × 1024 gradient/noise photo |  54 ms |
+| Line     | 1024 × 1024 gradient/noise photo |  24 ms |
+| High     | 512 × 512 gradient/noise photo   |  31 ms |
+| High     | 512 × 512 transparent graphic    |  12 ms |
+| High     | 512 × 512 flat card              | 4.2 ms |
 
 Build the browser package with `pnpm wasm:build`; run the tests with
 `pnpm wasm:test`. Building needs Blood 0.0.25, Clang 16+, and `wasm-ld`.
