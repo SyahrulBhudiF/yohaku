@@ -67,7 +67,7 @@ implementation test independently checks a numbered-name collision in a ZIP.
 ## PDF to Markdown OCR lifecycle
 
 `pdf-ocr.spock` abstracts the extraction and preparation lifecycle in
-`apps/web/src/features/pdf-to-markdown/process.ts` and
+`apps/web/src/libs/utils/pdf/ocr-extract.ts` and
 `apps/web/src/libs/utils/pdf/extract-text-rows.ts`. It checks preparation starts at most
 once and only after a scanned page when OCR is enabled, recognition follows a
 successful preparation join, and the modeled scanned-page limit stops work.

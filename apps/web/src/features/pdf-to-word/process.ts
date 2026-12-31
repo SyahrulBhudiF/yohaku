@@ -4,8 +4,8 @@ import { PdfToWordError } from "@/infrastructure/errors/document-conversion"
 import { PdfInvalidFileError } from "@/infrastructure/errors/pdf"
 import { runEffect } from "@/infrastructure/runtime"
 import { processFileBatch, type FileBatchRunOptions } from "@/infrastructure/services/file-batch"
-import { extractPdfTextRows } from "@/libs/utils/pdf/extract-text-rows"
-import { MAX_PDF_BYTES } from "@/libs/schemas/pdf"
+import { MAX_PDF_BYTES, type PdfOcrProgress } from "@/libs/schemas/pdf"
+import { extractPdfTextWithOcr } from "@/libs/utils/pdf/ocr-extract"
 import { isPdfFile } from "@/features/pdf-tools/validation"
 
 export interface PdfToWordOutput {
@@ -16,7 +16,16 @@ export interface PdfToWordOutput {
   readonly pages: number
 }
 
-const program = Effect.fn("PdfToWord.process")(function* (file: File) {
+export interface PdfToWordOptions {
+  readonly recognizeScannedPages?: boolean
+  readonly preferAccuracy?: boolean
+  readonly onProgress?: (progress: PdfOcrProgress) => void
+}
+
+const program = Effect.fn("PdfToWord.process")(function* (
+  file: File,
+  options: PdfToWordOptions = {},
+) {
   if (!isPdfFile(file)) {
     return yield* new PdfInvalidFileError({ message: "Choose a PDF file." })
   }
@@ -30,7 +39,12 @@ const program = Effect.fn("PdfToWord.process")(function* (file: File) {
     })
   }
 
-  const extracted = yield* extractPdfTextRows(file)
+  const extracted = yield* extractPdfTextWithOcr({
+    file,
+    recognizeScannedPages: options.recognizeScannedPages ?? false,
+    preferAccuracy: options.preferAccuracy ?? false,
+    ...(options.onProgress ? { onProgress: options.onProgress } : {}),
+  }).pipe(Effect.mapError((error) => new PdfToWordError({ message: error.message })))
 
   const blob = yield* Effect.tryPromise({
     try: async () => {
@@ -54,7 +68,13 @@ const program = Effect.fn("PdfToWord.process")(function* (file: File) {
   }
 })
 
-export const convertPdfToWord = (file: File): Promise<PdfToWordOutput> => runEffect(program(file))
+export const convertPdfToWord = (
+  file: File,
+  options?: PdfToWordOptions,
+): Promise<PdfToWordOutput> => runEffect(program(file, options))
 
-export const convertPdfToWordBatch = (files: ReadonlyArray<File>, run?: FileBatchRunOptions) =>
-  runEffect(processFileBatch(files, "pdf-to-word.zip", program, run))
+export const convertPdfToWordBatch = (
+  files: ReadonlyArray<File>,
+  options: PdfToWordOptions = {},
+  run?: FileBatchRunOptions,
+) => runEffect(processFileBatch(files, "pdf-to-word.zip", (file) => program(file, options), run))

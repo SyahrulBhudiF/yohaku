@@ -95,12 +95,16 @@ export const PdfFormValuesSchema = Schema.Record(
 
 export type PdfFormValues = typeof PdfFormValuesSchema.Type
 
-export const PdfToMarkdownFormSchema = Schema.Struct({
+export const PdfOcrFormSchema = Schema.Struct({
   recognizeScannedPages: Schema.Boolean,
   preferAccuracy: Schema.Boolean,
 })
 
-export type PdfToMarkdownFormValues = typeof PdfToMarkdownFormSchema.Type
+export type PdfOcrFormValues = typeof PdfOcrFormSchema.Type
+
+export const PdfToMarkdownFormSchema = PdfOcrFormSchema
+
+export type PdfToMarkdownFormValues = PdfOcrFormValues
 
 export const PdfOcrQualitySchema = Schema.Literals(["speed", "accuracy"])
 

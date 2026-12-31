@@ -73,11 +73,19 @@ describe("tool search", () => {
     ["scan bar code", "/barcode"],
     ["scan barcode png", "/barcode"],
     ["scan qr jpg", "/qr-code"],
-    ["scanned pdf", "/pdf/to-markdown"],
+    ["scanned pdf", "/pdf/to-word"],
     ["pindai qr", "/qr-code"],
     ["baca barcode", "/barcode"],
   ])("ranks %s for the relevant scanner", (query, route) => {
     expect(searchTools(query).matches[0]?.to).toBe(route)
+  })
+
+  it("finds every OCR-capable PDF converter for a scanned PDF query", () => {
+    const routes = searchTools("scanned pdf").matches.map((tool) => tool.to)
+
+    expect(routes).toEqual(
+      expect.arrayContaining(["/pdf/to-word", "/pdf/to-excel", "/pdf/to-markdown"]),
+    )
   })
 
   it.each(["HEIC", ".heif", "he", "hei"])("only includes tools that handle %s", (query) => {

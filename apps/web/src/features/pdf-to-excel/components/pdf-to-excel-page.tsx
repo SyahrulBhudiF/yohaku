@@ -1,11 +1,17 @@
+import { useForm, useStore } from "@tanstack/react-form"
+import { Schema } from "effect"
 import { FileSpreadsheetIcon, TablePropertiesIcon } from "lucide-react"
 
 import { ProcessingErrorMessage } from "@/components/processing-error-message"
 import { Button } from "@/components/ui/button"
 import { ConversionResult } from "@/features/tools/components/conversion-result"
 import { FileDropzone } from "@/features/document-tools/components/file-dropzone"
+import {
+  describePdfOcrProgress,
+  PdfOcrOptions,
+} from "@/features/pdf-tools/components/pdf-ocr-options"
 import { ToolPageHeader } from "@/features/tools/components/tool-page-header"
-import { MAX_PDF_BYTES } from "@/libs/schemas/pdf"
+import { MAX_PDF_BYTES, PdfOcrFormSchema, type PdfOcrFormValues } from "@/libs/schemas/pdf"
 import { useLocale } from "@/libs/stores/locale"
 import { convertPdfToExcelBatch } from "../process"
 import { usePdfToExcel } from "../use-pdf-to-excel"
@@ -13,6 +19,31 @@ import { usePdfToExcel } from "../use-pdf-to-excel"
 export function PdfToExcelPage() {
   const id = useLocale((state) => state.locale) === "id"
   const model = usePdfToExcel()
+  const form = useForm({
+    defaultValues: {
+      recognizeScannedPages: true,
+      preferAccuracy: false,
+    } as PdfOcrFormValues,
+    validators: { onChange: Schema.toStandardSchemaV1(PdfOcrFormSchema) },
+    listeners: {
+      onChange: () => {
+        model.convert.reset()
+        model.clearResult()
+        model.setProgress(null)
+      },
+    },
+    onSubmit: ({ value }) => {
+      if (!model.file) return
+
+      model.convert.mutate({
+        file: model.file,
+        ...value,
+        onProgress: (progress) => model.setProgress(progress),
+      })
+    },
+  })
+  const values = useStore(form.store, (state) => state.values)
+  const pendingLabel = describePdfOcrProgress(model.progress, id)
   const error = model.selectionError ?? model.convert.error?.message
 
   return (
@@ -23,8 +54,8 @@ export function PdfToExcelPage() {
         </h1>
         <p className="text-muted-foreground">
           {id
-            ? "Ubah teks yang bisa diseleksi dari PDF menjadi file Excel yang bisa diedit. Setiap halaman menjadi satu lembar kerja."
-            : "Turn selectable PDF text into an editable workbook. Each PDF page becomes a worksheet."}
+            ? "Ubah teks PDF atau halaman hasil pindai dengan OCR menjadi file Excel yang bisa diedit. Setiap halaman menjadi satu lembar kerja."
+            : "Turn selectable PDF text or recognized scanned pages into an editable workbook. Each PDF page becomes a worksheet."}
         </p>
       </ToolPageHeader>
       <FileDropzone
@@ -34,38 +65,61 @@ export function PdfToExcelPage() {
         helperText={`PDF · ${id ? "maks." : "up to"} ${MAX_PDF_BYTES / 1024 / 1024} MB`}
         onSelect={model.selectFile}
         onRemove={model.clear}
-        convertBatch={convertPdfToExcelBatch}
+        convertBatch={(files, run) => convertPdfToExcelBatch(files, values, run)}
       />
-      <p className="text-sm text-muted-foreground">
-        {id
-          ? "Posisi teks menentukan kolom. Hasilnya paling baik untuk tabel sederhana. PDF hasil pindai memerlukan OCR dan tidak didukung."
-          : "Columns are inferred from text positions. This works best for simple tables; scanned PDFs need OCR and are not supported."}
-      </p>
-      {error && (
-        <p
-          role="alert"
-          className="rounded-lg bg-error-container p-3 text-sm text-on-error-container"
-        >
-          <ProcessingErrorMessage>{error}</ProcessingErrorMessage>
+      <form
+        className="flex flex-col gap-4"
+        onSubmit={(event) => {
+          event.preventDefault()
+          void form.handleSubmit()
+        }}
+      >
+        <form.Field name="recognizeScannedPages">
+          {(recognizeField) => (
+            <form.Field name="preferAccuracy">
+              {(accuracyField) => (
+                <PdfOcrOptions
+                  idPrefix="pdf-to-excel"
+                  recognizeScannedPages={recognizeField.state.value}
+                  preferAccuracy={accuracyField.state.value}
+                  disabled={model.convert.isPending}
+                  onRecognizeChange={recognizeField.handleChange}
+                  onAccuracyChange={accuracyField.handleChange}
+                />
+              )}
+            </form.Field>
+          )}
+        </form.Field>
+        <p className="text-sm text-muted-foreground">
+          {id
+            ? "Posisi teks menentukan kolom. Hasilnya paling baik untuk tabel sederhana. Halaman hasil pindai dibaca dengan OCR jika diaktifkan."
+            : "Columns are inferred from text positions. This works best for simple tables; scanned pages use OCR when enabled."}
         </p>
-      )}
-      {model.file && !model.result && (
-        <Button
-          className="self-end"
-          disabled={model.convert.isPending}
-          onClick={() => model.convert.mutate(model.file!)}
-          aria-busy={model.convert.isPending}
-        >
-          <TablePropertiesIcon />
-          {model.convert.isPending
-            ? id
-              ? "Mengonversi PDF…"
-              : "Converting PDF…"
-            : id
-              ? "Konversi ke Excel"
-              : "Convert to Excel"}
-        </Button>
-      )}
+        {error && (
+          <p
+            role="alert"
+            className="rounded-lg bg-error-container p-3 text-sm text-on-error-container"
+          >
+            <ProcessingErrorMessage>{error}</ProcessingErrorMessage>
+          </p>
+        )}
+        {model.progress && (
+          <output aria-live="polite" className="text-sm text-muted-foreground">
+            {pendingLabel}
+          </output>
+        )}
+        {model.file && !model.result && (
+          <Button
+            type="submit"
+            className="self-end"
+            disabled={model.convert.isPending}
+            aria-busy={model.convert.isPending}
+          >
+            <TablePropertiesIcon />
+            {model.convert.isPending ? pendingLabel : id ? "Konversi ke Excel" : "Convert to Excel"}
+          </Button>
+        )}
+      </form>
       {model.result && (
         <ConversionResult
           url={model.result.url}

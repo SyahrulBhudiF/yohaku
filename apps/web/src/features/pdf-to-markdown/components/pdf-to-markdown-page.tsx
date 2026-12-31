@@ -5,11 +5,14 @@ import { DownloadIcon, FileTextIcon } from "lucide-react"
 import { ProcessingErrorMessage } from "@/components/processing-error-message"
 import { Button } from "@/components/ui/button"
 import { FileDropzone } from "@/features/document-tools/components/file-dropzone"
+import {
+  describePdfOcrProgress,
+  PdfOcrOptions,
+} from "@/features/pdf-tools/components/pdf-ocr-options"
 import { ConversionResult } from "@/features/tools/components/conversion-result"
 import { ToolPageHeader } from "@/features/tools/components/tool-page-header"
 import {
   MAX_PDF_BYTES,
-  MAX_PDF_OCR_PAGES,
   PdfToMarkdownFormSchema,
   type PdfToMarkdownFormValues,
 } from "@/libs/schemas/pdf"
@@ -42,26 +45,7 @@ export function PdfToMarkdownPage() {
       })
     },
   })
-  const pendingLabel =
-    model.progress?.phase === "loading-model"
-      ? id
-        ? "Memuat model OCR…"
-        : "Loading OCR model…"
-      : model.progress?.phase === "scanning"
-        ? id
-          ? `Memeriksa halaman ${model.progress.pageNumber} dari ${model.progress.pageCount}…`
-          : `Checking PDF page ${model.progress.pageNumber} of ${model.progress.pageCount}…`
-        : model.progress?.phase === "recognizing"
-          ? id
-            ? `Membaca halaman hasil pindai ${model.progress.pageNumber}${model.progress.pageEndNumber ? `–${model.progress.pageEndNumber}` : ""} dari ${model.progress.pageCount}…`
-            : `Reading scanned ${model.progress.pageEndNumber ? "pages" : "page"} ${model.progress.pageNumber}${model.progress.pageEndNumber ? `–${model.progress.pageEndNumber}` : ""} of ${model.progress.pageCount}…`
-          : model.progress?.phase === "rendering"
-            ? id
-              ? `Menyiapkan halaman hasil pindai ${model.progress.pageNumber}${model.progress.pageEndNumber ? `–${model.progress.pageEndNumber}` : ""} dari ${model.progress.pageCount}…`
-              : `Rendering scanned ${model.progress.pageEndNumber ? "pages" : "page"} ${model.progress.pageNumber}${model.progress.pageEndNumber ? `–${model.progress.pageEndNumber}` : ""} of ${model.progress.pageCount}…`
-            : id
-              ? "Membaca PDF…"
-              : "Reading PDF…"
+  const pendingLabel = describePdfOcrProgress(model.progress, id)
 
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
@@ -91,61 +75,19 @@ export function PdfToMarkdownPage() {
         }}
       >
         <form.Field name="recognizeScannedPages">
-          {(field) => (
-            <label
-              htmlFor="pdf-to-markdown-ocr"
-              className="flex items-start gap-3 rounded-xl border border-outline-variant bg-surface-container-low p-4"
-            >
-              <input
-                id="pdf-to-markdown-ocr"
-                type="checkbox"
-                aria-labelledby="pdf-to-markdown-ocr-label"
-                aria-describedby="pdf-to-markdown-ocr-hint"
-                checked={field.state.value}
-                onChange={(event) => field.handleChange(event.target.checked)}
-                disabled={model.convert.isPending}
-                className="mt-1 size-4 accent-primary"
-              />
-              <span className="flex flex-col gap-1">
-                <span id="pdf-to-markdown-ocr-label" className="text-sm font-medium">
-                  {id ? "Baca teks hasil pindai dengan OCR" : "Recognize scanned pages with OCR"}
-                </span>
-                <span id="pdf-to-markdown-ocr-hint" className="text-sm text-muted-foreground">
-                  {id
-                    ? `Browser mengunduh data OCR saat pertama digunakan. PDF tetap di browser ini. Maksimal ${MAX_PDF_OCR_PAGES} halaman hasil pindai per file.`
-                    : `First use downloads recognition data; your PDF stays in this browser. Up to ${MAX_PDF_OCR_PAGES} scanned pages per file.`}
-                </span>
-              </span>
-            </label>
-          )}
-        </form.Field>
-        <form.Field name="preferAccuracy">
-          {(field) => (
-            <label
-              htmlFor="pdf-to-markdown-accuracy"
-              className="flex items-start gap-3 rounded-xl border border-outline-variant bg-surface-container-low p-4"
-            >
-              <input
-                id="pdf-to-markdown-accuracy"
-                type="checkbox"
-                aria-labelledby="pdf-to-markdown-accuracy-label"
-                aria-describedby="pdf-to-markdown-accuracy-hint"
-                checked={field.state.value}
-                onChange={(event) => field.handleChange(event.target.checked)}
-                disabled={model.convert.isPending}
-                className="mt-1 size-4 accent-primary"
-              />
-              <span className="flex flex-col gap-1">
-                <span id="pdf-to-markdown-accuracy-label" className="text-sm font-medium">
-                  {id ? "Utamakan akurasi OCR" : "Prefer higher accuracy"}
-                </span>
-                <span id="pdf-to-markdown-accuracy-hint" className="text-sm text-muted-foreground">
-                  {id
-                    ? "Unduhan awal lebih besar dan pemrosesan bisa lebih lama. Disarankan untuk teks Jepang, hasil pindai yang pudar, atau halaman padat teks."
-                    : "Uses a larger first download and can take longer. Recommended for Japanese text, faint scans, and dense pages."}
-                </span>
-              </span>
-            </label>
+          {(recognizeField) => (
+            <form.Field name="preferAccuracy">
+              {(accuracyField) => (
+                <PdfOcrOptions
+                  idPrefix="pdf-to-markdown"
+                  recognizeScannedPages={recognizeField.state.value}
+                  preferAccuracy={accuracyField.state.value}
+                  disabled={model.convert.isPending}
+                  onRecognizeChange={recognizeField.handleChange}
+                  onAccuracyChange={accuracyField.handleChange}
+                />
+              )}
+            </form.Field>
           )}
         </form.Field>
         <p className="text-sm text-muted-foreground">

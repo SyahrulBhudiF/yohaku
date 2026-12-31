@@ -4,8 +4,8 @@ import { PdfToExcelError } from "@/infrastructure/errors/document-conversion"
 import { PdfInvalidFileError } from "@/infrastructure/errors/pdf"
 import { runEffect } from "@/infrastructure/runtime"
 import { processFileBatch, type FileBatchRunOptions } from "@/infrastructure/services/file-batch"
-import { MAX_PDF_BYTES } from "@/libs/schemas/pdf"
-import { extractPdfTextRows } from "@/libs/utils/pdf/extract-text-rows"
+import { MAX_PDF_BYTES, type PdfOcrProgress } from "@/libs/schemas/pdf"
+import { extractPdfTextWithOcr } from "@/libs/utils/pdf/ocr-extract"
 import { isPdfFile } from "@/features/pdf-tools/validation"
 
 export interface PdfToExcelOutput {
@@ -16,7 +16,16 @@ export interface PdfToExcelOutput {
   readonly pages: number
 }
 
-const program = Effect.fn("PdfToExcel.process")(function* (file: File) {
+export interface PdfToExcelOptions {
+  readonly recognizeScannedPages?: boolean
+  readonly preferAccuracy?: boolean
+  readonly onProgress?: (progress: PdfOcrProgress) => void
+}
+
+const program = Effect.fn("PdfToExcel.process")(function* (
+  file: File,
+  options: PdfToExcelOptions = {},
+) {
   if (!isPdfFile(file)) {
     return yield* new PdfInvalidFileError({ message: "Choose a PDF file." })
   }
@@ -30,7 +39,12 @@ const program = Effect.fn("PdfToExcel.process")(function* (file: File) {
     })
   }
 
-  const extracted = yield* extractPdfTextRows(file)
+  const extracted = yield* extractPdfTextWithOcr({
+    file,
+    recognizeScannedPages: options.recognizeScannedPages ?? false,
+    preferAccuracy: options.preferAccuracy ?? false,
+    ...(options.onProgress ? { onProgress: options.onProgress } : {}),
+  }).pipe(Effect.mapError((error) => new PdfToExcelError({ message: error.message })))
 
   const blob = yield* Effect.tryPromise({
     try: async () => {
@@ -54,7 +68,13 @@ const program = Effect.fn("PdfToExcel.process")(function* (file: File) {
   }
 })
 
-export const convertPdfToExcel = (file: File): Promise<PdfToExcelOutput> => runEffect(program(file))
+export const convertPdfToExcel = (
+  file: File,
+  options?: PdfToExcelOptions,
+): Promise<PdfToExcelOutput> => runEffect(program(file, options))
 
-export const convertPdfToExcelBatch = (files: ReadonlyArray<File>, run?: FileBatchRunOptions) =>
-  runEffect(processFileBatch(files, "pdf-to-excel.zip", program, run))
+export const convertPdfToExcelBatch = (
+  files: ReadonlyArray<File>,
+  options: PdfToExcelOptions = {},
+  run?: FileBatchRunOptions,
+) => runEffect(processFileBatch(files, "pdf-to-excel.zip", (file) => program(file, options), run))

@@ -45,7 +45,8 @@ Markdown, and downloads public Instagram or Facebook videos.
    PDFs. PDF to image uses the native canvas encoder for PNG/JPEG and a bounded worker
    pool for the other formats. Page numbers and text/logo watermarks use pdf-lib
    in a module worker and reject encrypted PDFs. PDF→Markdown extracts selectable
-   text with PDF.js and recognizes scanned pages with OCR in a worker; engine
+   text with PDF.js, and PDF→Word, PDF→Excel, and PDF→Markdown recognize scanned
+   pages with OCR in a worker; engine
    files load only when needed and the source PDF stays local. Excel to PDF uses the
    `xlsx-pdf-core` Blood/WASM package (`zip` + `xml`) that reads rows into a flat
    span arena and writes compressed PDF tables. Word to PDF uses the

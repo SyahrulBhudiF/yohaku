@@ -1,7 +1,12 @@
 export type ToolCategory = "image" | "pdf" | "document" | "media"
 
 // Enter and leave these tools with a document navigation so only OCR is isolated.
-export const ISOLATED_OCR_PATHS = ["/pdf/to-markdown", "/image/to-text"] as const
+export const ISOLATED_OCR_PATHS = [
+  "/pdf/to-markdown",
+  "/pdf/to-word",
+  "/pdf/to-excel",
+  "/image/to-text",
+] as const
 
 export const isIsolatedOcrPath = (path: string | null | undefined) =>
   path !== null && path !== undefined && (ISOLATED_OCR_PATHS as readonly string[]).includes(path)
@@ -301,11 +306,11 @@ export const TOOLS: ReadonlyArray<ToolDefinition> = [
   {
     id: "pdf-to-word",
     title: "PDF to Word",
-    description: "Extract selectable PDF text into an editable Word document.",
+    description: "Extract PDF text or scanned pages into an editable Word document.",
     indonesian: {
       title: "PDF ke Word",
       description:
-        "Ambil teks yang bisa diseleksi dari PDF dan simpan sebagai dokumen Word yang bisa diedit.",
+        "Ambil teks PDF atau halaman hasil pindai menjadi dokumen Word yang bisa diedit.",
     },
     category: "pdf",
     to: "/pdf/to-word",
@@ -313,11 +318,12 @@ export const TOOLS: ReadonlyArray<ToolDefinition> = [
   {
     id: "pdf-to-excel",
     title: "PDF to Excel",
-    description: "Extract PDF text into worksheets, with columns inferred from layout.",
+    description:
+      "Extract PDF text or scanned pages into worksheets, with columns inferred from layout.",
     indonesian: {
       title: "PDF ke Excel",
       description:
-        "Ambil teks PDF ke lembar kerja Excel. Kolom ditentukan berdasarkan tata letak teks.",
+        "Ambil teks PDF atau halaman hasil pindai ke lembar kerja Excel. Kolom ditentukan berdasarkan tata letak teks.",
     },
     category: "pdf",
     to: "/pdf/to-excel",

@@ -306,7 +306,8 @@ export class MyService extends Context.Service<
   Markdown→PDF reuses that DOCX representation and the existing Word-to-PDF
   worker. DOCX→Markdown extracts text, heading styles, lists, and simple tables
   from the OOXML body. PDF→Markdown reuses PDF.js text rows and labels page
-  breaks; pages without selectable text can be recognized with OCR in a worker.
+  breaks; PDF→Word and PDF→Excel use the same OCR path for scanned pages.
+  Pages without selectable text can be recognized with OCR in a worker.
   OCR renders pages at up to 150 DPI, 1024 px per side, and 16 MP, and is capped
   at 300 scanned pages per file. Its engine data loads only when a scanned page needs OCR; the PDF
   remains in the browser. These are text

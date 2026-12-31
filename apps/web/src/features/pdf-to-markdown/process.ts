@@ -1,23 +1,12 @@
-import { Effect, Fiber } from "effect"
+import { Effect } from "effect"
 
 import { PdfToMarkdownError } from "@/infrastructure/errors/document-conversion"
-import { PdfInvalidFileError, PdfOcrError } from "@/infrastructure/errors/pdf"
-import { PdfOcr } from "@/infrastructure/services/pdf-ocr"
+import { PdfInvalidFileError } from "@/infrastructure/errors/pdf"
 import { runEffect } from "@/infrastructure/runtime"
 import { isPdfFile } from "@/features/pdf-tools/validation"
 import type { DocumentConversionOutput } from "@/features/document-tools/types"
-import {
-  MAX_PDF_BYTES,
-  MAX_PDF_OCR_BATCH_PAGES,
-  MAX_PDF_OCR_PAGES,
-  MAX_PDF_OCR_SPEED_IMAGE_SIDE,
-  MAX_PDF_OCR_IMAGE_SIDE,
-  type PdfOcrProgress,
-  type PdfOcrQuality,
-} from "@/libs/schemas/pdf"
-import { extractPdfTextRows } from "@/libs/utils/pdf/extract-text-rows"
-import { groupOcrLines } from "@/libs/utils/pdf/ocr-layout"
-import { renderPdfPageToOcrBitmap } from "@/libs/utils/pdf/pdfjs"
+import { MAX_PDF_BYTES, type PdfOcrProgress } from "@/libs/schemas/pdf"
+import { extractPdfTextWithOcr } from "@/libs/utils/pdf/ocr-extract"
 
 interface ConvertPdfToMarkdownInput {
   readonly file: File
@@ -44,93 +33,12 @@ const convertPdfToMarkdownProgram = Effect.fn("PdfToMarkdown.process")(function*
     })
   }
 
-  const ocr = yield* PdfOcr
-  const quality: PdfOcrQuality = input.preferAccuracy ? "accuracy" : "speed"
-  let modelReady = false
-  let modelPreparation: Fiber.Fiber<void, PdfOcrError> | undefined
-  let scannedPageCount = 0
-  const extracted = yield* Effect.mapError(
-    extractPdfTextRows(file, {
-      allowEmptyDocument: true,
-      ...(input.recognizeScannedPages
-        ? {
-            onScannedPageDetected: (pageNumber, pageCount) =>
-              Effect.gen(function* () {
-                if (++scannedPageCount > MAX_PDF_OCR_PAGES) {
-                  return yield* new PdfOcrError({
-                    message: `OCR is limited to ${MAX_PDF_OCR_PAGES} scanned pages per PDF.`,
-                  })
-                }
-
-                if (!modelPreparation) {
-                  input.onProgress({ phase: "loading-model", pageNumber, pageCount })
-                  modelPreparation = yield* Effect.forkChild(
-                    ocr.prepare(quality).pipe(
-                      Effect.tap(() =>
-                        Effect.sync(() => {
-                          modelReady = true
-                        }),
-                      ),
-                    ),
-                  )
-                }
-              }),
-            onPageProgress: (pageNumber, pageCount) => {
-              if (!modelPreparation) return
-              if (pageNumber !== pageCount && pageNumber % 5 !== 0) return
-
-              input.onProgress({
-                phase: modelReady ? "scanning" : "loading-model",
-                pageNumber,
-                pageCount,
-              })
-            },
-            onScannedPages: (pages, pageNumbers, pageCount) =>
-              Effect.scoped(
-                Effect.gen(function* () {
-                  const pageNumber = pageNumbers[0]!
-                  const pageEndNumber = pageNumbers.at(-1)!
-                  const position = { pageNumber, pageEndNumber, pageCount }
-
-                  input.onProgress({ phase: "rendering", ...position })
-
-                  const imageSide =
-                    quality === "accuracy" ? MAX_PDF_OCR_IMAGE_SIDE : MAX_PDF_OCR_SPEED_IMAGE_SIDE
-                  const rendered = yield* Effect.forEach(
-                    pages,
-                    (page, index) =>
-                      Effect.acquireRelease(
-                        renderPdfPageToOcrBitmap(page, imageSide, pageNumbers[index]!),
-                        (image) => Effect.sync(() => image.close()),
-                      ),
-                    { concurrency: MAX_PDF_OCR_BATCH_PAGES },
-                  )
-
-                  if (modelPreparation) {
-                    if (!modelReady) input.onProgress({ phase: "loading-model", ...position })
-                    yield* Fiber.join(modelPreparation)
-                  }
-
-                  input.onProgress({ phase: "recognizing", ...position })
-
-                  const lines = yield* ocr.recognizePages(rendered, quality)
-
-                  return lines.map(groupOcrLines)
-                }),
-              ),
-          }
-        : {}),
-    }),
-    (error) => new PdfToMarkdownError({ message: error.message }),
-  )
-
-  if (!extracted.pages.some((rows) => rows.length > 0)) {
-    return yield* new PdfToMarkdownError({
-      message: input.recognizeScannedPages
-        ? "No readable text was found. Try a clearer or higher-resolution scan."
-        : "No selectable text was found. Turn on OCR to read scanned pages.",
-    })
-  }
+  const extracted = yield* extractPdfTextWithOcr({
+    file,
+    recognizeScannedPages: input.recognizeScannedPages,
+    preferAccuracy: input.preferAccuracy,
+    onProgress: input.onProgress,
+  }).pipe(Effect.mapError((error) => new PdfToMarkdownError({ message: error.message })))
 
   const markdown = extracted.pages
     .map((rows, index) => {

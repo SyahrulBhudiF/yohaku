@@ -9,6 +9,7 @@ interface PdfToExcelState {
   readonly result: PdfToExcelResult | null
   readonly setFile: (file: File | null) => void
   readonly setResult: (result: PdfToExcelOutput) => void
+  readonly clearResult: () => void
   readonly reset: () => void
 }
 
@@ -26,6 +27,10 @@ export const usePdfToExcelStore = create<PdfToExcelState>()((set, get) => ({
   setResult: ({ blob, ...result }) => {
     revoke(get().result?.url)
     set({ result: { ...result, url: URL.createObjectURL(blob) } })
+  },
+  clearResult: () => {
+    revoke(get().result?.url)
+    set({ result: null })
   },
   reset: () => {
     revoke(get().result?.url)

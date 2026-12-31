@@ -1,11 +1,17 @@
+import { useForm, useStore } from "@tanstack/react-form"
+import { Schema } from "effect"
 import { DownloadIcon, FileTextIcon } from "lucide-react"
 
 import { ProcessingErrorMessage } from "@/components/processing-error-message"
 import { Button } from "@/components/ui/button"
 import { ConversionResult } from "@/features/tools/components/conversion-result"
 import { FileDropzone } from "@/features/document-tools/components/file-dropzone"
+import {
+  describePdfOcrProgress,
+  PdfOcrOptions,
+} from "@/features/pdf-tools/components/pdf-ocr-options"
 import { ToolPageHeader } from "@/features/tools/components/tool-page-header"
-import { MAX_PDF_BYTES } from "@/libs/schemas/pdf"
+import { MAX_PDF_BYTES, PdfOcrFormSchema, type PdfOcrFormValues } from "@/libs/schemas/pdf"
 import { useLocale } from "@/libs/stores/locale"
 import { convertPdfToWordBatch } from "../process"
 import { usePdfToWord } from "../use-pdf-to-word"
@@ -13,6 +19,31 @@ import { usePdfToWord } from "../use-pdf-to-word"
 export function PdfToWordPage() {
   const id = useLocale((state) => state.locale) === "id"
   const model = usePdfToWord()
+  const form = useForm({
+    defaultValues: {
+      recognizeScannedPages: true,
+      preferAccuracy: false,
+    } as PdfOcrFormValues,
+    validators: { onChange: Schema.toStandardSchemaV1(PdfOcrFormSchema) },
+    listeners: {
+      onChange: () => {
+        model.convert.reset()
+        model.clearResult()
+        model.setProgress(null)
+      },
+    },
+    onSubmit: ({ value }) => {
+      if (!model.file) return
+
+      model.convert.mutate({
+        file: model.file,
+        ...value,
+        onProgress: (progress) => model.setProgress(progress),
+      })
+    },
+  })
+  const values = useStore(form.store, (state) => state.values)
+  const pendingLabel = describePdfOcrProgress(model.progress, id)
   const error = model.selectionError ?? model.convert.error?.message
 
   return (
@@ -23,8 +54,8 @@ export function PdfToWordPage() {
         </h1>
         <p className="text-muted-foreground">
           {id
-            ? "Ambil teks yang bisa diseleksi dari PDF dan ubah menjadi dokumen Word yang bisa diedit. File tetap di browser Anda."
-            : "Extract selectable text into an editable Word document. Files stay in your browser."}
+            ? "Ambil teks yang bisa diseleksi atau halaman hasil pindai dengan OCR menjadi dokumen Word yang bisa diedit. File tetap di browser Anda."
+            : "Extract selectable text or recognized scanned pages into an editable Word document. Files stay in your browser."}
         </p>
       </ToolPageHeader>
       <FileDropzone
@@ -34,38 +65,61 @@ export function PdfToWordPage() {
         helperText={`PDF · ${id ? "maks." : "up to"} ${MAX_PDF_BYTES / 1024 / 1024} MB`}
         onSelect={model.selectFile}
         onRemove={model.clear}
-        convertBatch={convertPdfToWordBatch}
+        convertBatch={(files, run) => convertPdfToWordBatch(files, values, run)}
       />
-      <p className="text-sm text-muted-foreground">
-        {id
-          ? "Teks dan urutan baca umumnya tetap sama. Tata letak yang rumit bisa berubah. PDF hasil pindai memerlukan OCR dan tidak didukung."
-          : "Text and approximate reading order are preserved; complex layouts may shift. Scanned PDFs need OCR and are not supported."}
-      </p>
-      {error && (
-        <p
-          role="alert"
-          className="rounded-lg bg-error-container p-3 text-sm text-on-error-container"
-        >
-          <ProcessingErrorMessage>{error}</ProcessingErrorMessage>
+      <form
+        className="flex flex-col gap-4"
+        onSubmit={(event) => {
+          event.preventDefault()
+          void form.handleSubmit()
+        }}
+      >
+        <form.Field name="recognizeScannedPages">
+          {(recognizeField) => (
+            <form.Field name="preferAccuracy">
+              {(accuracyField) => (
+                <PdfOcrOptions
+                  idPrefix="pdf-to-word"
+                  recognizeScannedPages={recognizeField.state.value}
+                  preferAccuracy={accuracyField.state.value}
+                  disabled={model.convert.isPending}
+                  onRecognizeChange={recognizeField.handleChange}
+                  onAccuracyChange={accuracyField.handleChange}
+                />
+              )}
+            </form.Field>
+          )}
+        </form.Field>
+        <p className="text-sm text-muted-foreground">
+          {id
+            ? "Teks dan urutan baca umumnya tetap sama. Tata letak yang rumit bisa berubah. Halaman hasil pindai dibaca dengan OCR jika diaktifkan."
+            : "Text and approximate reading order are preserved; complex layouts may shift. Scanned pages use OCR when enabled."}
         </p>
-      )}
-      {model.file && !model.result && (
-        <Button
-          className="self-end"
-          disabled={model.convert.isPending}
-          onClick={() => model.convert.mutate(model.file!)}
-          aria-busy={model.convert.isPending}
-        >
-          <DownloadIcon />
-          {model.convert.isPending
-            ? id
-              ? "Mengonversi PDF…"
-              : "Converting PDF…"
-            : id
-              ? "Konversi ke Word"
-              : "Convert to Word"}
-        </Button>
-      )}
+        {error && (
+          <p
+            role="alert"
+            className="rounded-lg bg-error-container p-3 text-sm text-on-error-container"
+          >
+            <ProcessingErrorMessage>{error}</ProcessingErrorMessage>
+          </p>
+        )}
+        {model.progress && (
+          <output aria-live="polite" className="text-sm text-muted-foreground">
+            {pendingLabel}
+          </output>
+        )}
+        {model.file && !model.result && (
+          <Button
+            type="submit"
+            className="self-end"
+            disabled={model.convert.isPending}
+            aria-busy={model.convert.isPending}
+          >
+            <DownloadIcon />
+            {model.convert.isPending ? pendingLabel : id ? "Konversi ke Word" : "Convert to Word"}
+          </Button>
+        )}
+      </form>
       {model.result && (
         <ConversionResult
           url={model.result.url}

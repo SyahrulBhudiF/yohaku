@@ -213,23 +213,23 @@ const CONTENT: Record<
     related: ["/image/compress", "/image/to-pdf"],
   },
   "/pdf/to-word": {
-    title: "PDF to Word Converter — Extract Text to DOCX",
+    title: "PDF to Word Converter — Extract Text and OCR to DOCX",
     description:
-      "Convert selectable text in a PDF into an editable Word document. Works in your browser; scanned pages without text are not supported.",
+      "Convert selectable PDF text or scanned pages into an editable Word document with local OCR. Your PDF stays in your browser.",
     guide:
-      "Open a PDF with selectable text and convert it to DOCX. Use this when you need editable copy rather than an exact reproduction of the page. Scanned PDFs need OCR first, and the original layout may not carry over.",
+      "Open a PDF and convert its text to DOCX. Selectable pages are read directly; enable OCR to recognize scanned pages locally. Use this for editable copy rather than an exact reproduction of the page, since complex layouts may shift.",
     guideId:
-      "Pilih PDF dengan teks yang bisa diseleksi, lalu konversi ke DOCX. Hasilnya bisa diedit, tetapi tata letak asli mungkin berubah. PDF hasil pindaian memerlukan OCR terlebih dahulu.",
+      "Buka PDF lalu konversi teksnya ke DOCX. Halaman dengan teks dibaca langsung; aktifkan OCR untuk mengenali halaman hasil pindai di perangkat Anda. Hasilnya bisa diedit, tetapi tata letak asli yang rumit bisa berubah.",
     related: ["/word/to-pdf", "/pdf/to-excel"],
   },
   "/pdf/to-excel": {
-    title: "PDF to Excel Converter — Extract Text to XLSX",
+    title: "PDF to Excel Converter — Extract Text and OCR to XLSX",
     description:
-      "Export selectable PDF text to an Excel workbook. Yohaku infers rows and columns from text positions; scanned documents need OCR first.",
+      "Export selectable PDF text or scanned pages to an Excel workbook with local OCR. Yohaku infers rows and columns from text positions.",
     guide:
-      "Select a text-based PDF and export it to XLSX. Check the resulting rows and columns before using them in calculations; columns are inferred from the PDF layout, and the converter does not reconstruct formulas.",
+      "Select a PDF and export it to XLSX. Enable OCR to recognize scanned pages locally. Check the resulting rows and columns before using them in calculations; columns are inferred from the PDF layout, and the converter does not reconstruct formulas.",
     guideId:
-      "Pilih PDF berbasis teks dan ekspor ke XLSX. Periksa baris dan kolom sebelum memakai hasilnya untuk perhitungan. Posisi kolom diperkirakan dari tata letak PDF dan rumus tidak dibuat ulang.",
+      "Pilih PDF lalu ekspor ke XLSX. Aktifkan OCR untuk mengenali halaman hasil pindai di perangkat Anda. Periksa baris dan kolom sebelum memakai hasilnya untuk perhitungan. Posisi kolom diperkirakan dari tata letak PDF dan rumus tidak dibuat ulang.",
     related: ["/excel/to-pdf", "/pdf/to-word"],
   },
   "/pdf/sign": {
