@@ -3,8 +3,9 @@ import { Effect } from "effect"
 import { beforeAll } from "vitest"
 
 import { ImageProcessor } from "@/infrastructure/services/image-processor"
+import { encodeJpeg } from "@/libs/utils/image-codec/encode"
 import { decodeGifAnimation, transcodeGif } from "@/libs/utils/image-codec/gif"
-import { jpegOrientation } from "@/libs/utils/image-codec/jpeg"
+import { jpegComponents, jpegOrientation } from "@/libs/utils/image-codec/jpeg"
 import { decodeWebpAnimation, isAnimatedWebp } from "@/libs/utils/image-codec/webp-animation"
 import { makeAnimatedGif, parseWebpChunks } from "../../support/gif"
 import { initImageCodecs, makePng } from "../../support/image-codecs"
@@ -405,5 +406,17 @@ describe("JPEG orientation", () => {
 
   it("treats malformed bytes as upright", () => {
     assert.strictEqual(jpegOrientation(new Uint8Array([0xff, 0xd8])), 1)
+  })
+})
+
+describe("JPEG components", () => {
+  it("reads RGB and grayscale component counts", async () => {
+    const pixels = new Uint8ClampedArray(16 * 16 * 4).fill(180)
+    const rgb = await encodeJpeg(new ImageData(pixels, 16, 16), 90)
+    const gray = await encodeJpeg(new ImageData(pixels, 16, 16), 90, true)
+
+    assert.strictEqual(jpegComponents(rgb), 3)
+    assert.strictEqual(jpegComponents(gray), 1)
+    assert.isNull(jpegComponents(new Uint8Array([0xff, 0xd8])))
   })
 })

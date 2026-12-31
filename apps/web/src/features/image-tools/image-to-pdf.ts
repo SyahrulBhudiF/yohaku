@@ -9,7 +9,7 @@ import { fileBaseName, uniqueFileName } from "@/libs/utils/file"
 import { createZipWriter } from "@/libs/utils/zip"
 import { interruptOnAbort } from "@/libs/utils/abort-signal"
 import { detectImageInputFormat } from "@/libs/utils/image-codec"
-import { jpegOrientation } from "@/libs/utils/image-codec/jpeg"
+import { jpegComponents, jpegOrientation } from "@/libs/utils/image-codec/jpeg"
 import type { PdfImageInput } from "@/libs/utils/pdf/images-to-pdf"
 import { MAX_IMAGE_BYTES, MAX_IMAGE_FILES, MAX_IMAGE_TOTAL_BYTES } from "@/libs/schemas/image"
 import type { ImagePdfMode, ImagePdfPageSize } from "@/libs/schemas/pdf"
@@ -109,8 +109,9 @@ const imageToPdfProgramEffect = Effect.fn("ImageToPdf.process")(function* (
         return { data: bytes, format: "png" as const }
       }
 
-      if (source === "jpeg" && jpegOrientation(bytes) === 1) {
-        // Most JPEGs are already upright; embed them byte-for-byte.
+      if (source === "jpeg" && jpegOrientation(bytes) === 1 && jpegComponents(bytes) === 3) {
+        // Upright RGB/YCbCr JPEGs embed byte-for-byte; grayscale and CMYK JPEGs
+        // are re-encoded because the PDF image object is DeviceRGB.
         return { data: bytes, format: "jpeg" as const }
       }
 

@@ -4,8 +4,28 @@ import { beforeAll } from "vitest"
 
 import { processImagesToPdf, type ImagePdfRetained } from "@/features/image-tools/image-to-pdf"
 import type { ImagePdfFileEntry } from "@/features/image-tools/store"
+import { encodeJpeg } from "@/libs/utils/image-codec/encode"
 import { initImageCodecs, makePng } from "../../support/image-codecs"
 import { initImagePdf } from "../../support/image-pdf"
+
+const indexOfBytes = (haystack: Uint8Array, needle: Uint8Array) => {
+  if (needle.length === 0 || needle.length > haystack.length) return -1
+
+  for (let start = 0; start <= haystack.length - needle.length; start++) {
+    let match = true
+
+    for (let offset = 0; offset < needle.length; offset++) {
+      if (haystack[start + offset] !== needle[offset]) {
+        match = false
+        break
+      }
+    }
+
+    if (match) return start
+  }
+
+  return -1
+}
 
 beforeAll(async () => {
   await initImageCodecs()
@@ -91,9 +111,37 @@ describe("processImagesToPdf", () => {
       pageSize: "fit",
       quality: 90,
     })
-    const document = await loadPdf(new Uint8Array(await output.blob.arrayBuffer()))
+    const pdf = new Uint8Array(await output.blob.arrayBuffer())
+    const document = await loadPdf(pdf)
 
     assert.strictEqual(document.getPageCount(), 1)
+    assert.isAtLeast(indexOfBytes(pdf, jpeg), 0)
+  })
+
+  it("re-encodes grayscale JPEGs instead of embedding them as DeviceRGB", async () => {
+    const pixels = new Uint8ClampedArray(32 * 24 * 4)
+
+    for (let index = 0; index < pixels.length; index += 4) {
+      pixels[index] = 80
+      pixels[index + 1] = 160
+      pixels[index + 2] = 220
+      pixels[index + 3] = 255
+    }
+
+    const jpeg = await encodeJpeg(new ImageData(pixels, 32, 24), 90, true)
+    const file = new File([jpeg], "gray.jpg", { type: "image/jpeg" })
+    const output = await processImagesToPdf({
+      files: [{ id: "gray", file, name: file.name, size: file.size, previewUrl: "" }],
+      mode: "one",
+      pageSize: "fit",
+      quality: 90,
+    })
+    const pdf = new Uint8Array(await output.blob.arrayBuffer())
+    const document = await loadPdf(pdf)
+
+    assert.strictEqual(document.getPageCount(), 1)
+    assert.strictEqual(indexOfBytes(pdf, jpeg), -1)
+    assert.isAtLeast(indexOfBytes(pdf, new TextEncoder().encode("/DCTDecode")), 0)
   })
 
   it("embeds a transparent PNG", async () => {

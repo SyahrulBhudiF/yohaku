@@ -1,5 +1,8 @@
 const ORIENTATION_TAG = 0x0112
 const SHORT_TYPE = 3
+const SOF_MARKERS = new Set([
+  0xc0, 0xc1, 0xc2, 0xc3, 0xc5, 0xc6, 0xc7, 0xc9, 0xca, 0xcb, 0xcd, 0xce, 0xcf,
+])
 
 const read16 = (input: Uint8Array, offset: number, littleEndian: boolean): number =>
   littleEndian
@@ -127,4 +130,59 @@ export const jpegOrientation = (input: Uint8Array): number => {
   }
 
   return 1
+}
+
+/**
+ * Read the component count from the JPEG start-of-frame segment. RGB and YCbCr
+ * JPEGs have 3 components; grayscale has 1 and CMYK/YCCK has 4.
+ */
+export const jpegComponents = (input: Uint8Array): number | null => {
+  if (input.length < 4 || input[0] !== 0xff || input[1] !== 0xd8) {
+    return null
+  }
+
+  let offset = 2
+
+  while (offset + 4 <= input.length) {
+    if (input[offset] !== 0xff) {
+      offset++
+      continue
+    }
+
+    const marker = input[offset + 1]!
+
+    if (marker === 0xff) {
+      offset++
+      continue
+    }
+
+    if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
+      offset += 2
+      continue
+    }
+
+    if (marker === 0xda || marker === 0xd9) {
+      break
+    }
+
+    const length = (input[offset + 2]! << 8) | input[offset + 3]!
+
+    if (length < 2) {
+      break
+    }
+
+    const segmentEnd = offset + 2 + length
+
+    if (segmentEnd > input.length) {
+      break
+    }
+
+    if (SOF_MARKERS.has(marker) && length >= 8 && offset + 9 < segmentEnd) {
+      return input[offset + 9] ?? null
+    }
+
+    offset = segmentEnd
+  }
+
+  return null
 }
