@@ -210,6 +210,62 @@ export const measureHeic = async (input: Uint8Array) => {
   }
 }
 
+const nativeTypes: Partial<Record<ImageInputFormat, string>> = {
+  jpeg: "image/jpeg",
+  png: "image/png",
+  webp: "image/webp",
+  avif: "image/avif",
+  gif: "image/gif",
+}
+
+let nativeDecodeDepth = 0
+
+/**
+ * Fallback for files the browser can preview but the Wasm codec rejects, such
+ * as CMYK or otherwise non-standard JPEGs. Returns null when the browser cannot
+ * decode the bytes either.
+ */
+const decodeNatively = async (
+  buffer: ArrayBuffer,
+  format: ImageInputFormat,
+): Promise<ImageData | null> => {
+  const type = nativeTypes[format]
+
+  if (
+    !type ||
+    nativeDecodeDepth > 0 ||
+    typeof createImageBitmap !== "function" ||
+    typeof OffscreenCanvas === "undefined"
+  ) {
+    return null
+  }
+
+  nativeDecodeDepth += 1
+
+  try {
+    const bitmap = await createImageBitmap(new Blob([buffer], { type }), {
+      imageOrientation: "from-image",
+    })
+
+    try {
+      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height)
+      const context = canvas.getContext("2d")
+
+      if (!context) return null
+
+      context.drawImage(bitmap, 0, 0)
+
+      return context.getImageData(0, 0, bitmap.width, bitmap.height)
+    } finally {
+      bitmap.close()
+    }
+  } catch {
+    return null
+  } finally {
+    nativeDecodeDepth -= 1
+  }
+}
+
 const decoders: Record<ImageInputFormat, Decoder> = {
   png: async (buffer) => (await import("@jsquash/png/decode")).default(buffer),
   jpeg: async (buffer) =>
@@ -233,5 +289,20 @@ const decoders: Record<ImageInputFormat, Decoder> = {
   heic: decodeHeic,
 }
 
-export const decodeImage = (input: Uint8Array, format: ImageInputFormat) =>
-  decoders[format](toArrayBuffer(input))
+export const decodeImage = async (input: Uint8Array, format: ImageInputFormat) => {
+  const buffer = toArrayBuffer(input)
+
+  try {
+    const decoded = await decoders[format](buffer)
+
+    if (decoded) return decoded
+  } catch (error) {
+    const fallback = await decodeNatively(buffer, format)
+
+    if (fallback) return fallback
+
+    throw error
+  }
+
+  return decodeNatively(buffer, format)
+}
