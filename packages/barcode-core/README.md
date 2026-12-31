@@ -9,4 +9,4 @@ compiled to WebAssembly for Yohaku's barcode tool.
 - Uses Blood's `image` package for PNG output.
 
 Build the browser package with `pnpm wasm:build`; run the tests with
-`pnpm wasm:test`. Building needs Blood 0.0.25, Clang 16+, and `wasm-ld`.
+`pnpm wasm:test`. Building needs Blood 0.0.28, Clang 16+, and `wasm-ld`.

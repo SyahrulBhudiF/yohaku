@@ -2,7 +2,7 @@
 Package {
     name: "pdf-image-core"
     version: "0.1.0"
-    toolchain: "0.0.25"
+    toolchain: "0.0.28"
     src: "."
     entry: "pdf_image_core.root"
     caps: []

@@ -188,7 +188,7 @@ OCR (which downloads the PaddleOCR model) and the social media downloader (which
 
 ## Development
 
-Requirements: Node.js 24 or newer, pnpm 12, and Blood 0.0.25 with Clang 16+ for rebuilding WebAssembly packages.
+Requirements: Node.js 24 or newer, pnpm 12, and Blood 0.0.28 with Clang 16+ for rebuilding WebAssembly packages.
 
 ```sh
 pnpm install

@@ -9,4 +9,4 @@ PDF image XObject decoder written in Blood and compiled to WebAssembly.
   re-encoding in PDF compression.
 
 Build the browser package with `pnpm wasm:build`; run the tests with
-`pnpm wasm:test`. Building needs Blood 0.0.25, Clang 16+, and `wasm-ld`.
+`pnpm wasm:test`. Building needs Blood 0.0.28, Clang 16+, and `wasm-ld`.

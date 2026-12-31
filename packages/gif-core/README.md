@@ -15,4 +15,4 @@ Yohaku's image converter and Video to GIF tool.
 - Encoder allocations are reused across frames.
 
 Build the browser package with `pnpm wasm:build`; run the tests with
-`pnpm wasm:test`. Building needs Blood 0.0.25, Clang 16+, and `wasm-ld`.
+`pnpm wasm:test`. Building needs Blood 0.0.28, Clang 16+, and `wasm-ld`.
