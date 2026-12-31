@@ -1,17 +1,23 @@
 import { useForm, useStore } from "@tanstack/react-form"
 import { Schema } from "effect"
-import { DownloadIcon, FileTextIcon } from "lucide-react"
+import { DownloadIcon, FileTextIcon, Loader2Icon } from "lucide-react"
 
 import { ProcessingErrorMessage } from "@/components/processing-error-message"
 import { Button } from "@/components/ui/button"
 import { ConversionResult } from "@/features/tools/components/conversion-result"
 import { FileDropzone } from "@/features/document-tools/components/file-dropzone"
 import {
-  describePdfOcrProgress,
+  describePdfOcrBatchProgress,
   PdfOcrOptions,
 } from "@/features/pdf-tools/components/pdf-ocr-options"
+import { PdfOcrProgressCard } from "@/features/pdf-tools/components/pdf-ocr-progress"
 import { ToolPageHeader } from "@/features/tools/components/tool-page-header"
-import { MAX_PDF_BYTES, PdfOcrFormSchema, type PdfOcrFormValues } from "@/libs/schemas/pdf"
+import {
+  MAX_PDF_BYTES,
+  PdfOcrFormSchema,
+  type PdfOcrFormValues,
+  type PdfOcrProgress,
+} from "@/libs/schemas/pdf"
 import { useLocale } from "@/libs/stores/locale"
 import { convertPdfToWordBatch } from "../process"
 import { usePdfToWord } from "../use-pdf-to-word"
@@ -43,7 +49,6 @@ export function PdfToWordPage() {
     },
   })
   const values = useStore(form.store, (state) => state.values)
-  const pendingLabel = describePdfOcrProgress(model.progress, id)
   const error = model.selectionError ?? model.convert.error?.message
 
   return (
@@ -66,6 +71,9 @@ export function PdfToWordPage() {
         onSelect={model.selectFile}
         onRemove={model.clear}
         convertBatch={(files, run) => convertPdfToWordBatch(files, values, run)}
+        describeBatchProgress={(progress, localeId) =>
+          describePdfOcrBatchProgress(progress as PdfOcrProgress | null, localeId)
+        }
       />
       <form
         className="flex flex-col gap-4"
@@ -103,11 +111,7 @@ export function PdfToWordPage() {
             <ProcessingErrorMessage>{error}</ProcessingErrorMessage>
           </p>
         )}
-        {model.progress && (
-          <output aria-live="polite" className="text-sm text-muted-foreground">
-            {pendingLabel}
-          </output>
-        )}
+        {model.progress && <PdfOcrProgressCard progress={model.progress} />}
         {model.file && !model.result && (
           <Button
             type="submit"
@@ -115,8 +119,12 @@ export function PdfToWordPage() {
             disabled={model.convert.isPending}
             aria-busy={model.convert.isPending}
           >
-            <DownloadIcon />
-            {model.convert.isPending ? pendingLabel : id ? "Konversi ke Word" : "Convert to Word"}
+            {model.convert.isPending ? (
+              <Loader2Icon aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
+            ) : (
+              <DownloadIcon aria-hidden="true" />
+            )}
+            {id ? "Konversi ke Word" : "Convert to Word"}
           </Button>
         )}
       </form>

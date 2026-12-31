@@ -6,7 +6,11 @@ import { ProcessingErrorMessage } from "@/components/processing-error-message"
 import { Dropzone } from "@/components/dropzone"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
-import { Progress } from "@/components/ui/progress"
+import {
+  BatchProgressCard,
+  type BatchProgressRow,
+  type BatchProgressRowState,
+} from "@/features/tools/components/batch-progress-card"
 import { ConversionResult } from "@/features/tools/components/conversion-result"
 import { acceptFor } from "@/features/tools/file-routing"
 import { type FileRouting, useFileRouting } from "@/features/tools/use-file-routing"
@@ -14,6 +18,11 @@ import { MAX_BATCH_BYTES, MAX_BATCH_FILES } from "@/libs/schemas/file-batch"
 import { useLocale } from "@/libs/stores/locale"
 import { formatBytes } from "@/libs/utils/format"
 import { useFileBatch, type ConvertBatch } from "../use-file-batch"
+
+export type BatchProgressDescription = {
+  readonly label: string
+  readonly fraction?: number | undefined
+}
 
 type FileDropzoneProps = (
   | { accept: string; routing?: never }
@@ -26,6 +35,10 @@ type FileDropzoneProps = (
   readonly onRemove: () => void
   readonly convertBatch?: ConvertBatch
   readonly batchOptions?: ReactNode | ((pending: boolean) => ReactNode)
+  readonly describeBatchProgress?: (
+    progress: unknown,
+    localeId: boolean,
+  ) => BatchProgressDescription
   readonly compact?: boolean
   readonly disabled?: boolean
 }
@@ -40,6 +53,7 @@ export function FileDropzone({
   onRemove,
   convertBatch,
   batchOptions,
+  describeBatchProgress,
   compact = false,
   disabled = false,
 }: FileDropzoneProps) {
@@ -53,12 +67,39 @@ export function FileDropzone({
   const errorFailures = error && "failures" in error ? error.failures : undefined
   const settledCount = batch.settled.filter((status) => status !== undefined).length
   const progressText = id
-    ? `${settledCount} dari ${batch.files.length} file selesai diproses`
-    : `${settledCount} of ${batch.files.length} files processed`
+    ? `${settledCount} dari ${batch.files.length} file selesai`
+    : `${settledCount} of ${batch.files.length} files done`
   const retryLabel = id ? "Coba ulang file yang gagal" : "Retry failed files"
-  const statusLabels = id
-    ? { succeeded: "Berhasil", failed: "Gagal", waiting: "Belum selesai" }
-    : { succeeded: "Succeeded", failed: "Failed", waiting: "Not finished" }
+  const labels = id
+    ? { done: "Selesai", failed: "Gagal", waiting: "Menunggu", working: "Memproses…" }
+    : { done: "Done", failed: "Failed", waiting: "Waiting", working: "Working…" }
+  const rows: ReadonlyArray<BatchProgressRow> = batch.files.map((selected, index) => {
+    const state: BatchProgressRowState =
+      batch.settled[index] === true
+        ? "done"
+        : batch.settled[index] === false
+          ? "failed"
+          : batch.started[index]
+            ? "active"
+            : "pending"
+    const description =
+      batch.progress[index] !== undefined && describeBatchProgress
+        ? describeBatchProgress(batch.progress[index], id)
+        : undefined
+    const fraction = state === "active" ? description?.fraction : undefined
+    const status =
+      state === "done"
+        ? labels.done
+        : state === "failed"
+          ? labels.failed
+          : isPending
+            ? state === "active"
+              ? (description?.label ?? labels.working)
+              : labels.waiting
+            : formatBytes(selected.size)
+
+    return { id: index, name: selected.name, state, fraction, status }
+  })
   const failureList = (list: ReadonlyArray<{ index: number; name: string; message: string }>) => (
     <ul className="mt-2 text-sm" aria-label={id ? "File yang dilewati" : "Skipped files"}>
       {list.map(({ index, name, message }) => (
@@ -103,43 +144,17 @@ export function FileDropzone({
       </output>
       {batch.files.length > 1 ? (
         <>
-          <Card size="sm">
-            <CardContent className="p-3">
-              <p ref={(node) => focusOn("selection", node)} tabIndex={-1} className="font-medium">
-                {selectedCount}
-              </p>
-              {isPending && (
-                <Progress
-                  className="mt-3 text-sm text-muted-foreground"
-                  value={settledCount}
-                  max={batch.files.length}
-                  aria-label={id ? "Progres batch" : "Batch progress"}
-                  getAriaValueText={() => progressText}
-                >
-                  {progressText}
-                </Progress>
-              )}
-              <ul
-                className="mt-1 max-h-48 overflow-auto text-sm text-muted-foreground"
-                aria-label={id ? "File yang dipilih" : "Selected files"}
-              >
-                {batch.files.map((selected, index) => (
-                  <li key={index} className="flex justify-between gap-2">
-                    <span className="min-w-0 break-all">{selected.name}</span>
-                    {isPending && (
-                      <span className="shrink-0">
-                        {batch.settled[index] === true
-                          ? statusLabels.succeeded
-                          : batch.settled[index] === false
-                            ? statusLabels.failed
-                            : statusLabels.waiting}
-                      </span>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </CardContent>
-          </Card>
+          <BatchProgressCard
+            icon={Icon}
+            title={selectedCount}
+            subtitle={isPending ? progressText : undefined}
+            progressText={progressText}
+            progressLabel={id ? "Progres batch" : "Batch progress"}
+            listLabel={id ? "File yang dipilih" : "Selected files"}
+            rows={rows}
+            pending={isPending}
+            titleRef={(node) => focusOn("selection", node)}
+          />
           {options && !data && <fieldset disabled={isPending}>{options}</fieldset>}
           {error && !canceled && (
             <div

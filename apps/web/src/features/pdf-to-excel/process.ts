@@ -77,4 +77,12 @@ export const convertPdfToExcelBatch = (
   files: ReadonlyArray<File>,
   options: PdfToExcelOptions = {},
   run?: FileBatchRunOptions,
-) => runEffect(processFileBatch(files, "pdf-to-excel.zip", (file) => program(file, options), run))
+) =>
+  runEffect(
+    processFileBatch(
+      files,
+      "pdf-to-excel.zip",
+      (file, onProgress) => program(file, { ...options, onProgress }),
+      run,
+    ),
+  )

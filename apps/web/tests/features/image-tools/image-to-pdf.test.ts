@@ -156,9 +156,13 @@ describe("processImagesToPdf", () => {
     }
 
     const retained: Array<ImagePdfRetained> = []
+    const started: Array<string> = []
     const first = await processImagesToPdf(
       { files: [good, flaky], mode: "separate", pageSize: "fit", quality: 90 },
-      { onPrepared: (entry) => retained.push(entry) },
+      {
+        onStart: (id) => started.push(id),
+        onPrepared: (entry) => retained.push(entry),
+      },
     )
 
     assert.strictEqual(first.pdfs, 1)
@@ -167,9 +171,10 @@ describe("processImagesToPdf", () => {
       ["flaky.png"],
     )
 
+    const startedBeforeRetry = started.length
     const second = await processImagesToPdf(
       { files: [good, flaky], mode: "separate", pageSize: "fit", quality: 90 },
-      { retain: retained },
+      { retain: retained, onStart: (id) => started.push(id) },
     )
     const zip = unzipSync(new Uint8Array(await second.blob.arrayBuffer()))
 
@@ -177,6 +182,8 @@ describe("processImagesToPdf", () => {
     assert.deepEqual(second.failures, [])
     assert.strictEqual(second.pdfs, 2)
     assert.strictEqual(reads, 2)
+    assert.deepEqual(started.slice(0, startedBeforeRetry).sort(), ["flaky.png", "good.png"])
+    assert.deepEqual(started.slice(startedBeforeRetry), ["flaky.png"])
   })
 
   it("reports failed images in one-PDF mode and reuses prepared images on retry", async () => {

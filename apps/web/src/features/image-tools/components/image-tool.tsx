@@ -155,6 +155,7 @@ export function ImageTool({
   const preview = useImagePreview(single?.file ?? null, single?.previewUrl ?? null)
   const prepare = useMutation({ mutationFn: prepareImageFiles })
   const [settled, setSettled] = useState<Record<string, boolean>>({})
+  const [started, setStarted] = useState<Record<string, boolean>>({})
   const retained = useRef(new Map<string, BatchImageRetained>())
   const runCancel = useBatchCancel()
   const mutation = useMutation<
@@ -183,6 +184,7 @@ export function ImageTool({
         mutation.reset()
         retained.current.clear()
         setSettled({})
+        setStarted({})
         runCancel.reset()
       },
     },
@@ -206,6 +208,7 @@ export function ImageTool({
     mutation.reset()
     retained.current.clear()
     setSettled({})
+    setStarted({})
     runCancel.reset()
     preloadImageToolFormat(format)
 
@@ -264,6 +267,7 @@ export function ImageTool({
     prepare.reset()
     retained.current.clear()
     setSettled({})
+    setStarted({})
     runCancel.reset()
     reset()
   }
@@ -272,11 +276,14 @@ export function ImageTool({
     clearResult()
     const signal = runCancel.start()
 
+    setStarted({})
+    setSettled((current) => Object.fromEntries(Object.entries(current).filter(([, ok]) => ok)))
     mutation.mutate({
       input: { files, ...values },
       run: {
         ...(retained.current.size > 0 ? { retain: [...retained.current.values()] } : {}),
         signal,
+        onStart: (id) => setStarted((current) => ({ ...current, [id]: true })),
         onPrepared: (entry) => retained.current.set(entry.id, entry),
         onSettled: (id, ok) => setSettled((current) => ({ ...current, [id]: ok })),
       },
@@ -346,6 +353,7 @@ export function ImageTool({
             prepare.reset()
             retained.current.clear()
             setSettled({})
+            setStarted({})
             runCancel.reset()
             removeFile(id)
           }}
@@ -353,7 +361,7 @@ export function ImageTool({
       )}
 
       {mutation.isPending && files.length > 1 && (
-        <BatchProgress files={files} settled={settled} unit="images" />
+        <BatchProgress files={files} settled={settled} started={started} unit="images" />
       )}
 
       {files.length > 0 && (

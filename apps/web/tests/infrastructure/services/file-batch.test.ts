@@ -83,6 +83,44 @@ it("reports out-of-order results and retries only failed input positions", async
   ])
 })
 
+it("forwards per-file start and progress events with each file index", async () => {
+  const files = [new File(["first"], "first.txt"), new File(["second"], "second.txt")]
+  const reports: Array<readonly [number, string]> = []
+  const events: Array<readonly [number, string]> = []
+  const result = await Effect.runPromise(
+    processFileBatch(
+      files,
+      "files.zip",
+      (file, onProgress) =>
+        Effect.sync(() => {
+          onProgress({ name: file.name })
+
+          return { blob: file, fileName: file.name }
+        }),
+      {
+        onStart: (index) => events.push([index, "start"]),
+        onProgress: (index, progress) => {
+          events.push([index, "progress"])
+          reports.push([index, (progress as { readonly name: string }).name])
+        },
+      },
+    ),
+  )
+
+  expect(result.completed).toBe(2)
+  expect(reports.sort(([left], [right]) => left - right)).toEqual([
+    [0, "first.txt"],
+    [1, "second.txt"],
+  ])
+
+  for (const index of [0, 1]) {
+    expect(events.filter(([eventIndex]) => eventIndex === index).map(([, type]) => type)).toEqual([
+      "start",
+      "progress",
+    ])
+  }
+})
+
 it("rejects over-limit batches before starting a converter", async () => {
   let started = 0
   const file = new File(["content"], "file.txt")

@@ -74,23 +74,52 @@ export function PdfOcrOptions({
   )
 }
 
-export const describePdfOcrProgress = (progress: PdfOcrProgress | null, id: boolean) =>
-  progress?.phase === "loading-model"
-    ? id
-      ? "Memuat model OCR…"
-      : "Loading OCR model…"
-    : progress?.phase === "scanning"
-      ? id
-        ? `Memeriksa halaman ${progress.pageNumber} dari ${progress.pageCount}…`
-        : `Checking PDF page ${progress.pageNumber} of ${progress.pageCount}…`
-      : progress?.phase === "recognizing"
-        ? id
-          ? `Membaca halaman hasil pindai ${progress.pageNumber}${progress.pageEndNumber ? `–${progress.pageEndNumber}` : ""} dari ${progress.pageCount}…`
-          : `Reading scanned ${progress.pageEndNumber ? "pages" : "page"} ${progress.pageNumber}${progress.pageEndNumber ? `–${progress.pageEndNumber}` : ""} of ${progress.pageCount}…`
-        : progress?.phase === "rendering"
-          ? id
-            ? `Menyiapkan halaman hasil pindai ${progress.pageNumber}${progress.pageEndNumber ? `–${progress.pageEndNumber}` : ""} dari ${progress.pageCount}…`
-            : `Rendering scanned ${progress.pageEndNumber ? "pages" : "page"} ${progress.pageNumber}${progress.pageEndNumber ? `–${progress.pageEndNumber}` : ""} of ${progress.pageCount}…`
-          : id
-            ? "Membaca PDF…"
-            : "Reading PDF…"
+const pageRange = (progress: PdfOcrProgress) =>
+  progress.pageEndNumber && progress.pageEndNumber !== progress.pageNumber
+    ? `${progress.pageNumber}–${progress.pageEndNumber}`
+    : `${progress.pageNumber}`
+
+const isPageRange = (progress: PdfOcrProgress) =>
+  progress.pageEndNumber !== undefined && progress.pageEndNumber !== progress.pageNumber
+
+export const describePdfOcrProgress = (progress: PdfOcrProgress | null, id: boolean) => {
+  if (!progress) return id ? "Membaca PDF…" : "Reading PDF…"
+
+  if (progress.phase === "loading-model") return id ? "Memuat model OCR…" : "Loading OCR model…"
+
+  if (progress.phase === "scanning") {
+    return id
+      ? `Memeriksa halaman ${progress.pageNumber} dari ${progress.pageCount}…`
+      : `Checking PDF page ${progress.pageNumber} of ${progress.pageCount}…`
+  }
+
+  const range = pageRange(progress)
+  const multi = isPageRange(progress)
+
+  if (progress.phase === "recognizing") {
+    return id
+      ? `Membaca halaman hasil pindai ${range} dari ${progress.pageCount}…`
+      : `Reading scanned ${multi ? "pages" : "page"} ${range} of ${progress.pageCount}…`
+  }
+
+  return id
+    ? `Menyiapkan halaman hasil pindai ${range} dari ${progress.pageCount}…`
+    : `Rendering scanned ${multi ? "pages" : "page"} ${range} of ${progress.pageCount}…`
+}
+
+export const pdfOcrProgressFraction = (progress: PdfOcrProgress | null) => {
+  if (!progress || progress.phase === "loading-model") return undefined
+
+  const page = progress.pageEndNumber ?? progress.pageNumber
+  const ratio = Math.min(1, page / progress.pageCount)
+
+  if (progress.phase === "scanning") return 0.05 + ratio * 0.2
+  if (progress.phase === "rendering") return 0.25 + ratio * 0.2
+
+  return 0.45 + ratio * 0.5
+}
+
+export const describePdfOcrBatchProgress = (progress: PdfOcrProgress | null, id: boolean) => ({
+  label: describePdfOcrProgress(progress, id),
+  fraction: pdfOcrProgressFraction(progress),
+})

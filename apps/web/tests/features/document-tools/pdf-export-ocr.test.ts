@@ -6,8 +6,8 @@ import { PDFDocument, rgb, StandardFonts } from "pdf-lib"
 import * as XLSX from "xlsx"
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 
-import { convertPdfToExcel } from "@/features/pdf-to-excel/process"
-import { convertPdfToWord } from "@/features/pdf-to-word/process"
+import { convertPdfToExcel, convertPdfToExcelBatch } from "@/features/pdf-to-excel/process"
+import { convertPdfToWord, convertPdfToWordBatch } from "@/features/pdf-to-word/process"
 import type { PdfOcrProgress } from "@/libs/schemas/pdf"
 import { initTabularCore } from "../../support/tabular"
 
@@ -36,14 +36,14 @@ const { createCanvas } = createRequire(import.meta.resolve("pdfjs-dist"))("@napi
   createCanvas: (width: number, height: number) => HTMLCanvasElement
 }
 
-const scannedPdf = async () => {
+const scannedPdf = async (name = "Scanned.PDF") => {
   const pdf = await PDFDocument.create()
   const font = await pdf.embedFont(StandardFonts.Helvetica)
 
   pdf.addPage([320, 200]).drawText("Selectable page", { font, x: 20, y: 150 })
   pdf.addPage([144, 72]).drawRectangle({ width: 144, height: 72, color: rgb(0, 0, 0) })
 
-  return new File([new Uint8Array(await pdf.save())], "Scanned.PDF", {
+  return new File([new Uint8Array(await pdf.save())], name, {
     type: "application/pdf",
   })
 }
@@ -133,6 +133,80 @@ describe("PDF to Word and Excel OCR", () => {
     expect(workbook.Sheets["Page 1"]?.A1?.v).toBe("Selectable page")
     expect(workbook.Sheets["Page 2"]?.A1?.v).toBe("Recognized line")
     expect(predict).toHaveBeenCalledTimes(1)
+  })
+
+  it("forwards per-file OCR progress for batch Word and Excel conversions", async () => {
+    const files = [await scannedPdf("First.PDF"), await scannedPdf("Second.PDF")]
+    const recognized = {
+      items: [
+        {
+          text: "Recognized line",
+          poly: [
+            [5, 5],
+            [90, 5],
+            [90, 20],
+            [5, 20],
+          ] as Array<[number, number]>,
+          score: 0.99,
+        },
+      ],
+    }
+
+    predict.mockResolvedValue([recognized])
+    stubBitmap()
+
+    const wordProgress: Array<readonly [number, PdfOcrProgress]> = []
+    const word = await convertPdfToWordBatch(
+      files,
+      { recognizeScannedPages: true, preferAccuracy: false },
+      {
+        onProgress: (index, progress) => wordProgress.push([index, progress as PdfOcrProgress]),
+      },
+    )
+    const wordZip = unzipSync(new Uint8Array(await word.blob.arrayBuffer()))
+
+    expect(wordZip).toHaveProperty("First.docx")
+    expect(wordZip).toHaveProperty("Second.docx")
+    expect(strFromU8(unzipSync(wordZip["First.docx"]!)["word/document.xml"]!)).toContain(
+      "Recognized line",
+    )
+    expect(strFromU8(unzipSync(wordZip["Second.docx"]!)["word/document.xml"]!)).toContain(
+      "Recognized line",
+    )
+
+    for (const index of [0, 1]) {
+      expect(wordProgress).toContainEqual([
+        index,
+        { phase: "recognizing", pageNumber: 2, pageEndNumber: 2, pageCount: 2 },
+      ])
+    }
+
+    vi.clearAllMocks()
+    predict.mockResolvedValue([recognized])
+    stubBitmap()
+
+    const excelProgress: Array<readonly [number, PdfOcrProgress]> = []
+    const excel = await convertPdfToExcelBatch(
+      files,
+      { recognizeScannedPages: true, preferAccuracy: false },
+      {
+        onProgress: (index, progress) => excelProgress.push([index, progress as PdfOcrProgress]),
+      },
+    )
+    const excelZip = unzipSync(new Uint8Array(await excel.blob.arrayBuffer()))
+
+    expect(excelZip).toHaveProperty("First.xlsx")
+    expect(excelZip).toHaveProperty("Second.xlsx")
+    const workbook = XLSX.read(excelZip["Second.xlsx"]!, { type: "array" })
+
+    expect(workbook.Sheets["Page 2"]?.A1?.v).toBe("Recognized line")
+
+    for (const index of [0, 1]) {
+      expect(excelProgress).toContainEqual([
+        index,
+        { phase: "recognizing", pageNumber: 2, pageEndNumber: 2, pageCount: 2 },
+      ])
+    }
   })
 
   it("rejects scanned PDFs with a clear OCR hint when recognition is off", async () => {

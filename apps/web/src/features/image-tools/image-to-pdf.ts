@@ -39,6 +39,7 @@ export type ImagePdfRetained =
 
 export type ImagePdfRunOptions = {
   readonly retain?: ReadonlyArray<ImagePdfRetained>
+  readonly onStart?: (id: string) => void
   readonly onPrepared?: (entry: ImagePdfRetained) => void
   readonly onSettled?: (id: string, ok: boolean) => void
   readonly signal?: AbortSignal
@@ -145,6 +146,7 @@ const imageToPdfProgramEffect = Effect.fn("ImageToPdf.process")(function* (
         return kept
       }
 
+      run.onStart?.(entry.id)
       const result = yield* Effect.result(prepareImage(entry))
 
       if (Result.isFailure(result)) {
@@ -190,12 +192,24 @@ const imageToPdfProgramEffect = Effect.fn("ImageToPdf.process")(function* (
   }
 
   if (input.files.length === 1) {
-    const image = yield* prepareImage(input.files[0]!)
-    const data = yield* pdfProcessor.imagesToPdf([image], input.pageSize)
+    const entry = input.files[0]!
+
+    run.onStart?.(entry.id)
+    const result = yield* Effect.result(prepareImage(entry))
+
+    if (Result.isFailure(result)) {
+      run.onSettled?.(entry.id, false)
+
+      return yield* result.failure
+    }
+
+    run.onPrepared?.({ id: entry.id, kind: "image", image: result.success })
+    run.onSettled?.(entry.id, true)
+    const data = yield* pdfProcessor.imagesToPdf([result.success], input.pageSize)
 
     return {
       blob: new Blob([data], { type: "application/pdf" }),
-      fileName: uniqueFileName(`${fileBaseName(input.files[0]!.name, "image")}.pdf`, new Set()),
+      fileName: uniqueFileName(`${fileBaseName(entry.name, "image")}.pdf`, new Set()),
       bytes: data.byteLength,
       inputBytes,
       images: 1,

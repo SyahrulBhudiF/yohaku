@@ -77,4 +77,12 @@ export const convertPdfToWordBatch = (
   files: ReadonlyArray<File>,
   options: PdfToWordOptions = {},
   run?: FileBatchRunOptions,
-) => runEffect(processFileBatch(files, "pdf-to-word.zip", (file) => program(file, options), run))
+) =>
+  runEffect(
+    processFileBatch(
+      files,
+      "pdf-to-word.zip",
+      (file, onProgress) => program(file, { ...options, onProgress }),
+      run,
+    ),
+  )

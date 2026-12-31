@@ -1,17 +1,23 @@
 import { useForm, useStore } from "@tanstack/react-form"
 import { Schema } from "effect"
-import { FileSpreadsheetIcon, TablePropertiesIcon } from "lucide-react"
+import { FileSpreadsheetIcon, Loader2Icon, TablePropertiesIcon } from "lucide-react"
 
 import { ProcessingErrorMessage } from "@/components/processing-error-message"
 import { Button } from "@/components/ui/button"
 import { ConversionResult } from "@/features/tools/components/conversion-result"
 import { FileDropzone } from "@/features/document-tools/components/file-dropzone"
 import {
-  describePdfOcrProgress,
+  describePdfOcrBatchProgress,
   PdfOcrOptions,
 } from "@/features/pdf-tools/components/pdf-ocr-options"
+import { PdfOcrProgressCard } from "@/features/pdf-tools/components/pdf-ocr-progress"
 import { ToolPageHeader } from "@/features/tools/components/tool-page-header"
-import { MAX_PDF_BYTES, PdfOcrFormSchema, type PdfOcrFormValues } from "@/libs/schemas/pdf"
+import {
+  MAX_PDF_BYTES,
+  PdfOcrFormSchema,
+  type PdfOcrFormValues,
+  type PdfOcrProgress,
+} from "@/libs/schemas/pdf"
 import { useLocale } from "@/libs/stores/locale"
 import { convertPdfToExcelBatch } from "../process"
 import { usePdfToExcel } from "../use-pdf-to-excel"
@@ -43,7 +49,6 @@ export function PdfToExcelPage() {
     },
   })
   const values = useStore(form.store, (state) => state.values)
-  const pendingLabel = describePdfOcrProgress(model.progress, id)
   const error = model.selectionError ?? model.convert.error?.message
 
   return (
@@ -66,6 +71,9 @@ export function PdfToExcelPage() {
         onSelect={model.selectFile}
         onRemove={model.clear}
         convertBatch={(files, run) => convertPdfToExcelBatch(files, values, run)}
+        describeBatchProgress={(progress, localeId) =>
+          describePdfOcrBatchProgress(progress as PdfOcrProgress | null, localeId)
+        }
       />
       <form
         className="flex flex-col gap-4"
@@ -103,11 +111,7 @@ export function PdfToExcelPage() {
             <ProcessingErrorMessage>{error}</ProcessingErrorMessage>
           </p>
         )}
-        {model.progress && (
-          <output aria-live="polite" className="text-sm text-muted-foreground">
-            {pendingLabel}
-          </output>
-        )}
+        {model.progress && <PdfOcrProgressCard progress={model.progress} />}
         {model.file && !model.result && (
           <Button
             type="submit"
@@ -115,8 +119,12 @@ export function PdfToExcelPage() {
             disabled={model.convert.isPending}
             aria-busy={model.convert.isPending}
           >
-            <TablePropertiesIcon />
-            {model.convert.isPending ? pendingLabel : id ? "Konversi ke Excel" : "Convert to Excel"}
+            {model.convert.isPending ? (
+              <Loader2Icon aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
+            ) : (
+              <TablePropertiesIcon aria-hidden="true" />
+            )}
+            {id ? "Konversi ke Excel" : "Convert to Excel"}
           </Button>
         )}
       </form>

@@ -14,15 +14,20 @@ import { createZipWriter } from "@/libs/utils/zip"
 
 export type FileBatchRunOptions = {
   readonly previous?: FileBatchOutput
+  readonly onStart?: (index: number) => void
   readonly onSettled?: (index: number, ok: boolean) => void
+  readonly onProgress?: (index: number, progress: unknown) => void
   readonly signal?: AbortSignal
 }
 
 export const processFileBatch = <E extends { readonly message: string }, R>(
   files: ReadonlyArray<File>,
   fileName: string,
-  convert: (file: File) => Effect.Effect<{ readonly blob: Blob; readonly fileName: string }, E, R>,
-  { previous, onSettled, signal }: FileBatchRunOptions = {},
+  convert: (
+    file: File,
+    onProgress: (progress: unknown) => void,
+  ) => Effect.Effect<{ readonly blob: Blob; readonly fileName: string }, E, R>,
+  { previous, onStart, onSettled, onProgress, signal }: FileBatchRunOptions = {},
 ) =>
   Effect.gen(function* () {
     const selected = yield* Schema.decodeEffect(FileBatchInputSchema)(files).pipe(
@@ -46,7 +51,13 @@ export const processFileBatch = <E extends { readonly message: string }, R>(
 
         return entry
           ? Effect.succeed(Result.succeed(entry))
-          : Effect.result(Effect.suspend(() => convert(file))).pipe(
+          : Effect.result(
+              Effect.suspend(() => {
+                onStart?.(index)
+
+                return convert(file, (progress) => onProgress?.(index, progress))
+              }),
+            ).pipe(
               Effect.tap((result) =>
                 Effect.sync(() => onSettled?.(index, Result.isSuccess(result))),
               ),

@@ -31,6 +31,7 @@ export type BatchImageRetained = {
 
 export type BatchImageRunOptions = {
   readonly retain?: ReadonlyArray<BatchImageRetained>
+  readonly onStart?: (id: string) => void
   readonly onPrepared?: (entry: BatchImageRetained) => void
   readonly onSettled?: (id: string, ok: boolean) => void
   readonly signal?: AbortSignal
@@ -90,15 +91,17 @@ const programEffect = Effect.fn("ImageBatch.process")(function* (
       }
 
       return Effect.result(
-        Effect.suspend(() =>
-          processImageToolEffect({
+        Effect.suspend(() => {
+          run.onStart?.(entry.id)
+
+          return processImageToolEffect({
             mode,
             file: entry.file,
             format: decoded.format,
             quality: decoded.quality,
             vectorPreset: decoded.vectorPreset,
-          }),
-        ),
+          })
+        }),
       ).pipe(
         Effect.tap((result) =>
           Effect.sync(() => run.onSettled?.(entry.id, Result.isSuccess(result))),

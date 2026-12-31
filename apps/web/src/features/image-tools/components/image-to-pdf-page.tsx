@@ -69,6 +69,7 @@ export function ImageToPdfPage() {
   const addFilesMutation = useMutation({ mutationFn: prepareImageFiles })
   const [error, setError] = useState<string | null>(null)
   const [settled, setSettled] = useState<Record<string, boolean>>({})
+  const [started, setStarted] = useState<Record<string, boolean>>({})
   const retained = useRef(new Map<string, ImagePdfRetained>())
   const form = useForm({
     defaultValues: {
@@ -84,6 +85,7 @@ export function ImageToPdfPage() {
         setError(null)
         retained.current.clear()
         setSettled({})
+        setStarted({})
       },
     },
     onSubmit: ({ value }) => {
@@ -112,6 +114,7 @@ export function ImageToPdfPage() {
     setError(null)
     retained.current.clear()
     setSettled({})
+    setStarted({})
     runCancel.reset()
   }
 
@@ -120,11 +123,14 @@ export function ImageToPdfPage() {
     clearResult()
     const signal = runCancel.start()
 
+    setStarted({})
+    setSettled((current) => Object.fromEntries(Object.entries(current).filter(([, ok]) => ok)))
     createPdf.mutate({
       input: { files, mode: values.mode, pageSize: values.pageSize, quality: values.quality },
       run: {
         ...(retained.current.size > 0 ? { retain: [...retained.current.values()] } : {}),
         signal,
+        onStart: (id) => setStarted((current) => ({ ...current, [id]: true })),
         onPrepared: (entry) => retained.current.set(entry.id, entry),
         onSettled: (id, ok) => setSettled((current) => ({ ...current, [id]: ok })),
       },
@@ -241,7 +247,9 @@ export function ImageToPdfPage() {
             onRemove={handleRemove}
           />
 
-          {createPdf.isPending && <BatchProgress files={files} settled={settled} unit="images" />}
+          {createPdf.isPending && (
+            <BatchProgress files={files} settled={settled} started={started} unit="images" />
+          )}
 
           <form
             id="image-to-pdf-form"

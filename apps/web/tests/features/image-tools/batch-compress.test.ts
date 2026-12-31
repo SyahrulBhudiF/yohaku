@@ -125,9 +125,11 @@ describe("batch image retry", () => {
     }
     const retained: Array<BatchImageRetained> = []
     const settled: Array<string> = []
+    const started: Array<string> = []
     const first = await compressImages(
       { files: [good, flakyEntry], format: "webp", quality: 60 },
       {
+        onStart: (id) => started.push(id),
         onPrepared: (item) => retained.push(item),
         onSettled: (id) => settled.push(id),
       },
@@ -138,14 +140,21 @@ describe("batch image retry", () => {
       ["flaky"],
     )
 
+    const startedBeforeRetry = started.length
     const second = await compressImages(
       { files: [good, flakyEntry], format: "webp", quality: 60 },
-      { retain: retained, onSettled: (id) => settled.push(id) },
+      {
+        retain: retained,
+        onStart: (id) => started.push(id),
+        onSettled: (id) => settled.push(id),
+      },
     )
     const zip = unzipSync(new Uint8Array(await second.blob.arrayBuffer()))
 
     assert.deepEqual(Object.keys(zip), ["good-compressed.webp", "flaky-compressed.webp"])
     assert.deepEqual(second.failures, [])
+    assert.deepEqual(started.slice(0, startedBeforeRetry).sort(), ["flaky", "good"])
+    assert.deepEqual(started.slice(startedBeforeRetry), ["flaky"])
     assert.strictEqual(settled.filter((id) => id === "good").length, 1)
     assert.strictEqual(settled.filter((id) => id === "flaky").length, 2)
   })

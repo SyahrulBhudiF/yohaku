@@ -14,6 +14,8 @@ export function useFileBatch(convert: ConvertBatch | undefined) {
   const [files, setFiles] = useState<ReadonlyArray<File>>([])
   const [url, setUrl] = useState<string | null>(null)
   const [settled, setSettled] = useState<ReadonlyArray<boolean | undefined>>([])
+  const [started, setStarted] = useState<ReadonlyArray<boolean>>([])
+  const [progress, setProgress] = useState<ReadonlyArray<unknown>>([])
   const [canceled, setCanceled] = useState(false)
   const objectUrl = useRef<string | null>(null)
   const controller = useRef<AbortController | null>(null)
@@ -49,6 +51,8 @@ export function useFileBatch(convert: ConvertBatch | undefined) {
     mutation.reset()
     setUrl(null)
     setSettled([])
+    setStarted([])
+    setProgress([])
     setCanceled(false)
     setFiles(selected)
   }
@@ -59,16 +63,34 @@ export function useFileBatch(convert: ConvertBatch | undefined) {
 
     controller.current = next
     setCanceled(false)
+    setStarted([])
+    setProgress([])
     setSettled(retryBase ? files.map((_, index) => (failed.has(index) ? undefined : true)) : [])
     mutation.mutate(
       {
         ...(retryBase ? { previous: retryBase } : {}),
         signal: next.signal,
+        onStart: (index) =>
+          setStarted((current) => {
+            const next = [...current]
+
+            next[index] = true
+
+            return next
+          }),
         onSettled: (index, ok) =>
           setSettled((current) => {
             const next = [...current]
 
             next[index] = ok
+
+            return next
+          }),
+        onProgress: (index, nextProgress) =>
+          setProgress((current) => {
+            const next = [...current]
+
+            next[index] = nextProgress
 
             return next
           }),
@@ -95,6 +117,8 @@ export function useFileBatch(convert: ConvertBatch | undefined) {
     controller.current = null
     setCanceled(true)
     setSettled([])
+    setStarted([])
+    setProgress([])
   }
 
   const aborted = Boolean(mutation.variables?.signal?.aborted)
@@ -106,6 +130,8 @@ export function useFileBatch(convert: ConvertBatch | undefined) {
     result,
     failures,
     settled,
+    started,
+    progress,
     canceled: canceled || aborted,
     url,
     run,

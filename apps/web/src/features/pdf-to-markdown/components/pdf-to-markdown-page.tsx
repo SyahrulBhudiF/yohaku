@@ -1,14 +1,12 @@
 import { useForm } from "@tanstack/react-form"
 import { Schema } from "effect"
-import { DownloadIcon, FileTextIcon } from "lucide-react"
+import { DownloadIcon, FileTextIcon, Loader2Icon } from "lucide-react"
 
 import { ProcessingErrorMessage } from "@/components/processing-error-message"
 import { Button } from "@/components/ui/button"
 import { FileDropzone } from "@/features/document-tools/components/file-dropzone"
-import {
-  describePdfOcrProgress,
-  PdfOcrOptions,
-} from "@/features/pdf-tools/components/pdf-ocr-options"
+import { PdfOcrOptions } from "@/features/pdf-tools/components/pdf-ocr-options"
+import { PdfOcrProgressCard } from "@/features/pdf-tools/components/pdf-ocr-progress"
 import { ConversionResult } from "@/features/tools/components/conversion-result"
 import { ToolPageHeader } from "@/features/tools/components/tool-page-header"
 import {
@@ -45,7 +43,6 @@ export function PdfToMarkdownPage() {
       })
     },
   })
-  const pendingLabel = describePdfOcrProgress(model.progress, id)
 
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
@@ -103,11 +100,7 @@ export function PdfToMarkdownPage() {
             <ProcessingErrorMessage>{error}</ProcessingErrorMessage>
           </p>
         )}
-        {model.progress && (
-          <output aria-live="polite" className="text-sm text-muted-foreground">
-            {pendingLabel}
-          </output>
-        )}
+        {model.progress && <PdfOcrProgressCard progress={model.progress} />}
         {model.file && !model.result && (
           <Button
             type="submit"
@@ -115,12 +108,12 @@ export function PdfToMarkdownPage() {
             disabled={model.convert.isPending}
             aria-busy={model.convert.isPending}
           >
-            <DownloadIcon />
-            {model.convert.isPending
-              ? pendingLabel
-              : id
-                ? "Konversi ke Markdown"
-                : "Convert to Markdown"}
+            {model.convert.isPending ? (
+              <Loader2Icon aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
+            ) : (
+              <DownloadIcon aria-hidden="true" />
+            )}
+            {id ? "Konversi ke Markdown" : "Convert to Markdown"}
           </Button>
         )}
       </form>
