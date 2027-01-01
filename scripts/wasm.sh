@@ -25,6 +25,8 @@ fi
 
 # Keep Blood's default optimization level. `--opt=z` saves 10-17% Wasm size
 # but measured 1.22-1.35x slower GIF encoding and 1.46x slower Word conversion.
+# Full LTO avoids the Blood 0.0.28 ThinLTO cross-shard regression and shrinks
+# output; keep it explicit for wasm32 release builds.
 BLOOD_PACKAGES=(
   "background-removal-core background_removal_core.root background_removal_core_bg.wasm"
   "image-pdf-core image_pdf_core.root image_pdf_core_bg.wasm"
@@ -61,7 +63,7 @@ build_blood() {
   prepare_blood "$dir"
   (
     cd "packages/$dir"
-    blood build "$entry" --cdylib --target wasm32-unknown-unknown \
+    blood build "$entry" --cdylib --target wasm32-unknown-unknown --lto full \
       -o "../../apps/web/src/libs/wasm/$dir/$output"
   )
   chmod 644 "apps/web/src/libs/wasm/$dir/$output"
