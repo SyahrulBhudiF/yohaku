@@ -397,6 +397,12 @@ pub struct TableBlock {
 
 pub const NO_SHAPE_IMAGE: u32 = 0xffff_ffffu32
 
+@derive(Copy)
+pub struct WrapPoint {
+    pub x: f32
+    pub y: f32
+}
+
 pub struct ShapeBlock {
     pub image: u32
     pub width: f32
@@ -411,6 +417,7 @@ pub struct ShapeBlock {
     pub behind: bool
     pub wrap_mode: u8
     pub wrap_side: u8
+    pub wrap_polygon: Vec<WrapPoint>
     pub dist_l: f32
     pub dist_r: f32
     pub dist_t: f32

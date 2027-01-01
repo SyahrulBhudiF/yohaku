@@ -31,7 +31,7 @@ Limitations:
 - Charts, SmartArt, math, comments, and embedded OLE objects are not rendered.
   Comments follow Word print layout and stay hidden.
 - Square, tight, and through wrapping shrink lines beside anchored objects by
-  their bounding box; wrap polygons, wrap distances around tight outlines, and
+  their bounding box or wrap polygon; wrap distances around tight outlines and
   text before the anchor paragraph are not modelled.
 - Footnotes reserve space at the bottom of their referencing page; a footnote
   taller than the page area is not split across pages. Endnotes render after

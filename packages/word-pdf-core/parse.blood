@@ -1832,6 +1832,7 @@ fn parse_drawing_shape(mut p: Parser, dom: Dom, node: u32) -> Option<ShapeBlock>
     let info = parse_anchor_info(dom, node)
     let wrap_mode: u8 = 0u8
     let wrap_side: u8 = 0u8
+    let wrap_polygon: Vec<WrapPoint> = []
     let dist_l: f32 = 0.0
     let dist_r: f32 = 0.0
     let dist_t: f32 = 0.0
@@ -1878,6 +1879,22 @@ fn parse_drawing_shape(mut p: Parser, dom: Dom, node: u32) -> Option<ShapeBlock>
                         wrap_side = 3u8
                     } else {
                         wrap_side = 0u8
+                    }
+                    match dom.child(wrap, "wrapPolygon") {
+                        .Some(polygon) => {
+                            for point in dom.all_children(polygon) {
+                                let point_name = dom.name(point)
+                                if point_name == "start" || point_name == "lineTo" {
+                                    let px = parse_f32_attr(dom, point, "x") ?? 0.0
+                                    let py = parse_f32_attr(dom, point, "y") ?? 0.0
+                                    wrap_polygon.push(WrapPoint {
+                                        x: px / 21600.0,
+                                        y: py / 21600.0,
+                                    })
+                                }
+                            }
+                        },
+                        .None => {},
                     }
                 },
                 .None => {},
@@ -1932,6 +1949,7 @@ fn parse_drawing_shape(mut p: Parser, dom: Dom, node: u32) -> Option<ShapeBlock>
         behind: info.behind,
         wrap_mode,
         wrap_side,
+        wrap_polygon,
         dist_l,
         dist_r,
         dist_t,
@@ -2013,6 +2031,7 @@ fn parse_vml_shape(mut p: Parser, dom: Dom, node: u32) -> Option<ShapeBlock> fai
         behind: false,
         wrap_mode,
         wrap_side: 0u8,
+        wrap_polygon: [],
         dist_l: 0.0,
         dist_r: 0.0,
         dist_t: 0.0,

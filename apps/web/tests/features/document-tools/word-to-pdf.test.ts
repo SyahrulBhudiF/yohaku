@@ -576,6 +576,29 @@ describe("word-pdf-core", () => {
     expect(content).toContain("1.0 0.0 0.0 RG")
   })
 
+  it("wraps text around a tight wrap polygon instead of its bounding box", async () => {
+    const image = readFileSync(new URL("../../support/fixtures/palette.png", import.meta.url))
+    const polygonImage =
+      '<w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="1" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="margin"><wp:posOffset>0</wp:posOffset></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV><wp:extent cx="1270000" cy="360000"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapThrough wrapText="bothSides"><wp:wrapPolygon edited="0"><wp:start x="0" y="0"/><wp:lineTo x="10800" y="0"/><wp:lineTo x="10800" y="21600"/><wp:lineTo x="0" y="21600"/><wp:lineTo x="0" y="0"/></wp:wrapPolygon></wp:wrapThrough><wp:docPr id="1" name="Polygon"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="1" name="img"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rIdImg"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1270000" cy="360000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:anchor></w:drawing>'
+    const wrapped = makeRawDocx(
+      `<w:p><w:r><w:t>Before polygon float.</w:t></w:r><w:r>${polygonImage}</w:r></w:p>` +
+        `<w:p><w:r><w:t>Beside polygon float.</w:t></w:r></w:p>` +
+        `<w:p><w:r><w:t>After polygon float.</w:t></w:r></w:p>`,
+      {
+        "word/_rels/document.xml.rels": strToU8(
+          '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdImg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image1.png"/></Relationships>',
+        ),
+        "word/media/image1.png": new Uint8Array(image),
+      },
+    )
+    const items = (await pdfTextItems(convert_docx_to_pdf(wrapped)))[0]!
+    const beside = items.find((item) => item.text.startsWith("Beside polygon"))
+    const after = items.find((item) => item.text.startsWith("After polygon"))
+
+    expect(beside?.x).toBeCloseTo(122, 0)
+    expect(after?.x).toBeCloseTo(72, 0)
+  })
+
   it("wraps text beside square floating images and flows two-column sections", async () => {
     const image = readFileSync(new URL("../../support/fixtures/palette.png", import.meta.url))
     const floatingImage =

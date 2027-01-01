@@ -232,21 +232,55 @@ fn parse_decimal_u32(value: str) -> Option<u32> {
     .Some(out)
 }
 
+fn is_html_space(byte: u8) -> bool {
+    byte == ' ' || byte == '\t' || byte == '\n' || byte == '\r'
+}
+
+fn find_tag_end(html: str, start: u64) -> Option<u64> {
+    let quote: u8 = 0u8
+    let i: u64 = start
+    while i < html.len {
+        let byte = html.byte(i)
+        if quote != 0u8 {
+            if byte == quote {
+                quote = 0u8
+            }
+        } else if byte == '"' || byte == '\'' {
+            quote = byte
+        } else if byte == '>' {
+            return .Some(i)
+        }
+        i += 1u64
+    }
+    .None
+}
+
 fn meta_content(html: str, property: str) -> Option<str> {
-    let marker = "property=\"${property}\""
     let search_start: u64 = 0
     loop {
-        let relative = find_from_opt(html, marker, search_start)?
-        let position = relative
-        let tag_start = rfind_opt(html, "<", position)?
-        let tag_tail = html[position..html.len()]
-        let tag_end = position + find_opt(tag_tail, ">")?
-        let tag = html[tag_start..tag_end + 1u64]
-        match attribute(tag, "content") {
-            .Some(value) => return .Some(value),
-            .None => {},
+        let position = find_from_opt(html, "<meta", search_start)?
+        let after_name = position + 5u64
+        let valid_name = after_name < html.len
+            && (is_html_space(html.byte(after_name)) || html.byte(after_name) == '>'
+                || html.byte(after_name) == '/')
+        if valid_name {
+            let tag_end = find_tag_end(html, position)?
+            let tag = html[position..tag_end + 1u64]
+            match attribute(tag, "property") {
+                .Some(value) => {
+                    if eq_ignore_ascii_case(value, property) {
+                        match attribute(tag, "content") {
+                            .Some(content) => return .Some(content),
+                            .None => {},
+                        }
+                    }
+                },
+                .None => {},
+            }
+            search_start = tag_end + 1u64
+        } else {
+            search_start = after_name
         }
-        search_start = tag_end + 1u64
         if search_start >= html.len() {
             return .None
         }
@@ -255,11 +289,55 @@ fn meta_content(html: str, property: str) -> Option<str> {
 }
 
 fn attribute(tag: str, name: str) -> Option<str> {
-    let marker = "${name}=\""
-    let start_at = find_opt(tag, marker)?
-    let start = start_at + marker.len()
-    let end = start + find_opt(tag[start..tag.len()], "\"")?
-    .Some(tag[start..end].clone())
+    let name_len = name.len
+    if name_len == 0u64 || tag.len == 0u64 {
+        return .None
+    }
+    let i: u64 = 0u64
+    while i + name_len <= tag.len {
+        let before = if i == 0u64 { ' ' } else { tag.byte(i - 1u64) }
+        let boundary = is_html_space(before) || before == '<' || before == '/'
+        if boundary && tag[i..i + name_len] == name {
+            let after = i + name_len
+            let after_byte = if after < tag.len { tag.byte(after) } else { ' ' }
+            if is_html_space(after_byte) || after_byte == '=' {
+                let j = after
+                while j < tag.len && is_html_space(tag.byte(j)) {
+                    j += 1u64
+                }
+                if j < tag.len && tag.byte(j) == '=' {
+                    j += 1u64
+                    while j < tag.len && is_html_space(tag.byte(j)) {
+                        j += 1u64
+                    }
+                    if j < tag.len {
+                        let quote = tag.byte(j)
+                        if quote == '"' || quote == '\'' {
+                            let start = j + 1u64
+                            let tail = tag[start..tag.len]
+                            let marker = if quote == '"' { "\"" } else { "'" }
+                            let end = start + find_opt(tail, marker)?
+                            return .Some(tag[start..end].clone())
+                        }
+                        let start = j
+                        let end = start
+                        while end < tag.len {
+                            let byte = tag.byte(end)
+                            if is_html_space(byte) || byte == '>' || byte == '/' {
+                                break
+                            }
+                            end += 1u64
+                        }
+                        if end > start {
+                            return .Some(tag[start..end].clone())
+                        }
+                    }
+                }
+            }
+        }
+        i += 1u64
+    }
+    .None
 }
 
 fn tag_text(html: str, name: str) -> Option<str> {

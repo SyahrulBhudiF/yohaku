@@ -282,8 +282,8 @@ export class MyService extends Context.Service<
   and Courier New; embedded TrueType DOCX fonts are deobfuscated and embedded
   in full. Non-embedded fonts use standard PDF Type1 families scaled to the
   layout width. Charts, SmartArt, math, comments, embedded OLE objects,
-  unequal columns, complex VML shapes, wrap polygons, and complex
-  script shaping are not rendered; continuous section breaks start a new page,
+  unequal columns, complex VML shapes, and complex script shaping are not
+  rendered; continuous section breaks start a new page,
   long footnotes do not split across pages, endnotes render after the body,
   and tracked changes render final-state insertions and skip deletions.
 - GIF encoding and decoding live in `packages/gif-core` (Blood): a streaming

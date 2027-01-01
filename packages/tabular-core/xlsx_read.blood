@@ -15,6 +15,14 @@ priv struct CellEntry {
     text: str
 }
 
+@derive(Copy)
+priv struct MergeRange {
+    r1: u64
+    c1: u64
+    r2: u64
+    c2: u64
+}
+
 priv struct SheetRef {
     name: str
     rid: str
@@ -354,6 +362,58 @@ priv fn parse_cell_ref(value: str) -> (u64, u64) {
     (if row > 0 { row - 1 } else { 0 }, if col > 0 { col - 1 } else { 0 })
 }
 
+priv fn valid_cell_ref(value: str) -> bool {
+    if value.len < 2u64 {
+        return false
+    }
+    let bytes: [u8] = value
+    let letters: u64 = 0u64
+    let digits: u64 = 0u64
+    let i: u64 = 0u64
+    while i < bytes.len {
+        let b = bytes[i]
+        if (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z') {
+            if digits > 0u64 {
+                return false
+            }
+            letters += 1u64
+        } else if b >= '0' && b <= '9' {
+            digits += 1u64
+        } else {
+            return false
+        }
+        i += 1u64
+    }
+    letters > 0u64 && digits > 0u64
+}
+
+priv fn parse_merge_range(value: str) -> Option<MergeRange> {
+    let bytes: [u8] = value
+    let split: u64 = bytes.len
+    let i: u64 = 0u64
+    while i < bytes.len {
+        if bytes[i] == ':' {
+            split = i
+            break
+        }
+        i += 1u64
+    }
+    if split == 0u64 || split + 1u64 >= bytes.len {
+        return .None
+    }
+    let first = value[0u64..split]
+    let last = value[split + 1u64..bytes.len]
+    if !valid_cell_ref(first) || !valid_cell_ref(last) {
+        return .None
+    }
+    let (r1, c1) = parse_cell_ref(first)
+    let (r2, c2) = parse_cell_ref(last)
+    if r2 < r1 || c2 < c1 {
+        return .None
+    }
+    .Some(MergeRange { r1, c1, r2, c2 })
+}
+
 priv fn cell_display(
     raw: str,
     cell_type: str,
@@ -399,6 +459,8 @@ priv fn parse_sheet(
     scanner.push(bytes)
     scanner.finish()
     let entries: Vec<CellEntry> = []
+    let merges: Vec<MergeRange> = []
+    let data_done = false
     let current_row: u64 = 0
     let saw_row = false
     let cell_row: u64 = 0
@@ -430,7 +492,15 @@ priv fn parse_sheet(
                 let local = token.local(buf)
 
                 if kind is .StartTag || kind is .EmptyTag {
-                    if local.eq(b"row") {
+                    if data_done {
+                        if local.eq(b"mergeCell") {
+                            let reference = attr_str(token, buf, "ref") ?? ""
+                            match parse_merge_range(reference) {
+                                .Some(range) => merges.push(range),
+                                .None => {},
+                            }
+                        }
+                    } else if local.eq(b"row") {
                         if saw_row {
                             current_row += 1
                         }
@@ -467,7 +537,9 @@ priv fn parse_sheet(
                         in_t = true
                     }
                 } else if kind is .EndTag {
-                    if local.eq(b"v") {
+                    if local.eq(b"sheetData") {
+                        data_done = true
+                    } else if local.eq(b"v") {
                         in_v = false
                     } else if local.eq(b"t") {
                         in_t = false
@@ -517,6 +589,30 @@ priv fn parse_sheet(
         arena.push_str(entry.text)
         let length: u32 = (arena.len() - offset.to_u64()).to_u32()
         grid[entry.row * cols + entry.col] = Cell { offset, len: length, kind: 0u8 }
+    }
+
+    for merge in merges {
+        if merge.r1 >= row_count || merge.c1 >= cols {
+            continue
+        }
+        let r2 = std.num.min(merge.r2, row_count - 1u64)
+        let c2 = std.num.min(merge.c2, cols - 1u64)
+        let anchor = grid[merge.r1 * cols + merge.c1]
+        if anchor.len == 0u32 {
+            continue
+        }
+        let r = merge.r1
+        while r <= r2 {
+            let c = merge.c1
+            while c <= c2 {
+                let index = r * cols + c
+                if grid[index].len == 0u32 {
+                    grid[index] = anchor
+                }
+                c += 1u64
+            }
+            r += 1u64
+        }
     }
 
     let rows: u64 = row_count

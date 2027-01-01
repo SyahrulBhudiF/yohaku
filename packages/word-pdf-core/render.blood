@@ -120,13 +120,13 @@ priv struct Line {
     width_limit: f32
 }
 
-@derive(Copy)
 priv struct WrapFloat {
     left: f32
     right: f32
     top: f32
     bottom: f32
     wrap_side: u8
+    polygon: Vec<WrapPoint>
 }
 
 priv fn flush_word(
@@ -290,6 +290,55 @@ priv fn whitespace_count(line: Line) -> u64 {
     count
 }
 
+priv fn polygon_band_x(
+    points: Vec<WrapPoint>,
+    y_top: f32,
+    y_bottom: f32,
+) -> Option<(f32, f32)> {
+    if points.len() < 3u64 {
+        return .None
+    }
+    let lo = std.f32.min(y_top, y_bottom)
+    let hi = std.f32.max(y_top, y_bottom)
+    let min_x: f32 = 1.0e30f32
+    let max_x: f32 = -1.0e30f32
+    let found: bool = false
+    let count = points.len()
+    let i: u64 = 0u64
+    while i < count {
+        let a = points[i]
+        let b = points[(i + 1u64) % count]
+        let dy = b.y - a.y
+        if dy == 0.0f32 {
+            if a.y >= lo && a.y <= hi {
+                min_x = std.f32.min(min_x, std.f32.min(a.x, b.x))
+                max_x = std.f32.max(max_x, std.f32.max(a.x, b.x))
+                found = true
+            }
+        } else {
+            let t1 = (lo - a.y) / dy
+            let t2 = (hi - a.y) / dy
+            let t_low = std.f32.min(t1, t2)
+            let t_high = std.f32.max(t1, t2)
+            let start_t = std.f32.max(t_low, 0.0f32)
+            let end_t = std.f32.min(t_high, 1.0f32)
+            if start_t <= end_t {
+                let xa = a.x + (b.x - a.x) * start_t
+                let xb = a.x + (b.x - a.x) * end_t
+                min_x = std.f32.min(min_x, std.f32.min(xa, xb))
+                max_x = std.f32.max(max_x, std.f32.max(xa, xb))
+                found = true
+            }
+        }
+        i += 1u64
+    }
+    if found && max_x >= min_x {
+        .Some((min_x, max_x))
+    } else {
+        .None
+    }
+}
+
 priv fn wrap_line_geometry(
     base_left: f32,
     base_width: f32,
@@ -303,26 +352,37 @@ priv fn wrap_line_geometry(
         if item.top <= y_bottom + 0.01 || item.bottom >= y_top - 0.01 {
             continue
         }
-        let left_space = std.f32.max(item.left - base_left, 0.0)
-        let right_space = std.f32.max(base_left + base_width - item.right, 0.0)
+        let item_left = item.left
+        let item_right = item.right
+        if item.polygon.len() >= 3u64 {
+            match polygon_band_x(item.polygon, y_top, y_bottom) {
+                .Some(band) => {
+                    item_left = band.0
+                    item_right = band.1
+                },
+                .None => continue,
+            }
+        }
+        let left_space = std.f32.max(item_left - base_left, 0.0)
+        let right_space = std.f32.max(base_left + base_width - item_right, 0.0)
         if item.wrap_side == 1u8 {
-            if item.left < right { right = item.left }
+            if item_left < right { right = item_left }
         } else if item.wrap_side == 2u8 {
-            if item.right > left { left = item.right }
+            if item_right > left { left = item_right }
         } else if item.wrap_side == 3u8 {
             if left_space >= right_space {
-                if item.left < right { right = item.left }
+                if item_left < right { right = item_left }
             } else {
-                if item.right > left { left = item.right }
+                if item_right > left { left = item_right }
             }
-        } else if item.left <= base_left + 0.5 {
-            if item.right > left { left = item.right }
-        } else if item.right >= base_left + base_width - 0.5 {
-            if item.left < right { right = item.left }
+        } else if item_left <= base_left + 0.5 {
+            if item_right > left { left = item_right }
+        } else if item_right >= base_left + base_width - 0.5 {
+            if item_left < right { right = item_left }
         } else if left_space >= right_space {
-            if item.left < right { right = item.left }
+            if item_left < right { right = item_left }
         } else {
-            if item.right > left { left = item.right }
+            if item_right > left { left = item_right }
         }
     }
     let width = right - left
@@ -2230,12 +2290,22 @@ pub fn render(mut doc: Doc) -> Vec<u8> fails { Error } {
                         } else if shape.wrap_mode == 1u8
                             || shape.wrap_mode == 3u8
                             || shape.wrap_mode == 4u8 {
+                            let polygon: Vec<WrapPoint> = []
+                            if shape.wrap_polygon.len() >= 3u64 {
+                                for point in shape.wrap_polygon {
+                                    polygon.push(WrapPoint {
+                                        x: position.0 + point.x * shape.width,
+                                        y: position.1 - point.y * shape.height,
+                                    })
+                                }
+                            }
                             layout.floats.push(WrapFloat {
                                 left: position.0 - shape.dist_l,
                                 right: position.0 + shape.width + shape.dist_r,
                                 top: position.1 + shape.dist_t,
                                 bottom: position.1 - shape.height - shape.dist_b,
                                 wrap_side: shape.wrap_side,
+                                polygon,
                             })
                             layout.has_content = true
                         }

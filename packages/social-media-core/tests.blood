@@ -41,6 +41,14 @@ test "skips invalid JSON escapes without losing the other stream" {
     assert json.contains("https://video.xx.fbcdn.net/sd.mp4")
 }
 
+test "reads meta attributes with single quotes, spacing, and reversed order" {
+    let page = "<html><head><meta content='Spacing title' property = 'og:title'/><meta property = 'og:description' content = \"Spacing description\" /></head><body><script>{\"browser_native_sd_url\":\"https://video.xx.fbcdn.net/sd.mp4\"}</script></body></html>"
+    let json = parse_page_json(page, "https://www.facebook.com/watch/?v=123456")
+
+    assert json.contains("\"title\":\"Spacing title\"")
+    assert json.contains("\"description\":\"Spacing description\"")
+}
+
 test "rejects facebook pages without a public stream" {
     let json = parse_page_json("<html>You must log in to continue.</html>", "https://www.facebook.com/watch/?v=123456")
 

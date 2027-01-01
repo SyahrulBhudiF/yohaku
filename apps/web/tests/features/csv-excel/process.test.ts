@@ -91,6 +91,28 @@ describe("CSV and Excel conversion", () => {
     expect(await output.blob.text()).toContain("Ada,36")
   })
 
+  it("propagates merged-cell anchor values when exporting a worksheet as CSV", async () => {
+    const workbook = XLSX.utils.book_new()
+    const sheet = XLSX.utils.aoa_to_sheet([
+      ["name", "team", ""],
+      ["Ada", "Core", "x"],
+      ["Grace", "", "y"],
+    ])
+
+    sheet["!merges"] = [
+      { s: { r: 0, c: 1 }, e: { r: 0, c: 2 } },
+      { s: { r: 1, c: 1 }, e: { r: 2, c: 1 } },
+    ]
+    XLSX.utils.book_append_sheet(workbook, sheet, "Team")
+    const bytes = XLSX.write(workbook, { bookType: "xlsx", type: "array" })
+    const file = new File([bytes], "merged.xlsx", {
+      type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    })
+    const output = await convertCsvExcel({ file, mode: "excel-to-csv" })
+
+    expect(await output.blob.text()).toBe("name,team,team\nAda,Core,x\nGrace,Core,y")
+  })
+
   it("rejects a file that does not match the selected direction", async () => {
     await expect(convertCsvExcel({ file: workbookFile(), mode: "csv-to-excel" })).rejects.toThrow(
       "Choose a CSV file.",
