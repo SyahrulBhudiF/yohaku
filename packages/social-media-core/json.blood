@@ -1,29 +1,76 @@
 namespace social_media_core;
 
-fn json_string_after(html: str, key: str, start: u64) -> Option<(u64, str)> {
-    let position = find_from_opt(html, key, start)?
-    let value = embedded_string(html, position + key.len())?
-    if value.starts_with("https://") {
-        .Some((position, value))
-    } else {
-        .None
+fn json_key_boundary(html: str, position: u64) -> bool {
+    if position == 0u64 {
+        return true
     }
+    let before = html.byte(position - 1u64)
+    if before >= 'a' && before <= 'z' {
+        return false
+    }
+    if before >= 'A' && before <= 'Z' {
+        return false
+    }
+    if before >= '0' && before <= '9' {
+        return false
+    }
+    before != '_' && before != '-'
 }
 
-// Isolate the quoted token from the surrounding HTML. Only slice at ASCII
-// delimiters, and let the JSON cursor decode UTF-8 and paired Unicode escapes.
-fn embedded_string(html: str, after_key: u64) -> Option<str> {
-    let colon = find_from_opt(html, ":", after_key)?
-    let bytes: [u8] = html
-    let start = colon + 1u64
-    while start < bytes.len() && (bytes[start] == ' ' || bytes[start] == '\t' || bytes[start] == '\n' || bytes[start] == '\r') {
-        start += 1u64
+fn is_json_space(byte: u8) -> bool {
+    byte == ' ' || byte == '\t' || byte == '\n' || byte == '\r'
+}
+
+fn json_string_after(html: str, key: str, start: u64) -> Option<(u64, str)> {
+    let from = start
+    loop {
+        let position = match find_from_opt(html, key, from) {
+            .Some(value) => value,
+            .None => return .None,
+        }
+        if json_key_boundary(html, position) {
+            match embedded_string(html, position + key.len()) {
+                .Some(value) => {
+                    if value.starts_with("https://") {
+                        return .Some((position, value))
+                    }
+                },
+                .None => {},
+            }
+        }
+        from = position + 1u64
+        if from >= html.len() {
+            return .None
+        }
     }
-    if start >= bytes.len() || bytes[start] != '"' { return .None }
-    let end = start + 1u64
+    .None
+}
+
+// Isolate the quoted token immediately after the key's colon. Only slice at
+// ASCII delimiters, and let the JSON cursor decode UTF-8 and paired Unicode
+// escapes. A surrounding closing quote is allowed because callers pass either
+// quoted or bare key names; unrelated text after the key is rejected.
+fn embedded_string(html: str, after_key: u64) -> Option<str> {
+    let bytes: [u8] = html
+    let i = after_key
+    if i < bytes.len() && (bytes[i] == '"' || bytes[i] == '\'') {
+        i += 1u64
+    }
+    while i < bytes.len() && is_json_space(bytes[i]) {
+        i += 1u64
+    }
+    if i >= bytes.len() || bytes[i] != ':' {
+        return .None
+    }
+    let j = i + 1u64
+    while j < bytes.len() && is_json_space(bytes[j]) {
+        j += 1u64
+    }
+    if j >= bytes.len() || bytes[j] != '"' { return .None }
+    let end = j + 1u64
     while end < bytes.len() {
         if bytes[end] == '"' {
-            return cursor_str(std.json.Cursor.new(html[start..end + 1u64]))
+            return cursor_str(std.json.Cursor.new(html[j..end + 1u64]))
         }
         if bytes[end] == '\\' { end += 1u64 }
         end += 1u64

@@ -5,6 +5,7 @@ export function convert_xlsx_to_pdf(
   bytes: Uint8Array | number[],
   page_size: string,
   orientation: string,
+  font?: Uint8Array | number[],
 ): Uint8Array
 
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module

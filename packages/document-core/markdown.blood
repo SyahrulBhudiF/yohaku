@@ -148,6 +148,105 @@ fn run_is_code(dom: Dom, rpr: u32) -> bool {
     }
 }
 
+/// Deepest Word list level kept; Word defines ilvl 0 through 8.
+const MAX_LIST_LEVEL: u64 = 8u64
+
+/// Widest horizontal merge kept as table slots; Word merges stay far below it
+/// and a malformed value must not grow the cell list without bound.
+const MAX_TABLE_SPAN: u64 = 64u64
+
+/// List numbering resolved from `word/numbering.xml`: concrete `numId` values
+/// map to an abstract definition whose levels say whether a format is ordered.
+/// Bullets and unknown or missing entries fall back to Markdown's `-`.
+pub struct Numbering {
+    nums: Vec<(str, str)>
+    levels: Vec<(str, u64, bool)>
+}
+
+pub fn Numbering.empty() -> Numbering {
+    Numbering { nums: [], levels: [] }
+}
+
+fn level_is_ordered(dom: Dom, lvl: u32) -> bool {
+    match child_named(dom, lvl, "numFmt") {
+        .Some(node) => {
+            let format: str = dom.attr(node, "val") ?? ""
+            format != "bullet" && format != "none"
+        },
+        .None => false,
+    }
+}
+
+pub fn Numbering.parse(bytes: [u8]) -> Numbering {
+    let dom = Dom.parse(bytes) catch {
+        Error.InvalidDocx => return Numbering.empty(),
+        Error.TooLarge => return Numbering.empty(),
+    }
+    let numbering = Numbering.empty()
+    let root = dom.root()
+
+    for node in dom.children(root, "abstractNum") {
+        let abstract_id: str = dom.attr(node, "abstractNumId") ?? ""
+        if abstract_id.len == 0u64 {
+            continue
+        }
+        for lvl in dom.children(node, "lvl") {
+            let ilvl: u64 = match dom.attr(lvl, "ilvl") {
+                .Some(value) => std.text.parse_u64(value) ?? 0u64,
+                .None => 0u64,
+            }
+            numbering.levels.push((abstract_id.clone(), ilvl, level_is_ordered(dom, lvl)))
+        }
+    }
+
+    for node in dom.children(root, "num") {
+        let num_id: str = dom.attr(node, "numId") ?? ""
+        if num_id.len == 0u64 {
+            continue
+        }
+        match dom.child(node, "abstractNumId") {
+            .Some(child) => {
+                let abstract_id: str = dom.attr(child, "val") ?? ""
+                if abstract_id.len > 0u64 {
+                    numbering.nums.push((num_id.clone(), abstract_id.clone()))
+                }
+            },
+            .None => {},
+        }
+    }
+
+    numbering
+}
+
+pub fn Numbering.is_ordered(n: Numbering, num_id: str, ilvl: u64) -> bool {
+    let abstract_id: str = ""
+    for pair in n.nums {
+        if pair.0 == num_id {
+            abstract_id = pair.1.clone()
+            break
+        }
+    }
+    if abstract_id.len == 0u64 {
+        return false
+    }
+
+    let ordered: bool = false
+    let base_found: bool = false
+    for level in n.levels {
+        if level.0 != abstract_id {
+            continue
+        }
+        if level.1 == ilvl {
+            return level.2
+        }
+        if level.1 == 0u64 && !base_found {
+            ordered = level.2
+            base_found = true
+        }
+    }
+    ordered
+}
+
 fn markdown_for_run(dom: Dom, run: u32, mut out: Vec<u8>) {
     let rpr: Option<u32> = child_named(dom, run, "rPr")
     let mut_text: Vec<u8> = Vec.new()
@@ -227,7 +326,32 @@ fn heading_level(dom: Dom, ppr: u32) -> u64 {
     }
 }
 
-fn markdown_for_paragraph(dom: Dom, paragraph: u32) -> Vec<u8> {
+/// Ordered flag and depth of a paragraph's `w:numPr`. `numId` 0 turns
+/// numbering off, and a missing `numId` keeps the historical bullet.
+fn list_info(dom: Dom, numbering: Numbering, ppr: u32) -> Option<(bool, u64)> {
+    let numpr: u32 = match child_named(dom, ppr, "numPr") {
+        .Some(node) => node,
+        .None => return .None,
+    }
+    let num_id: str = match child_named(dom, numpr, "numId") {
+        .Some(node) => dom.attr(node, "val") ?? "",
+        .None => "",
+    }
+    if num_id == "0" {
+        return .None
+    }
+    let ilvl: u64 = match child_named(dom, numpr, "ilvl") {
+        .Some(node) => match dom.attr(node, "val") {
+            .Some(value) => std.text.parse_u64(value) ?? 0u64,
+            .None => 0u64,
+        },
+        .None => 0u64,
+    }
+    let depth: u64 = if ilvl < MAX_LIST_LEVEL { ilvl } else { MAX_LIST_LEVEL }
+    .Some((numbering.is_ordered(num_id, depth), depth))
+}
+
+fn markdown_for_paragraph(dom: Dom, numbering: Numbering, paragraph: u32) -> Vec<u8> {
     let body: Vec<u8> = Vec.new()
     let runs = dom.descendants_named(paragraph, "r")
     for run in runs {
@@ -243,12 +367,12 @@ fn markdown_for_paragraph(dom: Dom, paragraph: u32) -> Vec<u8> {
         .Some(node) => heading_level(dom, node),
         .None => 0u64,
     }
-    let is_list: bool = match ppr {
-        .Some(node) => child_named(dom, node, "numPr") is .Some(_),
-        .None => false,
+    let list: Option<(bool, u64)> = match ppr {
+        .Some(node) => list_info(dom, numbering, node),
+        .None => .None,
     }
 
-    let out: Vec<u8> = Vec.with_capacity(trimmed.len + 8u64)
+    let out: Vec<u8> = Vec.with_capacity(trimmed.len + 40u64)
     if level > 0u64 {
         let i: u64 = 0u64
         while i < level {
@@ -257,8 +381,18 @@ fn markdown_for_paragraph(dom: Dom, paragraph: u32) -> Vec<u8> {
         }
         out.push(0x20u8)
         out.push_bytes(trimmed)
-    } else if is_list {
-        out.push_str("- ")
+    } else if list is .Some(marker) {
+        let indent: u64 = marker.1 * 4u64
+        let i: u64 = 0u64
+        while i < indent {
+            out.push(0x20u8)
+            i += 1u64
+        }
+        if marker.0 {
+            out.push_str("1. ")
+        } else {
+            out.push_str("- ")
+        }
         out.push_bytes(trimmed)
     } else {
         out.push_bytes(trimmed)
@@ -266,19 +400,44 @@ fn markdown_for_paragraph(dom: Dom, paragraph: u32) -> Vec<u8> {
     out
 }
 
-fn markdown_for_table(dom: Dom, table: u32) -> Vec<u8> {
+/// Horizontal merge width of a table cell: `w:gridSpan` says how many grid
+/// columns the cell covers, and Markdown has no merged cells, so the trailing
+/// slots stay empty to keep the remaining cells in their columns.
+fn cell_grid_span(dom: Dom, cell: u32) -> u64 {
+    let properties: u32 = match child_named(dom, cell, "tcPr") {
+        .Some(node) => node,
+        .None => return 1u64,
+    }
+    let span: u32 = match child_named(dom, properties, "gridSpan") {
+        .Some(node) => node,
+        .None => return 1u64,
+    }
+    let value: u64 = match dom.attr(span, "val") {
+        .Some(text) => std.text.parse_u64(text) ?? 1u64,
+        .None => 1u64,
+    }
+    if value < 1u64 {
+        1u64
+    } else if value > MAX_TABLE_SPAN {
+        MAX_TABLE_SPAN
+    } else {
+        value
+    }
+}
+
+fn markdown_for_table(dom: Dom, numbering: Numbering, table: u32) -> Vec<u8> {
     let cells: Vec<Vec<u8>> = Vec.new()
     let row_lengths: Vec<u64> = Vec.new()
     let width: u64 = 0u64
     let rows = dom.children(table, "tr")
     for row in rows {
         let cell_nodes = dom.children(row, "tc")
-        let cell_count: u64 = cell_nodes.len()
+        let slots: u64 = 0u64
         for cell in cell_nodes {
             let cell_text: Vec<u8> = Vec.new()
             let paragraphs = dom.descendants_named(cell, "p")
             for paragraph in paragraphs {
-                let markdown = markdown_for_paragraph(dom, paragraph)
+                let markdown = markdown_for_paragraph(dom, numbering, paragraph)
                 if markdown.len() > 0u64 {
                     if cell_text.len() > 0u64 {
                         cell_text.push(0x20u8)
@@ -287,10 +446,19 @@ fn markdown_for_table(dom: Dom, table: u32) -> Vec<u8> {
                 }
             }
             cells.push(cell_text)
+            slots += 1u64
+            let span: u64 = cell_grid_span(dom, cell)
+            let extra: u64 = span - 1u64
+            let k: u64 = 0u64
+            while k < extra {
+                cells.push(Vec.new())
+                slots += 1u64
+                k += 1u64
+            }
         }
-        row_lengths.push(cell_count)
-        if cell_count > width {
-            width = cell_count
+        row_lengths.push(slots)
+        if slots > width {
+            width = slots
         }
     }
 
@@ -375,15 +543,22 @@ pub fn extract_markdown(data: [u8]) -> Vec<u8> fails { Error } {
         .Some(node) => node,
         .None => return Vec.new(),
     }
+    // Without `w:numId` in the body no paragraph can reference a numbering
+    // definition, so the part is not read at all.
+    let numbering: Numbering = if std.bytes.find(document, 0u64, document.len(), b"numId") < document.len() {
+        read_numbering(archive, opts)
+    } else {
+        Numbering.empty()
+    }
 
     let out: Vec<u8> = Vec.new()
     let blocks = dom.all_children(body)
     for block in blocks {
         let name = dom.name(block)
         let markdown: Vec<u8> = if name == "tbl" {
-            markdown_for_table(dom, block)
+            markdown_for_table(dom, numbering, block)
         } else if name == "p" {
-            markdown_for_paragraph(dom, block)
+            markdown_for_paragraph(dom, numbering, block)
         } else {
             Vec.new()
         }
@@ -399,4 +574,29 @@ pub fn extract_markdown(data: [u8]) -> Vec<u8> fails { Error } {
 
 fn has_part(archive: zip.Archive, path: str) -> bool {
     zip.Archive.find(archive, path) is .Some(_)
+}
+
+/// Numbering definitions are optional; a missing or unreadable part leaves
+/// every list item as a bullet.
+fn read_numbering(archive: zip.Archive, opts: zip.Options) -> Numbering {
+    if !has_part(archive, "word/numbering.xml") {
+        return Numbering.empty()
+    }
+    let bytes = zip.Archive.bytes(archive, "word/numbering.xml", opts) catch {
+        zip.Error.EntryTooLarge { .. } => return Numbering.empty(),
+        zip.Error.InflatedTooLarge { .. } => return Numbering.empty(),
+        zip.Error.AggregateTooLarge { .. } => return Numbering.empty(),
+        zip.Error.ArchiveTooLarge { .. } => return Numbering.empty(),
+        zip.Error.Missing => return Numbering.empty(),
+        zip.Error.Truncated => return Numbering.empty(),
+        zip.Error.Malformed => return Numbering.empty(),
+        zip.Error.InvalidName { .. } => return Numbering.empty(),
+        zip.Error.DuplicateEntry => return Numbering.empty(),
+        zip.Error.Overlap => return Numbering.empty(),
+        zip.Error.Unsupported { .. } => return Numbering.empty(),
+        zip.Error.TooManyEntries { .. } => return Numbering.empty(),
+        zip.Error.SizeMismatch => return Numbering.empty(),
+        zip.Error.CrcMismatch => return Numbering.empty(),
+    }
+    Numbering.parse(bytes)
 }

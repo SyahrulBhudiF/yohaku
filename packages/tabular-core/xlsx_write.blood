@@ -140,11 +140,79 @@ fn write_cell(mut out: Vec<u8>, row: u64, col: u64, value: [u8], kind: u8) {
     write_inline_string(mut out, row, col, value)
 }
 
-fn cell_text_len(value: [u8]) -> u64 {
-    let s = std.text.from_utf8_slice(value) catch {
-        std.Malformed { .. } => return value.len,
+/// Decodes one UTF-8 code point and its byte length. A malformed sequence is
+/// counted byte by byte so a damaged cell still contributes a width.
+fn decode_cell_char(value: [u8], at: u64) -> (u64, u64) {
+    let b: u8 = value[at]
+    if b < 0x80u8 {
+        return (b.to_u64(), 1u64)
     }
-    std.text.char_count(s)
+    let size: u64 = if b < 0xc0u8 {
+        1u64
+    } else if b < 0xe0u8 {
+        2u64
+    } else if b < 0xf0u8 {
+        3u64
+    } else if b < 0xf8u8 {
+        4u64
+    } else {
+        1u64
+    }
+    if size == 1u64 || at + size > value.len {
+        return (b.to_u64(), 1u64)
+    }
+    if size == 2u64 {
+        return (((b & 0x1fu8).to_u64() << 6) | (value[at + 1u64] & 0x3fu8).to_u64(), 2u64)
+    }
+    if size == 3u64 {
+        return (
+            ((b & 0x0fu8).to_u64() << 12)
+                | ((value[at + 1u64] & 0x3fu8).to_u64() << 6)
+                | (value[at + 2u64] & 0x3fu8).to_u64(),
+            3u64,
+        )
+    }
+    return (
+        ((b & 0x07u8).to_u64() << 18)
+            | ((value[at + 1u64] & 0x3fu8).to_u64() << 12)
+            | ((value[at + 2u64] & 0x3fu8).to_u64() << 6)
+            | (value[at + 3u64] & 0x3fu8).to_u64(),
+        4u64,
+    )
+}
+
+/// Excel column widths count the glyphs of the default font, so East Asian
+/// Wide and Fullwidth code points take two cells the way they render.
+fn char_display_width(code_point: u64) -> u64 {
+    if (code_point >= 0x1100u64 && code_point <= 0x115fu64)
+        || (code_point >= 0x2e80u64 && code_point <= 0x303eu64)
+        || (code_point >= 0x3041u64 && code_point <= 0x33ffu64)
+        || (code_point >= 0x3400u64 && code_point <= 0x4dbfu64)
+        || (code_point >= 0x4e00u64 && code_point <= 0x9fffu64)
+        || (code_point >= 0xa000u64 && code_point <= 0xa4cfu64)
+        || (code_point >= 0xac00u64 && code_point <= 0xd7a3u64)
+        || (code_point >= 0xf900u64 && code_point <= 0xfaffu64)
+        || (code_point >= 0xfe30u64 && code_point <= 0xfe6fu64)
+        || (code_point >= 0xff00u64 && code_point <= 0xff60u64)
+        || (code_point >= 0xffe0u64 && code_point <= 0xffe6u64)
+        || (code_point >= 0x1f300u64 && code_point <= 0x1f64fu64)
+        || (code_point >= 0x1f900u64 && code_point <= 0x1f9ffu64)
+        || (code_point >= 0x20000u64 && code_point <= 0x3fffdu64)
+    {
+        return 2u64
+    }
+    1u64
+}
+
+fn cell_text_len(value: [u8]) -> u64 {
+    let width: u64 = 0u64
+    let at: u64 = 0u64
+    while at < value.len {
+        let (code_point, size) = decode_cell_char(value, at)
+        width += char_display_width(code_point)
+        at += size
+    }
+    width
 }
 
 fn write_cols_xml(mut out: Vec<u8>, table: Table) {

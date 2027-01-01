@@ -1,5 +1,19 @@
 namespace xlsx_pdf_core;
 
+/// Copies the finished PDF into the caller's buffer.
+/// Status 0 is success with the byte count in the low half, status 1 means the
+/// buffer was too small and the low half carries the required size.
+@overflow(wrap)
+priv fn write_export(pdf: Vec<u8>, mut output: [u8]) -> u64 {
+    if pdf.len() > output.len() {
+        return (1u64 << 32u64) | pdf.len()
+    }
+
+    let _ = std.slice.copy_bytes(mut output, pdf.view_of())
+
+    pdf.len()
+}
+
 /// Returns `(status << 32) | value`: status 0 is success with the byte count in `value`,
 /// status 1 means the output buffer was too small and `value` is the required byte count,
 /// and status 2..8 are typed conversion errors.
@@ -23,13 +37,33 @@ pub fn convert_export(
         Error.TooManyPages => return 8u64 << 32u64,
     }
 
-    if pdf.len() > output.len() {
-        return (1u64 << 32u64) | pdf.len()
+    write_export(pdf, mut output)
+}
+
+/// Same contract as `convert_xlsx_to_pdf`, with an optional TrueType font
+/// (empty slice for none) that draws text outside Windows-1252.
+@overflow(wrap)
+@export("convert_xlsx_to_pdf_with_font")
+pub fn convert_font_export(
+    bytes: [u8],
+    page_size: [u8],
+    orientation: [u8],
+    font: [u8],
+    mut output: [u8],
+) -> u64 {
+    let pdf = try {
+        convert_with_font(bytes, page_size, orientation, font)?
+    } catch {
+        Error.InvalidPageSize => return 2u64 << 32u64,
+        Error.InvalidOrientation => return 3u64 << 32u64,
+        Error.InvalidWorkbook => return 4u64 << 32u64,
+        Error.NoSheets => return 5u64 << 32u64,
+        Error.TooManyRows => return 6u64 << 32u64,
+        Error.TooManyColumns => return 7u64 << 32u64,
+        Error.TooManyPages => return 8u64 << 32u64,
     }
 
-    let _ = std.slice.copy_bytes(mut output, pdf.view_of())
-
-    pdf.len()
+    write_export(pdf, mut output)
 }
 
 /// Keep-alive anchor for the `@export` set.

@@ -236,6 +236,72 @@ fn is_html_space(byte: u8) -> bool {
     byte == ' ' || byte == '\t' || byte == '\n' || byte == '\r'
 }
 
+fn slice_eq_ascii_ci(value: str, offset: u64, expected: str) -> bool {
+    if offset + expected.len > value.len {
+        return false
+    }
+    let i = 0u64
+    while i < expected.len {
+        let actual = value.byte(offset + i)
+        let wanted = expected.byte(i)
+        let lowered_actual = if actual >= 'A' && actual <= 'Z' { actual + 32u8 } else { actual }
+        let lowered_wanted = if wanted >= 'A' && wanted <= 'Z' { wanted + 32u8 } else { wanted }
+        if lowered_actual != lowered_wanted {
+            return false
+        }
+        i += 1u64
+    }
+    true
+}
+
+fn has_non_space(value: str) -> bool {
+    let i = 0u64
+    while i < value.len {
+        if !is_html_space(value.byte(i)) {
+            return true
+        }
+        i += 1u64
+    }
+    false
+}
+
+fn find_meta_from(html: str, start: u64) -> Option<u64> {
+    let bytes: [u8] = html
+    let from = start
+    loop {
+        let position = match find_from_opt(html, "<", from) {
+            .Some(value) => value,
+            .None => return .None,
+        }
+        if position + 4u64 <= bytes.len && html[position..position + 4u64] == "<!--" {
+            match find_from_opt(html, "-->", position + 4u64) {
+                .Some(end) => {
+                    from = end + 3u64
+                    if from >= bytes.len {
+                        return .None
+                    }
+                    continue
+                },
+                .None => return .None,
+            }
+        }
+        if slice_eq_ascii_ci(html, position, "<meta") {
+            let after_name = position + 5u64
+            if after_name < bytes.len
+                && (is_html_space(bytes[after_name]) || bytes[after_name] == '>'
+                    || bytes[after_name] == '/')
+            {
+                return .Some(position)
+            }
+        }
+        from = position + 1u64
+        if from >= bytes.len {
+            return .None
+        }
+    }
+    .None
+}
+
 fn find_tag_end(html: str, start: u64) -> Option<u64> {
     let quote: u8 = 0u8
     let i: u64 = start
@@ -258,29 +324,25 @@ fn find_tag_end(html: str, start: u64) -> Option<u64> {
 fn meta_content(html: str, property: str) -> Option<str> {
     let search_start: u64 = 0
     loop {
-        let position = find_from_opt(html, "<meta", search_start)?
-        let after_name = position + 5u64
-        let valid_name = after_name < html.len
-            && (is_html_space(html.byte(after_name)) || html.byte(after_name) == '>'
-                || html.byte(after_name) == '/')
-        if valid_name {
-            let tag_end = find_tag_end(html, position)?
-            let tag = html[position..tag_end + 1u64]
-            match attribute(tag, "property") {
-                .Some(value) => {
-                    if eq_ignore_ascii_case(value, property) {
-                        match attribute(tag, "content") {
-                            .Some(content) => return .Some(content),
-                            .None => {},
-                        }
+        let position = find_meta_from(html, search_start)?
+        let tag_end = find_tag_end(html, position)?
+        let tag = html[position..tag_end + 1u64]
+        match attribute(tag, "property") {
+            .Some(value) => {
+                if eq_ignore_ascii_case(value, property) {
+                    match attribute(tag, "content") {
+                        .Some(content) => {
+                            if has_non_space(content) {
+                                return .Some(content)
+                            }
+                        },
+                        .None => {},
                     }
-                },
-                .None => {},
-            }
-            search_start = tag_end + 1u64
-        } else {
-            search_start = after_name
+                }
+            },
+            .None => {},
         }
+        search_start = tag_end + 1u64
         if search_start >= html.len() {
             return .None
         }
@@ -297,7 +359,7 @@ fn attribute(tag: str, name: str) -> Option<str> {
     while i + name_len <= tag.len {
         let before = if i == 0u64 { ' ' } else { tag.byte(i - 1u64) }
         let boundary = is_html_space(before) || before == '<' || before == '/'
-        if boundary && tag[i..i + name_len] == name {
+        if boundary && slice_eq_ascii_ci(tag, i, name) {
             let after = i + name_len
             let after_byte = if after < tag.len { tag.byte(after) } else { ' ' }
             if is_html_space(after_byte) || after_byte == '=' {
@@ -374,6 +436,10 @@ fn clean_title(raw: str) -> str {
     std.text.join(parts, " | ")
 }
 
+fn is_valid_scalar(cp: u32) -> bool {
+    cp != 0u32 && cp <= 0x10FFFFu32 && !(cp >= 0xD800u32 && cp <= 0xDFFFu32)
+}
+
 fn decode_entities(input: str) -> str {
     let output: str = ""
     let rest = input.clone()
@@ -405,7 +471,13 @@ fn decode_entities(input: str) -> str {
                             .None
                         }
                         match decoded {
-                            .Some(cp) => output.push_char(std.text.Char(cp)),
+                            .Some(cp) => {
+                                if is_valid_scalar(cp) {
+                                    output.push_char(std.text.Char(cp))
+                                } else {
+                                    output.push(from_amp[0u64..end + 1u64])
+                                }
+                            },
                             .None => output.push(from_amp[0u64..end + 1u64]),
                         }
                         rest = from_amp[end + 1u64..from_amp.len()].clone()

@@ -1162,7 +1162,7 @@ fn finish_section(
             parse_page_setup(mut p, dom, node)
             parse_header_footer_refs(mut p, dom, node)?
         },
-        .None => {},
+        .None => p.doc.section_type = 0u8,
     }
     DocumentSection {
         page_width: p.doc.page_width,
@@ -1175,6 +1175,9 @@ fn finish_section(
         footer_distance: p.doc.footer_distance,
         columns: p.doc.columns,
         column_gap: p.doc.column_gap,
+        column_widths: p.doc.column_widths.clone(),
+        column_gaps: p.doc.column_gaps.clone(),
+        section_type: p.doc.section_type,
         blocks: std.mem.take(mut blocks),
         headers: p.doc.headers.clone(),
         footers: p.doc.footers.clone(),
@@ -1224,7 +1227,53 @@ fn parse_body_sections(mut p: Parser, dom: Dom, body: u32) fails { Error } {
     p.doc.sections = sections
 }
 
+fn parse_column_widths(mut p: Parser, dom: Dom, cols: u32) {
+    let widths: Vec<f32> = []
+    let gaps: Vec<f32> = []
+    let valid = true
+    for node in dom.children(cols, "col") {
+        match parse_f32_attr(dom, node, "w") {
+            .Some(value) => {
+                let width = value / 20.0
+                if width > 0.0 {
+                    widths.push(width)
+                } else {
+                    valid = false
+                }
+            },
+            .None => valid = false,
+        }
+        match parse_f32_attr(dom, node, "space") {
+            .Some(value) => gaps.push(std.f32.max(value / 20.0, 0.0)),
+            .None => gaps.push(std.f32.max(p.doc.column_gap, 0.0)),
+        }
+    }
+    if !valid || widths.len() == 0u64 {
+        p.doc.column_widths = []
+        p.doc.column_gaps = []
+        return
+    }
+    let count = if widths.len() > 16u64 { 16u64 } else { widths.len() }
+    while widths.len() > count {
+        let _ = widths.pop() ?? 0.0f32
+        let _ = gaps.pop() ?? 0.0f32
+    }
+    p.doc.columns = count.to_u32()
+    p.doc.column_widths = widths
+    p.doc.column_gaps = gaps
+}
+
 fn parse_page_setup(mut p: Parser, dom: Dom, sect: u32) {
+    p.doc.section_type = 0u8
+    match dom.child(sect, "type") {
+        .Some(node) => {
+            match dom.attr(node, "val") {
+                .Some(value) => if ascii_lower(value) == "continuous" { p.doc.section_type = 1u8 },
+                .None => {},
+            }
+        },
+        .None => {},
+    }
     match dom.child(sect, "pgSz") {
         .Some(size) => {
             match parse_f32_attr(dom, size, "w") {
@@ -1280,6 +1329,7 @@ fn parse_page_setup(mut p: Parser, dom: Dom, sect: u32) {
                 .Some(value) => p.doc.column_gap = std.f32.max(value / 20.0, 0.0),
                 .None => {},
             }
+            parse_column_widths(mut p, dom, cols)
         },
         .None => {},
     }

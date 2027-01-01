@@ -5,9 +5,9 @@ const ERROR_MESSAGES = {
   3: "Choose a supported page orientation.",
   4: "This file is not a readable .xlsx workbook.",
   5: "This workbook has no readable sheets.",
-  6: "This workbook has more than 90000 rows. Split it before converting.",
-  7: "This workbook has more than 1024 columns. Split it before converting.",
-  8: "This workbook would create more than 2000 PDF pages.",
+  6: "This workbook has more than 180,000 rows. Split it before converting.",
+  7: "This workbook has more than 2,048 columns. Split it before converting.",
+  8: "This workbook would create more than 5,000 PDF pages.",
 }
 
 let wasm = null
@@ -76,16 +76,28 @@ function allocate(bytes) {
   return { ptr, size }
 }
 
-export function convert_xlsx_to_pdf(bytes, page_size, orientation) {
+/**
+ * Converts a workbook to PDF. `font` is an optional TrueType font (glyf
+ * outlines) that draws text outside Windows-1252; without it, or when the
+ * workbook text fits Windows-1252, the PDF uses the standard Helvetica fonts.
+ */
+export function convert_xlsx_to_pdf(bytes, page_size, orientation, font) {
   if (wasm === null) throw new Error("xlsx PDF wasm is not initialized")
 
   const input = bytes instanceof Uint8Array ? bytes : Uint8Array.from(bytes)
   const pageSize = new TextEncoder().encode(page_size)
   const orientationBytes = new TextEncoder().encode(orientation)
+  const fontBytes =
+    font === undefined || font === null
+      ? null
+      : font instanceof Uint8Array
+        ? font
+        : Uint8Array.from(font)
 
   const inputBuf = allocate(input.length)
   const pageSizeBuf = allocate(pageSize.length)
   const orientationBuf = allocate(orientationBytes.length)
+  const fontBuf = fontBytes === null || fontBytes.length === 0 ? null : allocate(fontBytes.length)
   const free = (buf) => wasm.blood_free(buf.ptr, buf.size)
 
   try {
@@ -94,22 +106,39 @@ export function convert_xlsx_to_pdf(bytes, page_size, orientation) {
     new Uint8Array(wasm.memory.buffer, orientationBuf.ptr, orientationBytes.length).set(
       orientationBytes,
     )
+    if (fontBuf !== null) {
+      new Uint8Array(wasm.memory.buffer, fontBuf.ptr, fontBytes.length).set(fontBytes)
+    }
 
     const run = (capacity) => {
       const outputBuf = allocate(capacity)
       let packed
 
       try {
-        packed = wasm.convert_xlsx_to_pdf(
-          inputBuf.ptr,
-          input.length,
-          pageSizeBuf.ptr,
-          pageSize.length,
-          orientationBuf.ptr,
-          orientationBytes.length,
-          outputBuf.ptr,
-          capacity,
-        )
+        packed =
+          fontBuf === null
+            ? wasm.convert_xlsx_to_pdf(
+                inputBuf.ptr,
+                input.length,
+                pageSizeBuf.ptr,
+                pageSize.length,
+                orientationBuf.ptr,
+                orientationBytes.length,
+                outputBuf.ptr,
+                capacity,
+              )
+            : wasm.convert_xlsx_to_pdf_with_font(
+                inputBuf.ptr,
+                input.length,
+                pageSizeBuf.ptr,
+                pageSize.length,
+                orientationBuf.ptr,
+                orientationBytes.length,
+                fontBuf.ptr,
+                fontBytes.length,
+                outputBuf.ptr,
+                capacity,
+              )
       } catch (cause) {
         free(outputBuf)
         throw cause
@@ -146,5 +175,6 @@ export function convert_xlsx_to_pdf(bytes, page_size, orientation) {
     free(inputBuf)
     free(pageSizeBuf)
     free(orientationBuf)
+    if (fontBuf !== null) free(fontBuf)
   }
 }

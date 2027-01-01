@@ -1418,6 +1418,9 @@ pub fn render(deck: Deck) -> Vec<u8> fails { Error } {
     next_id = prepared.1
 
     let page_ids: Vec<u32> = []
+    // Last slide that listed each image, so a slide with many shapes stays
+    // linear instead of rescanning the images already emitted for the page.
+    let image_marks: Vec<u32> = Vec.filled(images.len(), 0u32)
     let slide_index: u64 = 0
     while slide_index < deck.slides.len() {
         let slide = deck.slides[slide_index]
@@ -1432,6 +1435,7 @@ pub fn render(deck: Deck) -> Vec<u8> fails { Error } {
         content.push_str("f\n")
 
         let used_images: Vec<u32> = []
+        let stamp: u32 = (slide_index + 1u64).to_u32()
         let start: u64 = slide.shape_start.to_u64()
         let end: u64 = start + slide.shape_count.to_u64()
         let si = start
@@ -1439,8 +1443,9 @@ pub fn render(deck: Deck) -> Vec<u8> fails { Error } {
             let shape = deck.shapes[si]
             match shape.image {
                 .Some(index) => {
-                    let already = used_images.contains(index)
-                    if !already && images[index.to_u64()].valid {
+                    let at = index.to_u64()
+                    if at < image_marks.len() && image_marks[at] != stamp && images[at].valid {
+                        image_marks[at] = stamp
                         used_images.push(index)
                     }
                 },

@@ -447,6 +447,71 @@ describe("word-pdf-core", () => {
     expect(findTextItem(items, "VML text box content").x).toBeCloseTo(340, 1)
   })
 
+  it("splits a footnote taller than the page area across pages", async () => {
+    const noteParagraphs = Array.from(
+      { length: 70 },
+      (_, index) =>
+        `<w:p><w:r><w:t>Footnote paragraph ${index + 1}. Short note line.</w:t></w:r></w:p>`,
+    ).join("")
+    const docx = zipSync({
+      "word/document.xml": strToU8(
+        `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ${DOCX_NAMESPACES}><w:body>` +
+          `<w:p><w:r><w:t>Body with a huge footnote</w:t><w:footnoteReference w:id="1"/></w:r></w:p>` +
+          `<w:p><w:r><w:t>After the reference paragraph.</w:t></w:r></w:p>` +
+          `<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr>` +
+          `</w:body></w:document>`,
+      ),
+      "word/footnotes.xml": strToU8(
+        `<?xml version="1.0"?><w:footnotes ${DOCX_NAMESPACES}>` +
+          `<w:footnote w:id="0" w:type="separator"/>` +
+          `<w:footnote w:id="1"><w:p><w:r><w:footnoteRef/></w:r></w:p>${noteParagraphs}</w:footnote>` +
+          `</w:footnotes>`,
+      ),
+    })
+    const pages = await pdfTextItems(convert_docx_to_pdf(docx))
+    const text = pages
+      .flat()
+      .map((item) => item.text)
+      .join(" ")
+    const noteItems = (items: Array<PdfTextItem>) =>
+      items.filter((item) => item.text.includes("Footnote paragraph"))
+
+    expect(pages.length).toBeGreaterThanOrEqual(3)
+    expect(text.match(/Footnote paragraph/g)).toHaveLength(70)
+    expect(text).toContain("Footnote paragraph 1.")
+    expect(text).toContain("Footnote paragraph 70.")
+    expect(text).toContain("After the reference paragraph.")
+
+    // The first page shows the body text above the lines of the footnote that fit.
+    const firstPageBody = findTextItem(pages[0]!, "Body with a huge footnote1")
+    const firstPageNotes = noteItems(pages[0]!)
+
+    expect(firstPageNotes.length).toBeGreaterThan(0)
+    expect(firstPageNotes.length).toBeLessThan(70)
+    expect(Math.max(...firstPageNotes.map((item) => item.y))).toBeLessThan(firstPageBody.y)
+
+    // Overflow continues on a following page without repeating body content.
+    const overflowPage = pages.find(
+      (page) =>
+        noteItems(page).length > 0 &&
+        !page.some((item) => item.text.includes("Body with a huge footnote")),
+    )
+
+    expect(overflowPage).toBeDefined()
+    expect(noteItems(overflowPage!).length).toBeGreaterThan(0)
+    expect(Math.max(...noteItems(overflowPage!).map((item) => item.y))).toBeGreaterThan(600)
+    expect(
+      pages.some((page) =>
+        page.some((item) => item.text.includes("After the reference paragraph.")),
+      ),
+    ).toBe(true)
+    expect(
+      noteItems(pages[pages.length - 1]!).some((item) =>
+        item.text.includes("Footnote paragraph 70."),
+      ),
+    ).toBe(true)
+  })
+
   it("renders footnote and endnote text after the body", async () => {
     const docx = zipSync({
       "word/document.xml": strToU8(
@@ -472,6 +537,55 @@ describe("word-pdf-core", () => {
     expect(text).toContain("Footnote body text")
     expect(text).toContain("Endnote body text")
     expect(footnoteItem!.y).toBeLessThan(bodyItem!.y - 40)
+  })
+
+  it("continues continuous section breaks on the same page when setup matches", async () => {
+    const setup =
+      '<w:pgSz w:w="12240" w:h="15840"/>' +
+      '<w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/>'
+    const header = (text: string) =>
+      `<?xml version="1.0"?><w:hdr ${DOCX_NAMESPACES}><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:hdr>`
+    const makeSections = (secondHeader: boolean) =>
+      zipSync({
+        "word/document.xml": strToU8(
+          `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ${DOCX_NAMESPACES}><w:body>` +
+            `<w:p><w:pPr><w:sectPr><w:headerReference w:type="default" r:id="rIdHeaderA"/>${setup}</w:sectPr></w:pPr><w:r><w:t>Section one text</w:t></w:r></w:p>` +
+            `<w:p><w:r><w:t>Section two text</w:t></w:r></w:p>` +
+            `<w:sectPr><w:type w:val="continuous"/>` +
+            (secondHeader ? '<w:headerReference w:type="default" r:id="rIdHeaderB"/>' : "") +
+            `${setup}</w:sectPr>` +
+            `</w:body></w:document>`,
+        ),
+        "word/header1.xml": strToU8(header("Header A")),
+        "word/header2.xml": strToU8(header("Header B")),
+        "word/_rels/document.xml.rels": strToU8(
+          '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+            '<Relationship Id="rIdHeaderA" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"/>' +
+            (secondHeader
+              ? '<Relationship Id="rIdHeaderB" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header2.xml"/>'
+              : "") +
+            "</Relationships>",
+        ),
+      })
+    const continued = convert_docx_to_pdf(makeSections(false))
+    const continuedPages = await pdfTextItems(continued)
+    const continuedItems = continuedPages[0]!
+
+    expect(continuedPages).toHaveLength(1)
+    expect(findTextItem(continuedItems, "Section one text")).toBeDefined()
+    expect(findTextItem(continuedItems, "Section two text")).toBeDefined()
+    expect(findTextItem(continuedItems, "Section two text").y).toBeLessThan(
+      findTextItem(continuedItems, "Section one text").y,
+    )
+    expect(continuedItems.filter((item) => item.text.trim() === "Header A")).toHaveLength(1)
+
+    // A different running header cannot share the page, so the break starts a new one.
+    const separated = convert_docx_to_pdf(makeSections(true))
+    const separatedPages = await pdfTextItems(separated)
+
+    expect(separatedPages).toHaveLength(2)
+    expect(separatedPages[0]!.some((item) => item.text.trim() === "Header A")).toBe(true)
+    expect(separatedPages[1]!.some((item) => item.text.trim() === "Header B")).toBe(true)
   })
 
   it("uses each section's page size, header, and inherited footer", async () => {
@@ -641,6 +755,36 @@ describe("word-pdf-core", () => {
 
     expect(leftColumn?.x).toBeCloseTo(72, 0)
     expect(rightColumn?.x).toBeCloseTo(72 + 216 + 36, 0)
+  })
+
+  it("applies unequal column widths and re-flows a paragraph across columns", async () => {
+    const word = "abcdefghijklmnopqrst"
+    const long = Array.from({ length: 150 }, () => word).join(" ")
+    const cols =
+      '<w:cols w:num="2" w:equalWidth="0">' +
+      '<w:col w:w="4680" w:space="720"/><w:col w:w="3960" w:space="720"/></w:cols>'
+    const docx = zipSync({
+      "word/document.xml": strToU8(
+        `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ${DOCX_NAMESPACES}><w:body>` +
+          `<w:p><w:r><w:t>${long}</w:t></w:r></w:p>` +
+          `<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/>${cols}</w:sectPr>` +
+          `</w:body></w:document>`,
+      ),
+    })
+    const pages = await pdfTextItems(convert_docx_to_pdf(docx))
+    const items = pages.flat()
+    const wide = items.filter((item) => Math.abs(item.x - 72) < 1)
+    const narrow = items.filter((item) => Math.abs(item.x - 342) < 1)
+
+    expect(wide.length).toBeGreaterThan(0)
+    expect(narrow.length).toBeGreaterThan(0)
+    expect(items).toHaveLength(wide.length + narrow.length)
+    expect(wide.every((item) => item.x + item.width <= 72 + 234 + 0.5)).toBe(true)
+    expect(narrow.every((item) => item.x + item.width <= 342 + 198 + 0.5)).toBe(true)
+    expect(wide.some((item) => item.text.split(" ").length === 2)).toBe(true)
+    // Two words fit the 234pt column but not the 198pt one, so re-flow keeps
+    // every line in the narrower column to a single word.
+    expect(narrow.every((item) => item.text.split(" ").length === 1)).toBe(true)
   })
 })
 

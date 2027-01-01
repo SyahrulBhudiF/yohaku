@@ -92,6 +92,32 @@ test "traces a single pixel image" {
     assert text.contains("fill=\"rgb(255,0,0)\"")
 }
 
+test "traces high-entropy mixed alpha through the direct path" {
+    // 256 x 129 of these coordinates produce 33,024 unique RGBA colors, which
+    // overflows the 32,768-key aggregation table.
+    let pixels: Vec<u8> = Vec.with_capacity(256u64 * 129u64 * 4u64)
+    let y: u64 = 0u64
+    while y < 129u64 {
+        let x: u64 = 0u64
+        while x < 256u64 {
+            pixels.push(x.to_u8())
+            pixels.push(if y >= 128u64 { 255u8 } else { (y * 2u64).to_u8() })
+            pixels.push(((x + y) & 255u64).to_u8())
+            pixels.push((255u64 - (x >> 1u64)).to_u8())
+            x += 1u64
+        }
+        y += 1u64
+    }
+
+    let svg = vectorize_image(pixels.view_of(), 256u32, 129u32, 0u32)?
+    let text = std.text.from_utf8_slice(svg.view_of()) ?? ""
+
+    assert text.contains("<svg width=\"256\" height=\"129\"")
+    assert text.contains("<path ")
+    assert text.contains("opacity=\"")
+    assert text.ends_with("</svg>")
+}
+
 test "rejects bad dimensions, presets, and buffers" {
     assert (try vectorize_image([], 0u32, 4u32, 0u32)).err() is .Some(Error.InvalidDimensions)
     assert (try vectorize_image([0u8; 16], 2u32, 2u32, 9u32)).err() is .Some(Error.InvalidPreset)

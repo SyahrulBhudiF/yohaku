@@ -123,6 +123,92 @@ test "decodes an animated stream with diff frames" {
     assert decoder.next(mut pixels) == 0i32
 }
 
+priv fn gce_packed(gif: [u8]) -> u8 {
+    let i: u64 = 0u64
+    while i + 4u64 < gif.len {
+        if gif[i] == 0x21u8 && gif[i + 1u64] == 0xf9u8 && gif[i + 2u64] == 0x04u8 {
+            return gif[i + 3u64]
+        }
+        i += 1u64
+    }
+    0u8
+}
+
+test "static gif marks source transparency with one palette index" {
+    let rgba: [u8; 32] = [
+        255u8, 0, 0, 255,    0, 255, 0, 0,    0, 0, 255, 255,    10, 20, 30, 127,
+        255, 0, 0, 255,      0, 255, 0, 0,    0, 0, 255, 255,    10, 20, 30, 128,
+    ]
+    let gif = encode_static_gif(4u32, 2u32, 16u32, rgba)?
+    assert (gce_packed(gif.view_of()) & 1u8) == 1u8
+
+    let decoder = GifDecoder.new(gif.view_of(), 1u32, 1_000_000u64)?
+    let frame: Vec<u8> = Vec.filled(32u64, 0u8)
+    let pixels = frame.slice_mut(0u64, 32u64)
+    assert decoder.next(mut pixels) == 1i32
+    // Opaque pixels keep their exact RGB and alpha.
+    assert pixels[0] == 255u8
+    assert pixels[1] == 0u8
+    assert pixels[2] == 0u8
+    assert pixels[3] == 255u8
+    assert pixels[10] == 255u8
+    assert pixels[11] == 255u8
+    // Alpha 0 and alpha below the threshold decode as fully transparent.
+    assert pixels[7] == 0u8
+    assert pixels[15] == 0u8
+    // Alpha 128 stays opaque with the pixel's own color.
+    assert pixels[28] == 10u8
+    assert pixels[29] == 20u8
+    assert pixels[30] == 30u8
+    assert pixels[31] == 255u8
+    assert decoder.next(mut pixels) == 0i32
+}
+
+test "static gif reserves one palette slot for transparency" {
+    let rgba: [u8; 8] = [255u8, 0, 0, 255, 0, 0, 0, 0]
+    let gif = encode_static_gif(2u32, 1u32, 2u32, rgba)?
+    assert (gce_packed(gif.view_of()) & 1u8) == 1u8
+
+    let decoder = GifDecoder.new(gif.view_of(), 1u32, 1_000_000u64)?
+    let frame: Vec<u8> = Vec.filled(8u64, 0u8)
+    let pixels = frame.slice_mut(0u64, 8u64)
+    assert decoder.next(mut pixels) == 1i32
+    assert pixels[0] == 255u8
+    assert pixels[3] == 255u8
+    assert pixels[7] == 0u8
+}
+
+test "static gif with only transparent pixels decodes with zero alpha" {
+    let rgba: [u8; 16] = [7u8, 8, 9, 0, 7, 8, 9, 0, 7, 8, 9, 0, 7, 8, 9, 0]
+    let gif = encode_static_gif(2u32, 2u32, 8u32, rgba)?
+    assert (gce_packed(gif.view_of()) & 1u8) == 1u8
+    assert std.bytes.eq(gif.view_of()[0..6], b"GIF89a")
+
+    let decoder = GifDecoder.new(gif.view_of(), 1u32, 1_000_000u64)?
+    let frame: Vec<u8> = Vec.filled(16u64, 255u8)
+    let pixels = frame.slice_mut(0u64, 16u64)
+    assert decoder.next(mut pixels) == 1i32
+    assert pixels[3] == 0u8
+    assert pixels[7] == 0u8
+    assert pixels[11] == 0u8
+    assert pixels[15] == 0u8
+}
+
+test "static gif keeps fully opaque images without a transparency flag" {
+    let rgba = solid_rgba(8, 8, 40u8, 120u8, 200u8)
+    let gif = encode_static_gif(8u32, 8u32, 16u32, rgba.view_of())?
+    assert (gce_packed(gif.view_of()) & 1u8) == 0u8
+
+    let decoder = GifDecoder.new(gif.view_of(), 1u32, 1_000_000u64)?
+    let frame: Vec<u8> = Vec.filled(8 * 8 * 4u64, 0u8)
+    let pixels = frame.slice_mut(0u64, 8 * 8 * 4u64)
+    assert decoder.next(mut pixels) == 1i32
+    assert pixels[0] == 40u8
+    assert pixels[1] == 120u8
+    assert pixels[2] == 200u8
+    assert pixels[3] == 255u8
+}
+
 test "rejects malformed gif input" {
     let bad: [u8; 14] = [0u8; 14]
     assert (try GifDecoder.new(bad, 10u32, 1_000_000u64)).err() is .Some(Error.InvalidGif)

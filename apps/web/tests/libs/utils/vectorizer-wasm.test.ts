@@ -1,6 +1,11 @@
+import { readFileSync } from "node:fs"
+
+import { Effect } from "effect"
 import { describe, expect, it } from "vitest"
 
+import { vectorizeImage } from "@/libs/utils/image-vectorizer"
 import { vectorizeRgba } from "@/libs/utils/vectorizer-wasm"
+import "../../support/image-codecs"
 import { initVectorizer } from "../../support/vectorizer"
 
 initVectorizer()
@@ -91,5 +96,35 @@ describe("Blood vectorizer", () => {
     expect(svg).toContain("<path ")
     expect(svg).toContain('opacity="')
     expect(svg.endsWith("</svg>")).toBe(true)
+
+    const high = await vectorizeRgba(pixels, width, height, "high")
+
+    expect(high).toBe(await vectorizeRgba(pixels, width, height, "high"))
+    expect(high.match(/<path /g)?.length).toBeGreaterThan(1)
+
+    const line = await vectorizeRgba(pixels, width, height, "line")
+
+    expect(line.startsWith('<svg width="256" height="129"')).toBe(true)
+    expect(line).toContain("<path ")
+  })
+
+  it("traces a HEIC source with the codec fallback", async () => {
+    const file = new File(
+      [
+        new Uint8Array(
+          readFileSync(new URL("../../support/fixtures/sample.heic", import.meta.url)),
+        ),
+      ],
+      "sample.heic",
+      { type: "image/heic" },
+    )
+
+    const image = await Effect.runPromise(vectorizeImage(file, "high"))
+
+    expect(image.width).toBe(160)
+    expect(image.height).toBe(120)
+    expect(image.svg.startsWith('<svg width="160" height="120"')).toBe(true)
+    expect(image.svg).toContain("<path ")
+    expect(image.svg.endsWith("</svg>")).toBe(true)
   })
 })

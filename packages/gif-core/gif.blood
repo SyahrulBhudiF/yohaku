@@ -313,7 +313,27 @@ fn write_gif_header(mut output: Vec<u8>, width: u16, height: u16, looping: bool)
     }
 }
 
+/// Source alpha at or above this value becomes an opaque palette color; below
+/// it the pixel becomes the single transparent palette entry. GIF carries
+/// one-bit transparency, so a partially transparent pixel takes the nearer
+/// side and keeps its own RGB when it stays opaque.
+pub const TRANSPARENT_ALPHA_THRESHOLD: u8 = 128u8
+
+fn has_transparent_pixel(rgba: [u8], pixels: u64) -> bool {
+    let i: u64 = 0u64
+    while i < pixels {
+        if rgba[i * 4u64 + 3u64] < TRANSPARENT_ALPHA_THRESHOLD {
+            return true
+        }
+        i += 1u64
+    }
+    false
+}
+
 /// Encodes one RGBA image as a GIF89a with a Wu-quantized global palette.
+/// Pixels below `TRANSPARENT_ALPHA_THRESHOLD` are excluded from the histogram
+/// and written as the transparent palette index, which reserves the last
+/// palette slot; an image with no such pixel keeps the plain opaque layout.
 @overflow(wrap)
 pub fn encode_static_gif(width: u32, height: u32, max_colors: u32, rgba: [u8]) -> Vec<u8> fails { Error } {
     let w: u64 = width.to_u64()
@@ -346,10 +366,34 @@ pub fn encode_static_gif(width: u32, height: u32, max_colors: u32, rgba: [u8]) -
 
     let quantizer = WuQuantizer.new()
     let empty: [u8] = []
-    quantizer.collect_histogram(rgba, w, h, 0u64, w - 1u64, 0u64, h - 1u64, false, empty)
-
     let palette: Vec<u8> = Vec.with_capacity(colors * 3u64)
-    let _ = quantizer.build_palette(colors, mut palette)
+    let transparent: bool = has_transparent_pixel(rgba, pixels)
+    let transparent_index: u64 = 0u64
+
+    if transparent {
+        let src: u64 = 0u64
+        let src_end: u64 = pixels * 4u64
+        while src < src_end {
+            let px: u32 = std.bytes.load_u32_le(rgba, src)
+            let alpha: u8 = ((px >> 24u32) & 0xffu32).to_u8()
+            if alpha >= TRANSPARENT_ALPHA_THRESHOLD {
+                let r: u8 = (px & 0xffu32).to_u8()
+                let g: u8 = ((px >> 8u32) & 0xffu32).to_u8()
+                let b: u8 = ((px >> 16u32) & 0xffu32).to_u8()
+                quantizer.add_rgb(r, g, b)
+            }
+            src += 4u64
+        }
+        let opaque_colors: u64 = if colors > 1u64 { colors - 1u64 } else { 1u64 }
+        let opaque_count: u64 = quantizer.build_palette(opaque_colors, mut palette)
+        transparent_index = opaque_count
+        palette.push(0u8)
+        palette.push(0u8)
+        palette.push(0u8)
+    } else {
+        quantizer.collect_histogram(rgba, w, h, 0u64, w - 1u64, 0u64, h - 1u64, false, empty)
+        let _ = quantizer.build_palette(colors, mut palette)
+    }
 
     let pal_len: u64 = palette.len()
     let pal: [u8; 772] = [0u8; 772]
@@ -363,7 +407,11 @@ pub fn encode_static_gif(width: u32, height: u32, max_colors: u32, rgba: [u8]) -
         let r: u8 = (px & 0xffu32).to_u8()
         let g: u8 = ((px >> 8u32) & 0xffu32).to_u8()
         let b: u8 = ((px >> 16u32) & 0xffu32).to_u8()
-        indexed.push(lut[rgb555_key(r, g, b)])
+        if transparent && ((px >> 24u32) & 0xffu32).to_u8() < TRANSPARENT_ALPHA_THRESHOLD {
+            indexed.push(transparent_index.to_u8())
+        } else {
+            indexed.push(lut[rgb555_key(r, g, b)])
+        }
         src += 4u64
     }
 
@@ -374,7 +422,7 @@ pub fn encode_static_gif(width: u32, height: u32, max_colors: u32, rgba: [u8]) -
         0u16,
         0u16,
         pal[0u64..pal_len],
-        .None,
+        if transparent { .Some(transparent_index.to_u8()) } else { .None },
         0u16,
         indexed.view_of(),
     )

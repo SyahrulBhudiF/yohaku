@@ -51,6 +51,28 @@ const makeTransparentGraphic = (width: number, height: number) => {
   return pixels
 }
 
+// Mixed alpha with high entropy: 512 x 512 produces 261,861 unique RGBA colors,
+// which sends quantization through the direct per-pixel path.
+const makeMixedAlphaPhoto = (width: number, height: number) => {
+  const pixels = new Uint8ClampedArray(width * height * 4)
+  let state = 0x9e3779b9
+
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      state = (Math.imul(state, 1664525) + 1013904223) >>> 0
+      const noise = (state >>> 24) - 128
+      const offset = (y * width + x) * 4
+
+      pixels[offset] = clamp(60 + (x / width) * 150 + noise)
+      pixels[offset + 1] = clamp(70 + (y / height) * 110 + ((state >>> 16) & 63) - 31)
+      pixels[offset + 2] = clamp(90 + Math.sin((x + y) / 60) * 90 + ((state >>> 8) & 31) - 15)
+      pixels[offset + 3] = clamp(150 + Math.sin((x - y) / 90) * 80 + ((state >>> 4) & 7) * 2)
+    }
+  }
+
+  return pixels
+}
+
 const makeFlatCard = (width: number, height: number) => {
   const pixels = new Uint8ClampedArray(width * height * 4)
 
@@ -77,6 +99,7 @@ const runOptions = { time: 500, warmupTime: 0, warmupIterations: 1, iterations: 
 const photo512 = makePhoto(512, 512)
 const photo1024 = makePhoto(1024, 1024)
 const transparent512 = makeTransparentGraphic(512, 512)
+const mixedAlpha512 = makeMixedAlphaPhoto(512, 512)
 const flatCard512 = makeFlatCard(512, 512)
 
 test("traces 1024 x 1024 photo presets", { timeout: 120_000 }, async ({ bench }) => {
@@ -86,6 +109,17 @@ test("traces 1024 x 1024 photo presets", { timeout: 120_000 }, async ({ bench })
       vectorizeRgba(photo1024, 1024, 1024, "balanced"),
     ),
     bench("line", result("photo-1024-line"), () => vectorizeRgba(photo1024, 1024, 1024, "line")),
+    runOptions,
+  )
+})
+
+test("traces 512 x 512 mixed-alpha photo presets", { timeout: 120_000 }, async ({ bench }) => {
+  await bench.compare(
+    bench("high", result("alpha-512-high"), () => vectorizeRgba(mixedAlpha512, 512, 512, "high")),
+    bench("balanced", result("alpha-512-balanced"), () =>
+      vectorizeRgba(mixedAlpha512, 512, 512, "balanced"),
+    ),
+    bench("line", result("alpha-512-line"), () => vectorizeRgba(mixedAlpha512, 512, 512, "line")),
     runOptions,
   )
 })

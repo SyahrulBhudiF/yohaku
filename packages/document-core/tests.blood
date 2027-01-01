@@ -13,10 +13,10 @@ test "extracts headings, emphasis, lists, and tables from docx xml" {
     let p3 = dom.children(body, "p")[2]
     let table = dom.children(body, "tbl")[0]
 
-    assert text(markdown_for_paragraph(dom, p1).view_of()) == "# Conversion notes"
-    assert text(markdown_for_paragraph(dom, p2).view_of()) == "Keep **important** and *small* notes."
-    assert text(markdown_for_paragraph(dom, p3).view_of()) == "- first item"
-    assert text(markdown_for_table(dom, table).view_of()) == "| Format | Result |\n| --- | --- |\n| Markdown | DOCX |"
+    assert text(markdown_for_paragraph(dom, Numbering.empty(), p1).view_of()) == "# Conversion notes"
+    assert text(markdown_for_paragraph(dom, Numbering.empty(), p2).view_of()) == "Keep **important** and *small* notes."
+    assert text(markdown_for_paragraph(dom, Numbering.empty(), p3).view_of()) == "- first item"
+    assert text(markdown_for_table(dom, Numbering.empty(), table).view_of()) == "| Format | Result |\n| --- | --- |\n| Markdown | DOCX |"
 }
 
 test "escapes markdown control characters and leading list markers" {
@@ -29,9 +29,54 @@ test "direct outline levels override styles and preserve body text" {
     let xml = b"<w:body><w:p><w:pPr><w:pStyle w:val=\"Custom\"/><w:outlineLvl w:val=\"0\"/></w:pPr><w:r><w:t>Title</w:t></w:r></w:p><w:p><w:pPr><w:outlineLvl w:val=\"5\"/></w:pPr><w:r><w:t>Detail</w:t></w:r></w:p><w:p><w:pPr><w:pStyle w:val=\"Heading2\"/><w:outlineLvl w:val=\"9\"/></w:pPr><w:r><w:t>Body</w:t></w:r></w:p></w:body>"
     let dom = Dom.parse(xml)?
     let paragraphs = dom.children(dom.root(), "p")
-    assert text(markdown_for_paragraph(dom, paragraphs[0]).view_of()) == "# Title"
-    assert text(markdown_for_paragraph(dom, paragraphs[1]).view_of()) == "###### Detail"
-    assert text(markdown_for_paragraph(dom, paragraphs[2]).view_of()) == "Body"
+    assert text(markdown_for_paragraph(dom, Numbering.empty(), paragraphs[0]).view_of()) == "# Title"
+    assert text(markdown_for_paragraph(dom, Numbering.empty(), paragraphs[1]).view_of()) == "###### Detail"
+    assert text(markdown_for_paragraph(dom, Numbering.empty(), paragraphs[2]).view_of()) == "Body"
+}
+
+test "numbering definitions pick ordered markers and list depth" {
+    let numbering_xml = b"<w:numbering><w:abstractNum w:abstractNumId=\"0\"><w:lvl w:ilvl=\"0\"><w:numFmt w:val=\"decimal\"/></w:lvl><w:lvl w:ilvl=\"1\"><w:numFmt w:val=\"lowerLetter\"/></w:lvl><w:lvl w:ilvl=\"2\"><w:numFmt w:val=\"bullet\"/></w:lvl></w:abstractNum><w:abstractNum w:abstractNumId=\"1\"><w:lvl w:ilvl=\"0\"><w:numFmt w:val=\"bullet\"/></w:lvl></w:abstractNum><w:num w:numId=\"1\"><w:abstractNumId w:val=\"0\"/></w:num><w:num w:numId=\"2\"><w:abstractNumId w:val=\"1\"/></w:num></w:numbering>"
+    let numbering = Numbering.parse(numbering_xml)
+    assert numbering.is_ordered("1", 0u64)
+    assert numbering.is_ordered("1", 1u64)
+    assert !numbering.is_ordered("1", 2u64)
+    assert !numbering.is_ordered("2", 0u64)
+    assert !numbering.is_ordered("404", 0u64)
+
+    let xml = b"<w:body><w:p><w:pPr><w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"1\"/></w:numPr></w:pPr><w:r><w:t>first</w:t></w:r></w:p><w:p><w:pPr><w:numPr><w:ilvl w:val=\"1\"/><w:numId w:val=\"1\"/></w:numPr></w:pPr><w:r><w:t>nested</w:t></w:r></w:p><w:p><w:pPr><w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"2\"/></w:numPr></w:pPr><w:r><w:t>bullet</w:t></w:r></w:p><w:p><w:pPr><w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"0\"/></w:numPr></w:pPr><w:r><w:t>plain</w:t></w:r></w:p></w:body>"
+    let dom = Dom.parse(xml)?
+    let paragraphs = dom.children(dom.root(), "p")
+    assert text(markdown_for_paragraph(dom, numbering, paragraphs[0]).view_of()) == "1. first"
+    assert text(markdown_for_paragraph(dom, numbering, paragraphs[1]).view_of()) == "    1. nested"
+    assert text(markdown_for_paragraph(dom, numbering, paragraphs[2]).view_of()) == "- bullet"
+    assert text(markdown_for_paragraph(dom, numbering, paragraphs[3]).view_of()) == "plain"
+}
+
+test "horizontal merges keep later table cells in their columns" {
+    let xml = b"<w:tbl><w:tr><w:tc><w:p><w:r><w:t>A</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>B</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>C</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tc><w:tcPr><w:gridSpan w:val=\"2\"/></w:tcPr><w:p><w:r><w:t>Wide</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Last</w:t></w:r></w:p></w:tc></w:tr></w:tbl>"
+    let dom = Dom.parse(xml)?
+    assert text(markdown_for_table(dom, Numbering.empty(), dom.root()).view_of()) == "| A | B | C |\n| --- | --- | --- |\n| Wide |  | Last |"
+}
+
+priv fn make_docx(document: str, numbering: str) -> Vec<u8> fails { zip.Error } {
+    let archive = zip.Archive.new()
+    archive.put("word/document.xml", document, .Deflated)?
+    archive.put("word/numbering.xml", numbering, .Deflated)?
+    zip.Archive.to_bytes(archive)
+}
+
+test "reads numbering definitions from a docx archive" {
+    let document = "<?xml version=\"1.0\"?><w:document><w:body><w:p><w:pPr><w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"1\"/></w:numPr></w:pPr><w:r><w:t>step one</w:t></w:r></w:p><w:p><w:pPr><w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"1\"/></w:numPr></w:pPr><w:r><w:t>step two</w:t></w:r></w:p></w:body></w:document>"
+    let numbering = "<?xml version=\"1.0\"?><w:numbering><w:abstractNum w:abstractNumId=\"0\"><w:lvl w:ilvl=\"0\"><w:numFmt w:val=\"decimal\"/></w:lvl></w:abstractNum><w:num w:numId=\"1\"><w:abstractNumId w:val=\"0\"/></w:num></w:numbering>"
+    let markdown = extract_markdown(make_docx(document, numbering))?
+    assert text(markdown.view_of()) == "1. step one\n\n1. step two"
+}
+
+test "keeps bullets when no paragraph references a numbering definition" {
+    let document = "<?xml version=\"1.0\"?><w:document><w:body><w:p><w:pPr><w:numPr><w:ilvl w:val=\"0\"/></w:numPr></w:pPr><w:r><w:t>item</w:t></w:r></w:p></w:body></w:document>"
+    let numbering = "<?xml version=\"1.0\"?><w:numbering><w:abstractNum w:abstractNumId=\"0\"><w:lvl w:ilvl=\"0\"><w:numFmt w:val=\"decimal\"/></w:lvl></w:abstractNum><w:num w:numId=\"1\"><w:abstractNumId w:val=\"0\"/></w:num></w:numbering>"
+    let markdown = extract_markdown(make_docx(document, numbering))?
+    assert text(markdown.view_of()) == "- item"
 }
 
 test "escapes indented markers without splitting adjacent special characters" {

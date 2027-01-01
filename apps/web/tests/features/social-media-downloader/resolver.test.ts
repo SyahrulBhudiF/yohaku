@@ -77,14 +77,16 @@ describe("MediaResolver", () => {
     })
     expect(info.duration).toEqual({ secs: 12, nanos: 500_000_000 })
     expect(info.formats).toHaveLength(3)
-    expect(info.formats[0].url).toBe("https://scontent.cdninstagram.example/v/progressive.mp4")
-    expect(info.formats[1].url).toBe("https://scontent.cdninstagram.example/v/dash-720.mp4?a=1&b=2")
-    expect(info.formats[1].video).toMatchObject({
+    expect(info.formats[0]?.url).toBe("https://scontent.cdninstagram.example/v/progressive.mp4")
+    expect(info.formats[1]?.url).toBe(
+      "https://scontent.cdninstagram.example/v/dash-720.mp4?a=1&b=2",
+    )
+    expect(info.formats[1]?.video).toMatchObject({
       width: 1280,
       height: 720,
       codec: "avc1.4D401F",
     })
-    expect(info.formats[2].audio).toMatchObject({
+    expect(info.formats[2]?.audio).toMatchObject({
       codec: "mp4a.40.2",
       bitrate: 96000,
       sample_rate: 48000,
@@ -162,5 +164,43 @@ describe("MediaResolver", () => {
       /login wall/,
     )
     walled.free()
+  })
+
+  it("handles Open Graph aliases and malformed metadata without trapping", async () => {
+    const page =
+      '<html><head><!-- <meta property="og:title" content="Hidden"> --><META PROPERTY="og:title" CONTENT=""><meta property=\'og:title\' content=\'   \'><meta property="og:title" content="Bad &#xFFFFFF; title"><meta property="og:video:url" content="https://scontent.cdninstagram.example/v/meta.mp4?a=1&amp;b=2"></head></html>'
+    const bridge = async (url: string) => {
+      if (url === "https://www.instagram.com/") return new Response(INSTAGRAM_HOME, { status: 200 })
+
+      if (url === "https://www.instagram.com/api/graphql") {
+        return new Response(JSON.stringify({ data: {} }), { status: 200 })
+      }
+
+      if (url.startsWith("https://www.instagram.com/reel/Cxample123/")) {
+        return new Response(page, { status: 200 })
+      }
+
+      return new Response("not found", { status: 404 })
+    }
+    const resolver = new MediaResolver(bridge)
+    const info = await resolver.resolve("https://www.instagram.com/reel/Cxample123/")
+
+    expect(info.title).toBe("Bad &#xFFFFFF; title")
+    expect(info.formats[0]?.url).toBe("https://scontent.cdninstagram.example/v/meta.mp4?a=1&b=2")
+    resolver.free()
+  })
+
+  it("ignores misleading Facebook keys and invalid entities", async () => {
+    const page =
+      '<html><head><meta property="og:title" content="Bad &#99999999; &#xD800; title"></head><body><p>browser_native_hd_url is a label</p><script>{"image_url":"https://video.xx.fbcdn.example/wrong.mp4","browser_native_hd_url":"https://video.xx.fbcdn.example/hd.mp4"}</script></body></html>'
+    const bridge = async () => new Response(page, { status: 200 })
+    const resolver = new MediaResolver(bridge)
+    const info = await resolver.resolve("https://www.facebook.com/watch/?v=10153231379946729")
+
+    expect(info.title).toBe("Bad &#99999999; &#xD800; title")
+    expect(info.formats.map((format) => format.url)).toEqual([
+      "https://video.xx.fbcdn.example/hd.mp4",
+    ])
+    resolver.free()
   })
 })

@@ -5,7 +5,10 @@ Yohaku's image converter.
 
 - Quantizes colors with deterministic palette sampling and iterative k-means
   clustering. Opaque images reuse an RGB555 histogram and lookup table, and
-  images with mixed alpha aggregate repeated RGBA colors first.
+  images with mixed alpha aggregate repeated RGBA colors first. High-entropy
+  mixed-alpha images use a per-pixel pass. Nearest-palette searches compare
+  four entries at a time with `u8x16` SIMD when the palette has at least four
+  colors.
 - Groups pixels by color in row-major order and builds each color layer from
   its pixel list. Traces layers with marching-squares edge nodes, interpolates
   midpoints, adds right-angle nodes for the line preset, and fits straight or

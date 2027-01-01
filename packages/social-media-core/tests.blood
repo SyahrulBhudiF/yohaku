@@ -179,3 +179,60 @@ test "reports instagram rate limits and login walls" {
     let login_error = resolve_instagram_graphql_json(std.bytes.of_str(login).view_of(), "AbC123")
     assert login_error.contains("login wall")
 }
+
+test "ignores misleading json keys in facebook page text" {
+    let page = "<html><body><p>browser_native_hd_url is only a label</p><script>{\"image_url\":\"https://video.xx.fbcdn.net/not-a-video.mp4\"}</script></body></html>"
+    let json = parse_page_json(page, "https://www.facebook.com/watch/?v=10153231379946729")
+
+    assert json.contains("\"error\"")
+    assert !json.contains("not-a-video.mp4")
+
+    let later = "<html><body><p>browser_native_hd_url label</p><script>{\"image_url\":\"https://video.xx.fbcdn.net/not-a-video.mp4\",\"browser_native_hd_url\":\"https://video.xx.fbcdn.net/real.mp4\"}</script></body></html>"
+    let later_json = parse_page_json(later, "https://www.facebook.com/watch/?v=10153231379946729")
+
+    assert later_json.contains("https://video.xx.fbcdn.net/real.mp4")
+    assert !later_json.contains("not-a-video.mp4")
+}
+
+test "ignores misleading video_url text before the real instagram payload" {
+    let page = "<html><body><p>video_url label</p><p>unrelated: \"https://cdn.instagram.com/wrong.mp4\"</p><script>{\"video_url\":\"https://cdn.instagram.com/right.mp4\"}</script></body></html>"
+    let json = resolve_instagram_json(page, "https://www.instagram.com/reel/AbC123/")
+
+    assert json.contains("https://cdn.instagram.com/right.mp4")
+    assert !json.contains("wrong.mp4")
+
+    let broken = "<html><body><p>video_url is only a label</p><script>{\"image_url\":\"https://cdn.instagram.com/wrong.mp4\"}</script></body></html>"
+    let error_json = resolve_instagram_json(broken, "https://www.instagram.com/reel/AbC123/")
+    assert error_json.contains("\"error\"")
+    assert !error_json.contains("wrong.mp4")
+}
+
+test "skips comment meta tags, repeated empty meta content, and matches uppercase attributes" {
+    let page = "<html><head><!-- <meta property=\"og:title\" content=\"Commented\"> --><META PROPERTY='og:title' CONTENT=''><meta property='og:title' content='   '><meta property='og:title' content='Final title'><META PROPERTY='og:video:url' CONTENT='https://scontent.cdninstagram.com/v.mp4?a=1&amp;b=2'></head></html>"
+    let json = resolve_instagram_json(page, "https://www.instagram.com/reel/AbC123/")
+
+    assert json.contains("\"title\":\"Final title\"")
+    assert !json.contains("Commented")
+    assert json.contains("https://scontent.cdninstagram.com/v.mp4?a=1&b=2")
+}
+
+test "accepts og:video:url at the top of instagram meta fallback" {
+    let page = "<html><head><meta property=\"og:video:url\" content=\"https://scontent.cdninstagram.com/fallback.mp4\"></head></html>"
+    let json = resolve_instagram_json(page, "https://www.instagram.com/reel/AbC123/")
+
+    assert json.contains("https://scontent.cdninstagram.com/fallback.mp4")
+}
+
+test "preserves invalid numeric entities without trapping" {
+    let page = "<html><head><meta property=\"og:title\" content=\"Title &#xFFFFFF; &#99999999; &#xD800; ok\"></head><body><script>{\"browser_native_hd_url\":\"https://video.xx.fbcdn.net/hd.mp4\"}</script></body></html>"
+    let json = parse_page_json(page, "https://www.facebook.com/watch/?v=10153231379946729")
+
+    assert json.contains("https://video.xx.fbcdn.net/hd.mp4")
+    assert json.contains("&#xFFFFFF;")
+    assert json.contains("&#99999999;")
+    assert json.contains("&#xD800;")
+
+    let valid = "<html><head><meta property=\"og:title\" content=\"Caf&#233; &#x1F600;\"></head><body><script>{\"browser_native_hd_url\":\"https://video.xx.fbcdn.net/hd.mp4\"}</script></body></html>"
+    let valid_json = parse_page_json(valid, "https://www.facebook.com/watch/?v=10153231379946729")
+    assert valid_json.contains("Café 😀")
+}

@@ -194,6 +194,82 @@ fn nearest(palette: Vec<Color>, pixel: Color) -> u8 {
     best
 }
 
+fn pack_palette(palette: Vec<Color>, groups: u64, mut packed: Vec<u8>) {
+    let k: u64 = 0u64
+    while k < palette.len() {
+        let item = palette[k]
+        packed[k * 4u64] = item.r
+        packed[k * 4u64 + 1u64] = item.g
+        packed[k * 4u64 + 2u64] = item.b
+        packed[k * 4u64 + 3u64] = item.a
+        k += 1u64
+    }
+    let last = palette[palette.len() - 1u64]
+    let total: u64 = groups * 4u64
+    while k < total {
+        packed[k * 4u64] = last.r
+        packed[k * 4u64 + 1u64] = last.g
+        packed[k * 4u64 + 2u64] = last.b
+        packed[k * 4u64 + 3u64] = last.a
+        k += 1u64
+    }
+}
+
+// Four palette entries per u8x16 load: saturating subs give per-channel absolute
+// differences and udot sums each RGBA group. Lane-wise minima keep the first
+// index for ties, matching the scalar first-minimum scan exactly. Padded copies
+// of the last palette entry cannot win a tie because their index is larger.
+@overflow(wrap)
+fn nearest_packed(packed: [u8], groups: u64, pixel: Color) -> u8 {
+    let pv: simd<u8, 16> = std.simd.u8x16.from_array([
+        pixel.r, pixel.g, pixel.b, pixel.a,
+        pixel.r, pixel.g, pixel.b, pixel.a,
+        pixel.r, pixel.g, pixel.b, pixel.a,
+        pixel.r, pixel.g, pixel.b, pixel.a,
+    ])
+    let ones: simd<u8, 16> = std.simd.u8x16.splat(1u8)
+    let zeros: simd<u32, 4> = std.simd.u32x4.splat(0u32)
+    let lane0: simd<u32, 4> = std.simd.u32x4.from_array([0u32, 1u32, 2u32, 3u32])
+    let step: simd<u32, 4> = std.simd.u32x4.splat(4u32)
+    let mut_mins: simd<u32, 4> = std.simd.u32x4.from_array([1025u32, 1025u32, 1025u32, 1025u32])
+    let mut_idxs: simd<u32, 4> = lane0
+    let mut_cur: simd<u32, 4> = lane0
+    let g: u64 = 0u64
+    while g < groups {
+        let cv: simd<u8, 16> = std.simd.u8x16.load(packed, g * 16u64)
+        let delta: simd<u8, 16> = std.simd.u8x16.wrapping_add(
+            std.simd.u8x16.sat_sub(cv, pv),
+            std.simd.u8x16.sat_sub(pv, cv),
+        )
+        let dist: simd<u32, 4> = std.simd.u8x16.udot(zeros, delta, ones)
+        let better: simd<bool, 4> = dist < mut_mins
+        mut_mins = std.simd.u32x4.select(better, dist, mut_mins)
+        mut_idxs = std.simd.u32x4.select(better, mut_cur, mut_idxs)
+        mut_cur = std.simd.u32x4.wrapping_add(mut_cur, step)
+        g += 1u64
+    }
+    let mut_minimum: u32 = std.simd.u32x4.lane(mut_mins, 0u64)
+    let mut_best: u64 = std.simd.u32x4.lane(mut_idxs, 0u64).to_u64()
+    let d1: u32 = std.simd.u32x4.lane(mut_mins, 1u64)
+    let i1: u64 = std.simd.u32x4.lane(mut_idxs, 1u64).to_u64()
+    if d1 < mut_minimum || (d1 == mut_minimum && i1 < mut_best) {
+        mut_minimum = d1
+        mut_best = i1
+    }
+    let d2: u32 = std.simd.u32x4.lane(mut_mins, 2u64)
+    let i2: u64 = std.simd.u32x4.lane(mut_idxs, 2u64).to_u64()
+    if d2 < mut_minimum || (d2 == mut_minimum && i2 < mut_best) {
+        mut_minimum = d2
+        mut_best = i2
+    }
+    let d3: u32 = std.simd.u32x4.lane(mut_mins, 3u64)
+    let i3: u64 = std.simd.u32x4.lane(mut_idxs, 3u64).to_u64()
+    if d3 < mut_minimum || (d3 == mut_minimum && i3 < mut_best) {
+        mut_best = i3
+    }
+    mut_best.to_u8()
+}
+
 fn bin_color(bin: u64, alpha: u8) -> Color {
     Color {
         r: (((bin >> 10u64) & 31u64).to_u8() << 3u8) | 4u8,
@@ -229,6 +305,9 @@ fn quantize(
 ) -> (Vec<Color>, Vec<u32>, Vec<u64>) {
     let pixels: u64 = width * height
     let palette = sample_palette(rgba, width, height, colors)
+    let groups: u64 = (palette.len() + 3u64) / 4u64
+    let use_simd: bool = palette.len() >= 4u64
+    let packed: Vec<u8> = Vec.filled(groups * 16u64, 0u8)
     let acc: Vec<Acc> = Vec.filled(colors, Acc { r: 0u32, g: 0u32, b: 0u32, a: 0u32, n: 0u32 })
     let lut: Vec<u8> = Vec.filled(32768u64, 0u8)
     let order: Vec<u32> = Vec.filled(pixels, 0u32)
@@ -288,11 +367,17 @@ fn quantize(
             }
 
             std.slice.fill(mut acc.slice_mut(0u64, colors), Acc { r: 0u32, g: 0u32, b: 0u32, a: 0u32, n: 0u32 })
+            if use_simd { pack_palette(palette, groups, mut packed) }
             let bin: u64 = 0u64
             while bin < 32768u64 {
                 let item = hist[bin]
                 if item.n > 0u32 {
-                    let ci: u8 = nearest(palette, bin_color(bin, first_alpha))
+                    let target_pixel = bin_color(bin, first_alpha)
+                    let ci: u8 = if use_simd {
+                        nearest_packed(packed.view_of(), groups, target_pixel)
+                    } else {
+                        nearest(palette, target_pixel)
+                    }
                     lut[bin] = ci
                     let cur = acc[ci.to_u64()]
                     acc[ci.to_u64()] = Acc {
@@ -408,6 +493,7 @@ fn quantize(
             }
 
             std.slice.fill(mut acc.slice_mut(0u64, colors), Acc { r: 0u32, g: 0u32, b: 0u32, a: 0u32, n: 0u32 })
+            if use_simd { pack_palette(palette, groups, mut packed) }
             let index: u64 = 0u64
             while index < unique_keys.len() {
                 let key: u32 = unique_keys[index]
@@ -417,7 +503,11 @@ fn quantize(
                     b: ((key >> 8u32) & 255u32).to_u8(),
                     a: (key & 255u32).to_u8(),
                 }
-                let ci: u8 = nearest(palette, color)
+                let ci: u8 = if use_simd {
+                    nearest_packed(packed.view_of(), groups, color)
+                } else {
+                    nearest(palette, color)
+                }
                 cluster[index] = ci
                 let item = unique_sums[index]
                 let cur = acc[ci.to_u64()]
@@ -494,6 +584,7 @@ fn quantize(
 
         std.slice.fill(mut acc.slice_mut(0u64, colors), Acc { r: 0u32, g: 0u32, b: 0u32, a: 0u32, n: 0u32 })
         std.slice.fill(mut lut.slice_mut(0u64, 32768u64), 255u8)
+        if use_simd { pack_palette(palette, groups, mut packed) }
         let p2: u64 = 0u64
         let offset2: u64 = 0u64
         while p2 < pixels {
@@ -506,7 +597,12 @@ fn quantize(
             let slot = ((key.to_u64() * 2654435761u64 >> 17u64) & 32767u64)
             if lut[slot] == 255u8 || keys[slot] != key {
                 keys[slot] = key
-                lut[slot] = nearest(palette, Color { r: r, g: g, b: b, a: alpha })
+                let pixel_color = Color { r: r, g: g, b: b, a: alpha }
+                lut[slot] = if use_simd {
+                    nearest_packed(packed.view_of(), groups, pixel_color)
+                } else {
+                    nearest(palette, pixel_color)
+                }
             }
             let best = lut[slot].to_u64()
             arr[p2] = lut[slot]

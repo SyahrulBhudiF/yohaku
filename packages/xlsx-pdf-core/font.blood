@@ -1,0 +1,410 @@
+namespace xlsx_pdf_core;
+
+// Reader for the optional TrueType font that carries text outside Windows-1252.
+// Only the tables needed to map code points to glyphs, measure advances, and
+// fill the PDF font descriptor are read. Code point to glyph id lookups are
+// binary searches over the cmap subtable, so no per-run index is allocated.
+
+@derive(Copy)
+pub struct FontInfo {
+    valid: bool
+    upem: u16
+    x_min: i16
+    y_min: i16
+    x_max: i16
+    y_max: i16
+    ascent: i16
+    descent: i16
+    italic_angle: f32
+    cap_height: i16
+    num_glyphs: u16
+    num_h_metrics: u16
+    cmap_offset: u32
+    cmap_format: u16
+    hmtx_offset: u32
+}
+
+pub fn no_font() -> FontInfo {
+    FontInfo {
+        valid: false,
+        upem: 0u16,
+        x_min: 0i16,
+        y_min: 0i16,
+        x_max: 0i16,
+        y_max: 0i16,
+        ascent: 0i16,
+        descent: 0i16,
+        italic_angle: 0.0,
+        cap_height: 0i16,
+        num_glyphs: 0u16,
+        num_h_metrics: 0u16,
+        cmap_offset: 0u32,
+        cmap_format: 0u16,
+        hmtx_offset: 0u32,
+    }
+}
+
+priv fn read_u16_be(bytes: [u8], off: u64) -> Option<u16> {
+    if off + 2u64 > bytes.len {
+        return .None
+    }
+    let hi: u32 = bytes[off].to_u32()
+    let lo: u32 = bytes[off + 1u64].to_u32()
+    .Some(((hi << 8u32) | lo).to_u16())
+}
+
+priv fn read_u32_be(bytes: [u8], off: u64) -> Option<u32> {
+    let a = read_u16_be(bytes, off)?
+    let b = read_u16_be(bytes, off + 2u64)?
+    .Some((a.to_u32() << 16u32) | b.to_u32())
+}
+
+priv fn read_i16_be(bytes: [u8], off: u64) -> Option<i16> {
+    let value = read_u16_be(bytes, off)?
+    .Some(value.to_i16())
+}
+
+pub fn ttf_table(bytes: [u8], tag: u32) -> Option<(u32, u32)> {
+    if bytes.len < 12u64 {
+        return .None
+    }
+    let count = read_u16_be(bytes, 4u64) ?? return .None
+    let total: u64 = count.to_u64()
+    let i: u64 = 0
+    while i < total {
+        let base = 12u64 + i * 16u64
+        let entry_tag = read_u32_be(bytes, base) ?? return .None
+        if entry_tag == tag {
+            let offset = read_u32_be(bytes, base + 8u64) ?? return .None
+            let length = read_u32_be(bytes, base + 12u64) ?? return .None
+            return .Some((offset, length))
+        }
+        i += 1u64
+    }
+    .None
+}
+
+/// Parses a glyf-based TrueType font. CFF (`OTTO`) and collections (`ttcf`) are
+/// rejected so the CIDFontType2 path never points at outlines it cannot carry.
+@overflow(wrap)
+pub fn parse_font(bytes: [u8]) -> FontInfo {
+    let none = no_font()
+    if bytes.len < 12u64 {
+        return none
+    }
+    let sfnt = read_u32_be(bytes, 0u64) ?? return none
+    if sfnt != 0x00010000u32 && sfnt != 0x74727565u32 {
+        return none
+    }
+    let head_pair = ttf_table(bytes, 0x68656164u32) ?? return none
+    let hhea_pair = ttf_table(bytes, 0x68686561u32) ?? return none
+    let maxp_pair = ttf_table(bytes, 0x6d617870u32) ?? return none
+    let hmtx_pair = ttf_table(bytes, 0x686d7478u32) ?? return none
+    let cmap_pair = ttf_table(bytes, 0x636d6170u32) ?? return none
+
+    let head = head_pair.0.to_u64()
+    let upem = read_u16_be(bytes, head + 18u64) ?? return none
+    if upem == 0u16 {
+        return none
+    }
+    let x_min = read_i16_be(bytes, head + 36u64) ?? 0i16
+    let y_min = read_i16_be(bytes, head + 38u64) ?? 0i16
+    let x_max = read_i16_be(bytes, head + 40u64) ?? 0i16
+    let y_max = read_i16_be(bytes, head + 42u64) ?? 0i16
+
+    let hhea = hhea_pair.0.to_u64()
+    let ascent = read_i16_be(bytes, hhea + 4u64) ?? 0i16
+    let descent = read_i16_be(bytes, hhea + 6u64) ?? 0i16
+    let num_h_metrics = read_u16_be(bytes, hhea + 34u64) ?? return none
+    if num_h_metrics == 0u16 {
+        return none
+    }
+    let maxp = maxp_pair.0.to_u64()
+    let num_glyphs = read_u16_be(bytes, maxp + 4u64) ?? 0u16
+    if num_glyphs == 0u16 {
+        return none
+    }
+
+    let italic_angle: f32 = 0.0
+    match ttf_table(bytes, 0x706f7374u32) {
+        .Some(post_pair) => {
+            let angle = read_u32_be(bytes, post_pair.0.to_u64() + 4u64) ?? 0u32
+            italic_angle = angle.to_i32().to_f32() / 65536.0
+        },
+        .None => (),
+    }
+
+    let mut_cap_height: i16 = -1i16
+    match ttf_table(bytes, 0x4f532f32u32) {
+        .Some(os2_pair) => {
+            let os2 = os2_pair.0.to_u64()
+            if os2_pair.1.to_u64() >= 90u64 {
+                let version = read_u16_be(bytes, os2) ?? 0u16
+                if version >= 2u16 {
+                    let value = read_i16_be(bytes, os2 + 88u64) ?? -1i16
+                    if value > 0i16 {
+                        mut_cap_height = value
+                    }
+                }
+            }
+        },
+        .None => (),
+    }
+    if mut_cap_height <= 0i16 {
+        mut_cap_height = (ascent.to_i32() * 7i32 / 10i32).to_i16()
+    }
+
+    let cmap = cmap_pair.0.to_u64()
+    let cmap_count = read_u16_be(bytes, cmap + 2u64) ?? 0u16
+    let mut_offset: u32 = 0u32
+    let mut_format: u16 = 0u16
+    let best_score: u32 = 0u32
+    let ci: u64 = 0
+    while ci < cmap_count.to_u64() {
+        let record = cmap + 4u64 + ci * 8u64
+        let platform = read_u16_be(bytes, record) ?? 0u16
+        let encoding = read_u16_be(bytes, record + 2u64) ?? 0u16
+        let rel_offset = read_u32_be(bytes, record + 4u64) ?? 0u32
+        let sub = cmap + rel_offset.to_u64()
+        let format = read_u16_be(bytes, sub) ?? 0u16
+        let score: u32 = if format == 12u16 && platform == 3u16 {
+            10u32
+        } else if format == 12u16 && platform == 0u16 {
+            9u32
+        } else if format == 4u16 && platform == 3u16 && encoding == 1u16 {
+            8u32
+        } else if format == 4u16 && platform == 0u16 {
+            6u32
+        } else {
+            0u32
+        }
+        if score > best_score && sub + 16u64 <= bytes.len {
+            best_score = score
+            mut_offset = sub.to_u32()
+            mut_format = format
+        }
+        ci += 1u64
+    }
+    if mut_format == 0u16 {
+        return none
+    }
+
+    FontInfo {
+        valid: true,
+        upem,
+        x_min,
+        y_min,
+        x_max,
+        y_max,
+        ascent,
+        descent,
+        italic_angle,
+        cap_height: mut_cap_height,
+        num_glyphs,
+        num_h_metrics,
+        cmap_offset: mut_offset,
+        cmap_format: mut_format,
+        hmtx_offset: hmtx_pair.0,
+    }
+}
+
+pub fn glyph_id(bytes: [u8], font: FontInfo, cp: u32) -> u32 {
+    if !font.valid {
+        return 0u32
+    }
+    let sub = font.cmap_offset.to_u64()
+    if font.cmap_format == 12u16 {
+        if sub + 16u64 > bytes.len {
+            return 0u32
+        }
+        let groups = read_u32_be(bytes, sub + 12u64) ?? 0u32
+        let lo: u64 = 0
+        let hi: u64 = groups.to_u64()
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2u64
+            let base = sub + 16u64 + mid * 12u64
+            let start = read_u32_be(bytes, base) ?? return 0u32
+            let end = read_u32_be(bytes, base + 4u64) ?? return 0u32
+            if cp.to_u64() < start.to_u64() {
+                hi = mid
+            } else if cp.to_u64() > end.to_u64() {
+                lo = mid + 1u64
+            } else {
+                let start_gid = read_u32_be(bytes, base + 8u64) ?? return 0u32
+                return start_gid + (cp - start)
+            }
+        }
+        return 0u32
+    }
+    if cp > 0xffffu32 {
+        return 0u32
+    }
+    if sub + 16u64 > bytes.len {
+        return 0u32
+    }
+    let seg_count_x2 = read_u16_be(bytes, sub + 6u64) ?? 0u16
+    let seg_count: u64 = seg_count_x2.to_u64() / 2u64
+    if seg_count == 0u64 {
+        return 0u32
+    }
+    let end_base = sub + 14u64
+    let start_base = end_base + seg_count * 2u64 + 2u64
+    let delta_base = start_base + seg_count * 2u64
+    let range_base = delta_base + seg_count * 2u64
+    if range_base + seg_count * 2u64 > bytes.len {
+        return 0u32
+    }
+    let lo: u64 = 0
+    let hi: u64 = seg_count
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2u64
+        let end = read_u16_be(bytes, end_base + mid * 2u64) ?? return 0u32
+        if cp > end.to_u32() {
+            lo = mid + 1u64
+        } else {
+            hi = mid
+        }
+    }
+    if lo >= seg_count {
+        return 0u32
+    }
+    let start = read_u16_be(bytes, start_base + lo * 2u64) ?? return 0u32
+    if cp < start.to_u32() {
+        return 0u32
+    }
+    let delta = read_u16_be(bytes, delta_base + lo * 2u64) ?? 0u16
+    let range_offset = read_u16_be(bytes, range_base + lo * 2u64) ?? 0u16
+    if range_offset == 0u16 {
+        return (cp + delta.to_u32()) & 0xffffu32
+    }
+    let glyph_pos = range_base
+        + lo * 2u64
+        + range_offset.to_u64()
+        + (cp - start.to_u32()).to_u64() * 2u64
+    let glyph = read_u16_be(bytes, glyph_pos) ?? 0u16
+    if glyph == 0u16 {
+        return 0u32
+    }
+    (glyph.to_u32() + delta.to_u32()) & 0xffffu32
+}
+
+pub fn advance_width(bytes: [u8], font: FontInfo, glyph: u32) -> u32 {
+    if !font.valid {
+        return 0u32
+    }
+    if glyph >= font.num_glyphs.to_u32() {
+        return 0u32
+    }
+    let count = font.num_h_metrics.to_u32()
+    if count == 0u32 {
+        return 0u32
+    }
+    let index = if glyph < count { glyph } else { count - 1u32 }
+    let off = font.hmtx_offset.to_u64() + index.to_u64() * 4u64
+    match read_u16_be(bytes, off) {
+        .Some(value) => value.to_u32(),
+        .None => 0u32,
+    }
+}
+
+/// Glyph id used to draw `cp`, falling back to `?` when the font has no glyph.
+pub fn display_cid(bytes: [u8], font: FontInfo, cp: u32) -> u16 {
+    let gid = glyph_id(bytes, font, cp)
+    if gid != 0u32 && gid <= 0xffffu32 {
+        return gid.to_u16()
+    }
+    let fallback = glyph_id(bytes, font, 63u32)
+    if fallback != 0u32 && fallback <= 0xffffu32 {
+        return fallback.to_u16()
+    }
+    0u16
+}
+
+/// Advance of `cp` in font units, using the substitute glyph for missing code points.
+pub fn display_advance(bytes: [u8], font: FontInfo, cp: u32) -> u32 {
+    advance_width(bytes, font, display_cid(bytes, font, cp).to_u32())
+}
+
+/// PostScript name from the font's `name` table, sanitized for use as a PDF name.
+pub fn font_pdf_name(bytes: [u8]) -> str {
+    match ttf_table(bytes, 0x6e616d65u32) {
+        .Some(pair) => {
+            let base = pair.0.to_u64()
+            let count = read_u16_be(bytes, base + 2u64) ?? 0u16
+            let storage = base + (read_u16_be(bytes, base + 4u64) ?? 0u16).to_u64()
+            let ids: [u16; 3] = [6u16, 4u16, 1u16]
+            let platforms: [u16; 2] = [3u16, 1u16]
+            for want in ids {
+                for platform in platforms {
+                    let found = name_string(bytes, base, storage, count, want, platform)
+                    if found.len() > 0 {
+                        return found
+                    }
+                }
+            }
+        },
+        .None => (),
+    }
+    "YohakuUnicode"
+}
+
+priv fn name_string(
+    bytes: [u8],
+    base: u64,
+    storage: u64,
+    count: u16,
+    want_id: u16,
+    platform: u16,
+) -> str {
+    let i: u64 = 0
+    while i < count.to_u64() {
+        let rec = base + 6u64 + i * 12u64
+        let platform_id = read_u16_be(bytes, rec) ?? 0u16
+        let name_id = read_u16_be(bytes, rec + 6u64) ?? 0u16
+        if platform_id == platform && name_id == want_id {
+            let length = read_u16_be(bytes, rec + 8u64) ?? 0u16
+            let offset = read_u16_be(bytes, rec + 10u64) ?? 0u16
+            let start = storage + offset.to_u64()
+            let end = start + length.to_u64()
+            if end <= bytes.len {
+                return sanitize_name(bytes[start..end], platform == 3u16)
+            }
+        }
+        i += 1u64
+    }
+    ""
+}
+
+priv fn sanitize_name(raw: [u8], utf16: bool) -> str {
+    let out: str = ""
+    let i: u64 = 0
+    while i < raw.len && out.len() < 40u64 {
+        let cp: u32 = if utf16 {
+            if i + 1u64 >= raw.len {
+                break
+            }
+            (raw[i].to_u32() << 8u32) | raw[i + 1u64].to_u32()
+        } else {
+            raw[i].to_u32()
+        }
+        let keep = (cp >= 48u32 && cp <= 57u32)
+            || (cp >= 65u32 && cp <= 90u32)
+            || (cp >= 97u32 && cp <= 122u32)
+            || cp == 45u32
+            || cp == 95u32
+            || cp == 43u32
+            || cp == 46u32
+        if keep {
+            out.push_char(std.text.Char(cp))
+        } else if out.len() > 0 && out.byte(out.len() - 1u64) != 45u8 {
+            out.push_char(std.text.Char(45u32))
+        }
+        i += if utf16 { 2u64 } else { 1u64 }
+    }
+    let trimmed = out.trim()
+    if trimmed.len() > 0 && trimmed.byte(trimmed.len() - 1u64) == 45u8 {
+        trimmed[0u64..trimmed.len() - 1u64].clone()
+    } else {
+        trimmed.clone()
+    }
+}

@@ -1,6 +1,12 @@
 /// Builds a minimal image-only PDF from concatenated PNG and JPEG buffers.
 namespace image_pdf_core;
 
+// Color space codes for an embedded image XObject.
+priv const COLOR_RGB: u8 = 0u8
+priv const COLOR_GRAY: u8 = 1u8
+priv const COLOR_CMYK: u8 = 2u8
+priv const COLOR_CMYK_ADOBE: u8 = 3u8
+
 @derive(Copy)
 priv struct PageMeta {
     start: u64
@@ -9,6 +15,70 @@ priv struct PageMeta {
     width: u32
     height: u32
     has_alpha: bool
+    color_space: u8
+}
+
+/// True when the JPEG carries an Adobe APP14 segment before its frame header.
+/// Adobe writes four-component JPEGs with inverted ink values, which the PDF
+/// reader must undo with `/Decode [1 0 1 0 1 0 1 0]`.
+priv fn jpeg_has_adobe_segment(bytes: [u8]) -> bool {
+    let at: u64 = 2u64
+
+    while at + 4u64 <= bytes.len {
+        if bytes[at] != 0xffu8 {
+            return false
+        }
+        let marker = bytes[at + 1u64].to_u32()
+
+        if marker == 0xffu32 {
+            at += 1u64
+            continue
+        }
+        if marker == 0x01u32 || (marker >= 0xd0u32 && marker <= 0xd7u32) {
+            at += 2u64
+            continue
+        }
+        if marker == 0xd8u32 {
+            at += 2u64
+            continue
+        }
+        if marker == 0xd9u32 || marker == 0xdau32 {
+            return false
+        }
+        if marker >= 0xc0u32 && marker <= 0xcfu32 && marker != 0xc4u32 && marker != 0xc8u32
+            && marker != 0xccu32 {
+            return false
+        }
+
+        let length = std.bytes.load_u16_be(bytes, at + 2u64).to_u32()
+        if length < 2u32 {
+            return false
+        }
+        if marker == 0xeeu32 && length >= 7u32 {
+            let payload = at + 4u64
+            if payload + 5u64 <= bytes.len
+                && std.bytes.eq(bytes[payload..payload + 5u64], b"Adobe") {
+                return true
+            }
+        }
+
+        at += 2u64 + length.to_u64()
+    }
+
+    false
+}
+
+priv fn jpeg_color_space(bytes: [u8], channels: u8) -> u8 {
+    if channels == 1u8 {
+        return COLOR_GRAY
+    }
+    if channels == 4u8 {
+        if jpeg_has_adobe_segment(bytes) {
+            return COLOR_CMYK_ADOBE
+        }
+        return COLOR_CMYK
+    }
+    COLOR_RGB
 }
 
 priv fn image_caps() -> image.Caps {
@@ -44,6 +114,7 @@ priv fn inspect_page(data: [u8], start: u64, len: u64, format: u8) -> PageMeta f
             width: header.w,
             height: header.h,
             has_alpha: header.has_alpha,
+            color_space: COLOR_RGB,
         }
     } else if format == 1 {
         let header = try {
@@ -62,7 +133,15 @@ priv fn inspect_page(data: [u8], start: u64, len: u64, format: u8) -> PageMeta f
             fail .NoPixels
         }
 
-        PageMeta { start, len, format, width: header.w, height: header.h, has_alpha: false }
+        PageMeta {
+            start,
+            len,
+            format,
+            width: header.w,
+            height: header.h,
+            has_alpha: false,
+            color_space: jpeg_color_space(bytes, header.channels),
+        }
     } else {
         fail .UnsupportedFormat
     }
@@ -123,7 +202,17 @@ priv fn write_image_object(
     out.push_u64(page.width.to_u64())
     out.push_str(" /Height ")
     out.push_u64(page.height.to_u64())
-    out.push_str(" /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /")
+    if page.color_space == COLOR_GRAY {
+        out.push_str(" /ColorSpace /DeviceGray")
+    } else if page.color_space == COLOR_CMYK {
+        out.push_str(" /ColorSpace /DeviceCMYK")
+    } else if page.color_space == COLOR_CMYK_ADOBE {
+        out.push_str(" /ColorSpace /DeviceCMYK /Decode [1 0 1 0 1 0 1 0]")
+    } else {
+        out.push_str(" /ColorSpace /DeviceRGB")
+    }
+
+    out.push_str(" /BitsPerComponent 8 /Filter /")
     out.push_str(filter)
     out.push_str(" /Length ")
     out.push_u64(bytes.len())

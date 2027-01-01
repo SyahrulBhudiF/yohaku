@@ -43,6 +43,77 @@ test "decodes packbits runs" {
     assert out[5] == 9u8
 }
 
+priv fn push_be16(mut out: Vec<u8>, value: u16) {
+    out.push((value >> 8u16).to_u8())
+    out.push((value & 0xffu16).to_u8())
+}
+
+priv fn push_be32(mut out: Vec<u8>, value: u32) {
+    out.push((value >> 24u32).to_u8())
+    out.push(((value >> 16u32) & 0xffu32).to_u8())
+    out.push(((value >> 8u32) & 0xffu32).to_u8())
+    out.push((value & 0xffu32).to_u8())
+}
+
+priv fn push_entry(mut out: Vec<u8>, tag: u16, typ: u16, count: u32, value: u32) {
+    push_be16(mut out, tag)
+    push_be16(mut out, typ)
+    push_be32(mut out, count)
+    push_be32(mut out, value)
+}
+
+/// An inline SHORT sits left-justified in the four-byte value field.
+priv fn inline_short(value: u16) -> u32 {
+    value.to_u32() << 16u32
+}
+
+test "decodes big-endian 16-bit rgb tiff" {
+    let out: Vec<u8> = Vec.with_capacity(152u64)
+    out.push(0x4du8)
+    out.push(0x4du8)
+    push_be16(mut out, 42u16)
+    push_be32(mut out, 8u32)
+    push_be16(mut out, 10u16)
+    push_entry(mut out, 256u16, 4u16, 1u32, 2u32)
+    push_entry(mut out, 257u16, 4u16, 1u32, 1u32)
+    push_entry(mut out, 258u16, 3u16, 3u32, 134u32)
+    push_entry(mut out, 259u16, 3u16, 1u32, inline_short(1u16))
+    push_entry(mut out, 262u16, 3u16, 1u32, inline_short(2u16))
+    push_entry(mut out, 273u16, 4u16, 1u32, 140u32)
+    push_entry(mut out, 277u16, 3u16, 1u32, inline_short(3u16))
+    push_entry(mut out, 278u16, 4u16, 1u32, 1u32)
+    push_entry(mut out, 279u16, 4u16, 1u32, 12u32)
+    push_entry(mut out, 284u16, 3u16, 1u32, inline_short(1u16))
+    push_be32(mut out, 0u32)
+    push_be16(mut out, 16u16)
+    push_be16(mut out, 16u16)
+    push_be16(mut out, 16u16)
+    push_be16(mut out, 0x1234u16)
+    push_be16(mut out, 0x5678u16)
+    push_be16(mut out, 0x9abcu16)
+    push_be16(mut out, 0xff00u16)
+    push_be16(mut out, 0x00ffu16)
+    push_be16(mut out, 0x8000u16)
+
+    let tags = parse_tags(out.view_of())?
+    assert tags.width == 2u64
+    assert tags.height == 1u64
+    assert tags.samples == 3u64
+
+    let decoded: Vec<u8> = Vec.filled(8u64, 0u8)
+    let dst = decoded.slice_mut(0u64, 8u64)
+    let written = decode_tiff(out.view_of(), mut dst)?
+    assert written == 8u64
+    assert dst[0] == 0x12u8
+    assert dst[1] == 0x56u8
+    assert dst[2] == 0x9au8
+    assert dst[3] == 0xffu8
+    assert dst[4] == 0xffu8
+    assert dst[5] == 0x00u8
+    assert dst[6] == 0x80u8
+    assert dst[7] == 0xffu8
+}
+
 test "rejects invalid tiff data" {
     assert (try parse_tags(b"not a tiff")).err() is .Some(Error.InvalidTiff)
     let out: [u8; 4] = [0u8; 4]

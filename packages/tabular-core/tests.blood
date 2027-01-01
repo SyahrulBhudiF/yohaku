@@ -76,3 +76,33 @@ test "xlsx reader keeps newlines and quoted csv output" {
 
     assert csv == "name,note\nAda,\"line1\nline2\""
 }
+
+priv fn read_sheet_xml(xlsx: [u8]) -> Vec<u8> fails { Error } {
+    let archive = try {
+        zip.Archive.from_bytes(xlsx)?
+    } catch {
+        _ => fail .InvalidWorkbook,
+    }
+    let opts = zip.Options.default()
+    let bytes = try {
+        zip.Archive.bytes(archive, "xl/worksheets/sheet1.xml", opts)?
+    } catch {
+        _ => fail .InvalidWorkbook,
+    }
+    bytes
+}
+
+test "wide characters widen xlsx columns by display width" {
+    let ascii = csv_to_xlsx(b"a\nabcdef\n", b"Sheet")?
+    let ascii_xml = text(read_sheet_xml(ascii.view_of())?.view_of())
+    assert ascii_xml.contains("width=\"12.832031\"")
+
+    let wide_csv = std.bytes.of_str("a\n東京都渋谷区\n")
+    let wide = csv_to_xlsx(wide_csv.view_of(), b"Sheet")?
+    let wide_xml = text(read_sheet_xml(wide.view_of())?.view_of())
+    assert wide_xml.contains("width=\"14.832031\"")
+
+    // The same character count in CJK text must not keep the default width.
+    let wide_book = parse_workbook(wide.view_of())?
+    assert text(wide_book.sheet_csv(0u64).view_of()) == "a\n東京都渋谷区"
+}

@@ -5,6 +5,7 @@ import { beforeAll } from "vitest"
 import { processImagesToPdf, type ImagePdfRetained } from "@/features/image-tools/image-to-pdf"
 import type { ImagePdfFileEntry } from "@/features/image-tools/store"
 import { encodeJpeg } from "@/libs/utils/image-codec/encode"
+import { build_pdf } from "@/libs/wasm/image-pdf-core/image_pdf_core.js"
 import { initImageCodecs, makePng } from "../../support/image-codecs"
 import { initImagePdf } from "../../support/image-pdf"
 
@@ -142,6 +143,36 @@ describe("processImagesToPdf", () => {
     assert.strictEqual(document.getPageCount(), 1)
     assert.strictEqual(indexOfBytes(pdf, jpeg), -1)
     assert.isAtLeast(indexOfBytes(pdf, new TextEncoder().encode("/DCTDecode")), 0)
+  })
+
+  it("declares grayscale and Adobe CMYK JPEG colour spaces in the core", () => {
+    // 16x12 frames: one luminance-only JPEG and one four-component JPEG from
+    // ImageMagick, which writes the Adobe APP14 segment that marks CMYK as inverted.
+    const gray = Uint8Array.from(
+      Buffer.from(
+        "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAUDBAQEAwUEBAQFBQUGBwwIBwcHBw8LCwkMEQ8SEhEPERETFhwXExQaFRERGCEYGh0dHx8fExciJCIeJBweHx7/wAALCAAMABABAREA/8QAFgABAQEAAAAAAAAAAAAAAAAAAAcI/8QAGxAAAQQDAAAAAAAAAAAAAAAAAAUWF1RkorH/2gAIAQEAAD8AmkK4mohXE1N9NRFrcDURa3D/2Q==",
+        "base64",
+      ),
+    )
+    const cmyk = Uint8Array.from(
+      Buffer.from(
+        "/9j/7gAOQWRvYmUAZAAAAAAC/9sAQwAFAwQEBAMFBAQEBQUFBgcMCAcHBwcPCwsJDBEPEhIRDxERExYcFxMUGhURERghGBodHR8fHxMXIiQiHiQcHh8e/9sAQwEFBQUHBgcOCAgOHhQRFB4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4e/8AAFAgADAAQBAEiAAIRAQMRAQQiAP/EABYAAQEBAAAAAAAAAAAAAAAAAAACB//EABQQAQAAAAAAAAAAAAAAAAAAAAD/xAAVAQEBAAAAAAAAAAAAAAAAAAAHCP/EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAOBAEAAhEDEQQAAD8AoAoJsbmA/9k=",
+        "base64",
+      ),
+    )
+
+    const grayPdf = Buffer.from(build_pdf([{ data: gray, format: "jpeg" }], "fit")).toString(
+      "latin1",
+    )
+    const cmykPdf = Buffer.from(build_pdf([{ data: cmyk, format: "jpeg" }], "fit")).toString(
+      "latin1",
+    )
+
+    assert.include(grayPdf, "/ColorSpace /DeviceGray")
+    assert.include(grayPdf, "/Filter /DCTDecode")
+    assert.notInclude(grayPdf, "/Decode [")
+    assert.include(cmykPdf, "/ColorSpace /DeviceCMYK")
+    assert.include(cmykPdf, "/Decode [1 0 1 0 1 0 1 0]")
   })
 
   it("embeds a transparent PNG", async () => {

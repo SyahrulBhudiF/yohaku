@@ -8,5 +8,5 @@ Package {
     caps: []
     test_caps: []
     deps: [Dep { name: "zip", source: .Blood }, Dep { name: "xml", source: .Blood }]
-    ffi: Ffi { symbols: ["convert_xlsx_to_pdf", "xlsx_pdf_root"] }
+    ffi: Ffi { symbols: ["convert_xlsx_to_pdf", "convert_xlsx_to_pdf_with_font", "xlsx_pdf_root"] }
 }

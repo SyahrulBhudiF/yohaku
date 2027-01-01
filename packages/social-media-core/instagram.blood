@@ -7,8 +7,24 @@ priv fn instagram_error(message: str) -> str {
 }
 
 priv fn plain_json_string_after(html: str, key: str, start: u64) -> Option<str> {
-    let key_position = find_from_opt(html, key, start)?
-    embedded_string(html, key_position + key.len())
+    let from = start
+    loop {
+        let key_position = match find_from_opt(html, key, from) {
+            .Some(value) => value,
+            .None => return .None,
+        }
+        if json_key_boundary(html, key_position) {
+            match embedded_string(html, key_position + key.len()) {
+                .Some(value) => return .Some(value),
+                .None => {},
+            }
+        }
+        from = key_position + 1u64
+        if from >= html.len() {
+            return .None
+        }
+    }
+    .None
 }
 
 priv fn json_number_after(html: str, key: str, start: u64) -> Option<u64> {
@@ -65,25 +81,27 @@ priv fn instagram_video_url(html: str) -> Option<str> {
         .Some(pair) => return .Some(pair.1),
         .None => {},
     }
-    match meta_content(html, "og:video") {
-        .Some(value) => {
-            let decoded = decode_entities(value)
-            if decoded.starts_with("https://") {
-                return .Some(decoded)
-            }
-        },
-        .None => {},
-    }
-    match meta_content(html, "og:video:secure_url") {
-        .Some(value) => {
-            let decoded = decode_entities(value)
-            if decoded.starts_with("https://") {
-                return .Some(decoded)
-            }
-        },
+    match meta_video_url(html) {
+        .Some(value) => return .Some(value),
         .None => {},
     }
     video_tag_source(html)
+}
+
+priv fn meta_video_url(html: str) -> Option<str> {
+    let properties: [str; 3] = ["og:video", "og:video:url", "og:video:secure_url"]
+    for property in properties {
+        match meta_content(html, property) {
+            .Some(value) => {
+                let decoded = decode_entities(value)
+                if decoded.starts_with("https://") {
+                    return .Some(decoded)
+                }
+            },
+            .None => {},
+        }
+    }
+    .None
 }
 
 priv fn instagram_shortcode(final_url: str) -> Option<str> {

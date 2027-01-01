@@ -457,6 +457,12 @@ pub struct DocumentSection {
     pub footer_distance: f32
     pub columns: u32
     pub column_gap: f32
+    /// Explicit column widths from `<w:cols><w:col w:w="..."/>`. Empty means equal columns.
+    pub column_widths: Vec<f32>
+    /// Per-column trailing gaps from `<w:col w:space="..."/>`. Empty falls back to `column_gap`.
+    pub column_gaps: Vec<f32>
+    /// 0 = next page, 1 = continuous (starts on the previous section's page when the page setup matches).
+    pub section_type: u8
     pub blocks: Vec<Block>
     pub headers: Vec<Block>
     pub footers: Vec<Block>
@@ -474,6 +480,9 @@ pub struct Doc {
     pub default_tab_stop: f32
     pub columns: u32
     pub column_gap: f32
+    pub column_widths: Vec<f32>
+    pub column_gaps: Vec<f32>
+    pub section_type: u8
     pub blocks: Vec<Block>
     pub headers: Vec<Block>
     pub footers: Vec<Block>
@@ -499,6 +508,9 @@ pub fn Doc.new() -> Doc {
         default_tab_stop: 36.0,
         columns: 1u32,
         column_gap: 36.0,
+        column_widths: [],
+        column_gaps: [],
+        section_type: 0u8,
         blocks: [],
         headers: [],
         footers: [],

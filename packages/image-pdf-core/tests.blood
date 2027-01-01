@@ -94,3 +94,34 @@ test "rejects truncated, trailing, and unsupported inputs" {
     assert (try build_pdf(junk, junk_lengths, bad_formats, b"fit")).err()
         is .Some(Error.UnsupportedFormat)
 }
+
+test "selects the jpeg colour space from the frame header" {
+    let gray_frame = [0xffu8, 0xd8, 0xff, 0xc0, 0x00, 0x0b, 8, 0, 12, 0, 16, 1, 1, 0x22, 0, 0xff, 0xd9]
+    assert jpeg_color_space(gray_frame, 1u8) == COLOR_GRAY
+    assert jpeg_color_space(gray_frame, 3u8) == COLOR_RGB
+    assert jpeg_color_space(gray_frame, 4u8) == COLOR_CMYK
+
+    // Adobe writes four-component JPEGs inverted, hence the decode inversion.
+    let adobe_frame = [
+        0xffu8, 0xd8,
+        0xff, 0xee, 0x00, 0x0e, 65, 100, 111, 98, 101, 0, 100, 0, 0, 0, 0, 2,
+        0xff, 0xc0, 0x00, 0x14, 8, 0, 12, 0, 16, 4,
+    ]
+    assert jpeg_color_space(adobe_frame, 4u8) == COLOR_CMYK_ADOBE
+    assert jpeg_color_space(adobe_frame, 1u8) == COLOR_GRAY
+
+    // A malformed segment must not claim an Adobe CMYK image.
+    let broken = [0xffu8, 0xd8, 0xff, 0xee, 0x00, 0x02, 0xff, 0xd9]
+    assert jpeg_color_space(broken, 4u8) == COLOR_CMYK
+    assert jpeg_color_space(b"", 4u8) == COLOR_CMYK
+}
+
+test "declares the jpeg colour space in the image object" {
+    let jpeg = make_jpeg(8, 6)
+    let lengths: [u32; 1] = [jpeg.len().to_u32()]
+    let formats: [u8; 1] = [1u8]
+    let pdf = build_pdf(jpeg.view_of(), lengths, formats, b"fit")?
+
+    assert contains(pdf.view_of(), b"/ColorSpace /DeviceRGB")
+    assert !contains(pdf.view_of(), b"/Decode")
+}

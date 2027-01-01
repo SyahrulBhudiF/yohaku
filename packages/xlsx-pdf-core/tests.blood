@@ -89,3 +89,190 @@ test "preserves the top left value of vertical and rectangular merges" {
     assert sheet.cell(1, 2) == ""
     assert sheet.cell(1, 3) == "6"
 }
+
+priv fn push_zeros(mut out: std.bytes.Bytes, count: u64) {
+    let i: u64 = 0
+    while i < count {
+        out.push_byte(0u8)
+        i += 1u64
+    }
+}
+
+priv fn push_record(mut out: std.bytes.Bytes, tag: u32, offset: u32, length: u32) {
+    out.push_u32_be(tag)
+    out.push_u32_be(0u32)
+    out.push_u32_be(offset)
+    out.push_u32_be(length)
+}
+
+/// Minimal glyf TrueType font: two glyphs, and a format 4 cmap that maps
+/// U+0416 to glyph 1 so text outside Windows-1252 has a glyph to select.
+priv fn tiny_font() -> Vec<u8> {
+    let out = std.bytes.Bytes.with_capacity(300u64)
+    out.push_u32_be(0x00010000u32)
+    out.push_u16_be(5u16)
+    out.push_u16_be(64u16)
+    out.push_u16_be(2u16)
+    out.push_u16_be(6u16)
+    push_record(mut out, 0x68656164u32, 92u32, 54u32)
+    push_record(mut out, 0x68686561u32, 146u32, 36u32)
+    push_record(mut out, 0x6d617870u32, 182u32, 32u32)
+    push_record(mut out, 0x686d7478u32, 214u32, 8u32)
+    push_record(mut out, 0x636d6170u32, 222u32, 44u32)
+    // head
+    out.push_u32_be(0x00010000u32)
+    out.push_u32_be(0u32)
+    out.push_u32_be(0u32)
+    out.push_u32_be(0x5f0f3cf5u32)
+    out.push_u16_be(0u16)
+    out.push_u16_be(1000u16)
+    push_zeros(mut out, 16u64)
+    out.push_u16_be(50u16)
+    out.push_u16_be(0u16)
+    out.push_u16_be(900u16)
+    out.push_u16_be(700u16)
+    out.push_u16_be(0u16)
+    out.push_u16_be(8u16)
+    out.push_u16_be(2u16)
+    out.push_u16_be(0u16)
+    out.push_u16_be(0u16)
+    // hhea
+    out.push_u32_be(0x00010000u32)
+    out.push_u16_be(800u16)
+    out.push_u16_be(65336u16)
+    out.push_u16_be(0u16)
+    out.push_u16_be(700u16)
+    out.push_u16_be(0u16)
+    out.push_u16_be(0u16)
+    out.push_u16_be(0u16)
+    out.push_u16_be(1u16)
+    out.push_u16_be(0u16)
+    out.push_u16_be(0u16)
+    push_zeros(mut out, 8u64)
+    out.push_u16_be(0u16)
+    out.push_u16_be(2u16)
+    // maxp
+    out.push_u32_be(0x00010000u32)
+    out.push_u16_be(2u16)
+    push_zeros(mut out, 26u64)
+    // hmtx: .notdef 500 units, glyph 1 700 units
+    out.push_u16_be(500u16)
+    out.push_u16_be(0u16)
+    out.push_u16_be(700u16)
+    out.push_u16_be(0u16)
+    // cmap
+    out.push_u16_be(0u16)
+    out.push_u16_be(1u16)
+    out.push_u16_be(3u16)
+    out.push_u16_be(1u16)
+    out.push_u32_be(12u32)
+    out.push_u16_be(4u16)
+    out.push_u16_be(32u16)
+    out.push_u16_be(0u16)
+    out.push_u16_be(4u16)
+    out.push_u16_be(0u16)
+    out.push_u16_be(0u16)
+    out.push_u16_be(0u16)
+    out.push_u16_be(0x0416u16)
+    out.push_u16_be(0xffffu16)
+    out.push_u16_be(0u16)
+    out.push_u16_be(0x0416u16)
+    out.push_u16_be(0xffffu16)
+    out.push_u16_be(64491u16)
+    out.push_u16_be(1u16)
+    out.push_u16_be(0u16)
+    out.push_u16_be(0u16)
+    out.into_vec()
+}
+
+test "reads the tables an embedded font needs" {
+    let bytes = tiny_font()
+    let font = parse_font(bytes.view_of())
+
+    assert font.valid
+    assert font.upem == 1000u16
+    assert font.ascent == 800i16
+    assert font.descent == (-200i16)
+    assert font.num_glyphs == 2u16
+    assert font.x_min == 50i16
+    assert glyph_id(bytes.view_of(), font, 0x0416u32) == 1u32
+    assert glyph_id(bytes.view_of(), font, 65u32) == 0u32
+    assert advance_width(bytes.view_of(), font, 1u32) == 700u32
+    assert advance_width(bytes.view_of(), font, 0u32) == 500u32
+    assert font_pdf_name(bytes.view_of()) == "YohakuUnicode"
+}
+
+test "rejects fonts the identity-h path cannot carry" {
+    let cff = [0u8, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    assert !parse_font(cff).valid
+    assert !parse_font(b"not a font at all").valid
+    assert !parse_font(b"").valid
+}
+
+test "measures identity-h strings with real advances and truncates" {
+    let bytes = tiny_font()
+    let font = parse_font(bytes.view_of())
+
+    let wide = std.bytes.Bytes.with_capacity(16u64)
+    push_cid_string(mut wide, "ЖЖ", font, bytes.view_of(), 100.0, 10.0)
+    assert std.bytes.eq(wide.view_of(), b"<00010001>")
+
+    let narrow = std.bytes.Bytes.with_capacity(16u64)
+    push_cid_string(mut narrow, "ЖЖ", font, bytes.view_of(), 10.0, 10.0)
+    assert std.bytes.eq(narrow.view_of(), b"<00000000>")
+
+    assert needs_unicode("Café", font, bytes.view_of()) == false
+    assert needs_unicode("Ж", font, bytes.view_of())
+    assert needs_unicode("Ж", no_font(), b"") == false
+}
+
+priv fn make_unicode_xlsx() -> Vec<u8> fails { zip.Error } {
+    let workbook = "<?xml version=\"1.0\"?><workbook xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><sheets><sheet name=\"Sales\" sheetId=\"1\" r:id=\"rId1\"/></sheets></workbook>"
+    let rels = "<?xml version=\"1.0\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/sheet1.xml\"/></Relationships>"
+    let shared = "<?xml version=\"1.0\"?><sst xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><si><t>Name</t></si><si><t>Журнал</t></si><si><t>Plain</t></si></sst>"
+    let sheet = "<?xml version=\"1.0\"?><worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetData><row r=\"1\"><c r=\"A1\" t=\"s\"><v>0</v></c></row><row r=\"2\"><c r=\"A2\" t=\"s\"><v>1</v></c><c r=\"B2\" t=\"s\"><v>2</v></c></row></sheetData></worksheet>"
+    let archive = zip.Archive.new()
+
+    archive.put("xl/workbook.xml", workbook, .Deflated)?
+    archive.put("xl/_rels/workbook.xml.rels", rels, .Deflated)?
+    archive.put("xl/sharedStrings.xml", shared, .Deflated)?
+    archive.put("xl/worksheets/sheet1.xml", sheet, .Deflated)?
+
+    zip.Archive.to_bytes(archive)
+}
+
+priv fn has(pdf: Vec<u8>, needle: [u8]) -> bool {
+    let slice: [u8] = pdf.view_of()
+    std.bytes.find(slice, 0u64, slice.len, needle) < slice.len
+}
+
+test "embeds the identity-h font only when text needs it" {
+    let font_bytes = tiny_font()
+    let workbook = make_unicode_xlsx() ?? []
+    let slice: [u8] = font_bytes.view_of()
+
+    let plain = convert(workbook, b"a4", b"landscape")?
+    assert std.bytes.eq(plain.view_of()[0..4], b"%PDF")
+    assert !has(plain, b"/Type0")
+
+    let unicode = convert_with_font(workbook, b"a4", b"landscape", slice)?
+    assert has(unicode, b"/Type0")
+    assert has(unicode, b"/Identity-H")
+    assert has(unicode, b"/CIDFontType2")
+    assert has(unicode, b"/CIDToGIDMap /Identity")
+    assert has(unicode, b"/FontFile2 8 0 R")
+    assert has(unicode, b"/F3 5 0 R")
+    // ToUnicode maps the glyph back to U+0416, and the width table reports 700 units.
+    assert has(unicode, b"<0001> <0416>")
+    assert has(unicode, b"1 [700.0]")
+    assert unicode.len() > plain.len()
+
+    // A workbook whose text fits Windows-1252 keeps the standard Helvetica fonts.
+    let ascii = make_xlsx() ?? []
+    let ascii_font = convert_with_font(ascii, b"a4", b"landscape", slice)?
+    assert !has(ascii_font, b"/Type0")
+
+    // A font without the characters keeps the Windows-1252 fallback.
+    let missing = convert_with_font(workbook, b"a4", b"landscape", b"")?
+    assert !has(missing, b"/Type0")
+}

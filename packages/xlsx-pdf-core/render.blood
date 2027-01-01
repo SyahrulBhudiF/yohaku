@@ -1,11 +1,15 @@
 namespace xlsx_pdf_core;
 
-priv fn winansi_byte(cp: u32) -> u8 {
+/// Upper bound on glyph ids named in the embedded font width and ToUnicode tables.
+pub const MAX_UNICODE_GLYPHS: u64 = 4096
+
+/// Windows-1252 byte for `cp`, or -1 when the encoding has no such character.
+priv fn winansi_code(cp: u32) -> i32 {
     if cp <= 0x7f {
-        return cp.to_u8()
+        return cp.to_i32()
     }
     if cp >= 0xa0 && cp <= 0xff {
-        return cp.to_u8()
+        return cp.to_i32()
     }
 
     match cp {
@@ -36,8 +40,20 @@ priv fn winansi_byte(cp: u32) -> u8 {
         0x0153 => 0x9c,
         0x017e => 0x9e,
         0x0178 => 0x9f,
-        _ => '?',
+        _ => -1,
     }
+}
+
+priv fn winansi_byte(cp: u32) -> u8 {
+    let code = winansi_code(cp)
+    if code < 0 {
+        return 63u8
+    }
+    code.to_u8()
+}
+
+priv fn winansi_supported(cp: u32) -> bool {
+    winansi_code(cp) >= 0
 }
 
 priv fn push_pdf_string(mut out: std.bytes.Bytes, text: str) {
@@ -79,6 +95,126 @@ priv fn push_fitted_string(mut content: std.bytes.Bytes, text: str, width: f32, 
     push_pdf_string(mut content, out)
 }
 
+/// True when `text` holds a character that Windows-1252 cannot encode and the
+/// optional embedded font can draw. Such text moves to the Identity-H font.
+priv fn needs_unicode(text: str, font: FontInfo, font_bytes: [u8]) -> bool {
+    if !font.valid {
+        return false
+    }
+    let bytes: [u8] = text
+    let at: u64 = 0
+    while at < bytes.len {
+        if bytes[at] < 128u8 {
+            at += 1u64
+            continue
+        }
+        break
+    }
+    if at >= bytes.len {
+        return false
+    }
+    for cp in text.chars() {
+        if !winansi_supported(cp) && glyph_id(font_bytes, font, cp) != 0u32 {
+            return true
+        }
+    }
+    false
+}
+
+priv fn push_cid_hex(mut out: std.bytes.Bytes, cid: u16) {
+    let digits: str = "0123456789ABCDEF"
+    let value = cid.to_u32()
+    out.push_byte(digits.byte((value >> 12u32).to_u64()))
+    out.push_byte(digits.byte(((value >> 8u32) & 15u32).to_u64()))
+    out.push_byte(digits.byte(((value >> 4u32) & 15u32).to_u64()))
+    out.push_byte(digits.byte((value & 15u32).to_u64()))
+}
+
+priv fn push_utf16_hex(mut out: std.bytes.Bytes, cp: u32) {
+    if cp > 0xffffu32 {
+        let value = cp - 0x10000u32
+        push_cid_hex(mut out, (0xd800u32 + (value >> 10u32)).to_u16())
+        push_cid_hex(mut out, (0xdc00u32 + (value & 0x3ffu32)).to_u16())
+    } else {
+        push_cid_hex(mut out, cp.to_u16())
+    }
+}
+
+/// Emits one Identity-H string. Glyph ids are the font's own glyph ids, so the
+/// PDF string is a run of two-byte big-endian CIDs, truncated by real advances.
+@overflow(wrap)
+priv fn push_cid_string(
+    mut content: std.bytes.Bytes,
+    text: str,
+    font: FontInfo,
+    font_bytes: [u8],
+    width: f32,
+    size: f32,
+) {
+    let scale: f32 = size / font.upem.to_f32()
+    let budget: f32 = if width > 8.0 { width - 4.0 } else { width }
+    let total: f32 = 0.0
+
+    for cp in text.chars() {
+        total += display_advance(font_bytes, font, cp).to_f32() * scale
+    }
+
+    let truncated: bool = total > budget
+    let limit: f32 = if truncated {
+        let dots: f32 = display_advance(font_bytes, font, 46u32).to_f32() * scale * 2.0
+        let room: f32 = budget - dots
+        if room < 0.0 { 0.0 } else { room }
+    } else {
+        total + 1.0
+    }
+
+    content.push_byte('<')
+    let used: f32 = 0.0
+
+    for cp in text.chars() {
+        let advance = display_advance(font_bytes, font, cp).to_f32() * scale
+        if truncated && used + advance > limit {
+            break
+        }
+        used += advance
+        push_cid_hex(mut content, display_cid(font_bytes, font, cp))
+    }
+
+    if truncated {
+        let dot = display_cid(font_bytes, font, 46u32)
+        push_cid_hex(mut content, dot)
+        push_cid_hex(mut content, dot)
+    }
+
+    content.push_byte('>')
+}
+
+/// Records the glyph ids and code points that the Identity-H font will show so
+/// the PDF can carry accurate widths and a ToUnicode map.
+priv fn record_usage(mut table: Vec<u32>, text: str, font: FontInfo, font_bytes: [u8]) {
+    if !needs_unicode(text, font, font_bytes) {
+        return
+    }
+
+    for cp in text.chars() {
+        if cp == 0u32 || cp > 0x10ffffu32 {
+            continue
+        }
+        let cid = display_cid(font_bytes, font, cp)
+        if cid == 0u16 {
+            continue
+        }
+        if table.len() == 0u64 {
+            table = Vec.filled(65536u64, 0u32)
+        }
+        let index = cid.to_u64()
+        let value: u32 = cp
+        if table[index] == 0u32 {
+            table[index] = value
+        }
+    }
+}
+
 priv fn pdf_number(x: f32) -> str {
     let s: str = ""
     std.text.push_f32_shortest(mut s, x)
@@ -100,18 +236,51 @@ priv fn end_obj(mut out: std.bytes.Bytes) {
 }
 
 @overflow(wrap)
-priv fn push_text(mut content: std.bytes.Bytes, x: str, y: str, text: str, width: f32, size: f32) {
+priv fn push_text(
+    mut content: std.bytes.Bytes,
+    x: str,
+    y: str,
+    text: str,
+    width: f32,
+    size: f32,
+    font: FontInfo,
+    font_bytes: [u8],
+    base: str,
+) {
     content.push_str("1 0 0 1 ")
     content.push_str(x)
     content.push_byte(' ')
     content.push_str(y)
     content.push_str(" Tm\n")
+
+    if needs_unicode(text, font, font_bytes) {
+        content.push_str("/F3 ")
+        push_num(mut content, size)
+        content.push_str(" Tf\n")
+        push_cid_string(mut content, text, font, font_bytes, width, size)
+        content.push_str(" Tj\n")
+        content.push_str(base)
+        content.push_byte(' ')
+        push_num(mut content, size)
+        content.push_str(" Tf\n")
+        return
+    }
+
     push_fitted_string(mut content, text, width, size)
     content.push_str(" Tj\n")
 }
 
 @overflow(wrap)
-priv fn push_row(mut content: std.bytes.Bytes, sheet: SheetData, layout: SheetLayout, row: u64, y: f32) {
+priv fn push_row(
+    mut content: std.bytes.Bytes,
+    sheet: SheetData,
+    layout: SheetLayout,
+    row: u64,
+    y: f32,
+    font: FontInfo,
+    font_bytes: [u8],
+    base: str,
+) {
     let baseline = pdf_number(y)
     let col: u64 = 0
     while col < sheet.cols {
@@ -123,7 +292,17 @@ priv fn push_row(mut content: std.bytes.Bytes, sheet: SheetData, layout: SheetLa
                 let last = col + sheet.merges[index].to_u64() - 2
                 width = layout.x_offsets[last] - layout.x_offsets[col] + layout.widths[last]
             }
-            push_text(mut content, layout.x_labels[col], baseline, text, width, layout.font_size)
+            push_text(
+                mut content,
+                layout.x_labels[col],
+                baseline,
+                text,
+                width,
+                layout.font_size,
+                font,
+                font_bytes,
+                base,
+            )
         }
         col += 1
     }
@@ -137,6 +316,8 @@ priv fn render_page_content(
     start: u64,
     end: u64,
     format: PageFormat,
+    font: FontInfo,
+    font_bytes: [u8],
 ) -> std.bytes.Bytes {
     let content = std.bytes.Bytes.with_capacity(4096)
     let table_top: f32 = format.height - TABLE_OFFSET
@@ -175,14 +356,24 @@ priv fn render_page_content(
     } else {
         "${sheet.name} · continued"
     }
-    push_text(mut content, pdf_number(MARGIN), pdf_number(title_y), title, format.width - MARGIN * 2.0, 9.0)
+    push_text(
+        mut content,
+        pdf_number(MARGIN),
+        pdf_number(title_y),
+        title,
+        format.width - MARGIN * 2.0,
+        9.0,
+        font,
+        font_bytes,
+        "/F2",
+    )
 
     if sheet.has_header {
         content.push_str("/F2 ")
         push_num(mut content, layout.font_size)
         content.push_str(" Tf\n")
 
-        push_row(mut content, sheet, layout, 0, table_top)
+        push_row(mut content, sheet, layout, 0, table_top, font, font_bytes, "/F2")
     }
 
     content.push_str("/F1 ")
@@ -198,7 +389,7 @@ priv fn render_page_content(
         } else {
             table_top - layout.row_height * offset_rows.to_f32()
         }
-        push_row(mut content, sheet, layout, sheet_row, y)
+        push_row(mut content, sheet, layout, sheet_row, y, font, font_bytes, "/F1")
 
         row_index += 1
     }
@@ -207,8 +398,165 @@ priv fn render_page_content(
     content
 }
 
+/// Collects the glyph ids the Identity-H font will draw. An empty result means
+/// every string fits Windows-1252, so no font object is written.
 @overflow(wrap)
-pub fn render_pdf(sheets: Vec<SheetData>, format: PageFormat) -> Vec<u8> fails { Error } {
+priv fn collect_font_usage(sheets: Vec<SheetData>, font: FontInfo, font_bytes: [u8]) -> Vec<u32> {
+    let table: Vec<u32> = []
+    if !font.valid {
+        return table
+    }
+
+    for sheet in sheets {
+        record_usage(mut table, sheet.name, font, font_bytes)
+        let total: u64 = sheet.row_count * sheet.cols
+        let index: u64 = 0
+        while index < total {
+            let span = sheet.cells[index]
+            if span.len != 0u32 {
+                record_usage(mut table, sheet.arena.get(span), font, font_bytes)
+            }
+            index += 1u64
+        }
+    }
+
+    table
+}
+
+@overflow(wrap)
+priv fn write_font_objects(
+    mut out: std.bytes.Bytes,
+    mut offsets: Vec<u64>,
+    base_id: u32,
+    font: FontInfo,
+    font_bytes: [u8],
+    table: Vec<u32>,
+) {
+    let type0_id = base_id
+    let cid_id = base_id + 1u32
+    let descriptor_id = base_id + 2u32
+    let file_id = base_id + 3u32
+    let cmap_id = base_id + 4u32
+    let name = font_pdf_name(font_bytes)
+    let upem: f32 = font.upem.to_f32()
+    let scale: f32 = 1000.0 / upem
+    let cids: Vec<u32> = Vec.with_capacity(MAX_UNICODE_GLYPHS)
+    let index: u64 = 0
+
+    while index < table.len() && cids.len() < MAX_UNICODE_GLYPHS {
+        if table[index] != 0u32 {
+            cids.push(index.to_u32())
+        }
+        index += 1u64
+    }
+
+    begin_obj(mut out, mut offsets, type0_id)
+    out.push_str("<< /Type /Font /Subtype /Type0 /BaseFont /")
+    out.push_str(name)
+    out.push_str(" /Encoding /Identity-H /DescendantFonts [")
+    out.push_u64(cid_id.to_u64())
+    out.push_str(" 0 R] /ToUnicode ")
+    out.push_u64(cmap_id.to_u64())
+    out.push_str(" 0 R >>\n")
+    end_obj(mut out)
+
+    begin_obj(mut out, mut offsets, cid_id)
+    out.push_str("<< /Type /Font /Subtype /CIDFontType2 /BaseFont /")
+    out.push_str(name)
+    out.push_str(" /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor ")
+    out.push_u64(descriptor_id.to_u64())
+    out.push_str(" 0 R /DW 1000 /W [")
+
+    for cid in cids {
+        out.push_byte(' ')
+        out.push_u64(cid.to_u64())
+        out.push_str(" [")
+        push_num(mut out, advance_width(font_bytes, font, cid).to_f32() * scale)
+        out.push_str("]")
+    }
+
+    out.push_str("] /CIDToGIDMap /Identity >>\n")
+    end_obj(mut out)
+
+    begin_obj(mut out, mut offsets, descriptor_id)
+    out.push_str("<< /Type /FontDescriptor /FontName /")
+    out.push_str(name)
+    out.push_str(" /Flags 4 /FontBBox [")
+    push_num(mut out, font.x_min.to_f32() * scale)
+    out.push_byte(' ')
+    push_num(mut out, font.y_min.to_f32() * scale)
+    out.push_byte(' ')
+    push_num(mut out, font.x_max.to_f32() * scale)
+    out.push_byte(' ')
+    push_num(mut out, font.y_max.to_f32() * scale)
+    out.push_str("] /ItalicAngle ")
+    push_num(mut out, font.italic_angle)
+    out.push_str(" /Ascent ")
+    push_num(mut out, font.ascent.to_f32() * scale)
+    out.push_str(" /Descent ")
+    push_num(mut out, font.descent.to_f32() * scale)
+    out.push_str(" /CapHeight ")
+    push_num(mut out, font.cap_height.to_f32() * scale)
+    out.push_str(" /StemV 80 /FontFile2 ")
+    out.push_u64(file_id.to_u64())
+    out.push_str(" 0 R >>\n")
+    end_obj(mut out)
+
+    let compressed = std.compress.deflate.deflate_zlib_level(font_bytes, 1u8)
+
+    begin_obj(mut out, mut offsets, file_id)
+    out.push_str("<< /Filter /FlateDecode /Length ")
+    out.push_u64(compressed.len())
+    out.push_str(" /Length1 ")
+    out.push_u64(font_bytes.len)
+    out.push_str(" >>\nstream\n")
+    out.push_bytes(compressed.view_of())
+    out.push_str("\nendstream\n")
+    end_obj(mut out)
+
+    let cmap = std.bytes.Bytes.with_capacity(4096)
+    cmap.push_str("/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n")
+    cmap.push_str("/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n")
+    cmap.push_str("/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n")
+    cmap.push_str("1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n")
+    let at: u64 = 0
+
+    while at < cids.len() {
+        let remaining = cids.len() - at
+        let block: u64 = if remaining > 100u64 { 100u64 } else { remaining }
+        cmap.push_u64(block)
+        cmap.push_str(" beginbfchar\n")
+        let k: u64 = 0
+        while k < block {
+            let cid = cids[at + k]
+            cmap.push_byte('<')
+            push_cid_hex(mut cmap, cid.to_u16())
+            cmap.push_str("> <")
+            push_utf16_hex(mut cmap, table[cid.to_u64()])
+            cmap.push_str(">\n")
+            k += 1u64
+        }
+        cmap.push_str("endbfchar\n")
+        at += block
+    }
+
+    cmap.push_str("endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n")
+
+    begin_obj(mut out, mut offsets, cmap_id)
+    out.push_str("<< /Length ")
+    out.push_u64(cmap.len())
+    out.push_str(" >>\nstream\n")
+    out.push_bytes(cmap.view_of())
+    out.push_str("\nendstream\n")
+    end_obj(mut out)
+}
+
+@overflow(wrap)
+pub fn render_pdf(sheets: Vec<SheetData>, format: PageFormat, font_bytes: [u8]) -> Vec<u8> fails { Error } {
+    let font = parse_font(font_bytes)
+    let table = collect_font_usage(sheets, font, font_bytes)
+    let embedded: bool = table.len() > 0u64
+    let font_objects: u64 = if embedded { 5u64 } else { 0u64 }
     let layouts: Vec<SheetLayout> = Vec.with_capacity(sheets.len())
 
     for sheet in sheets {
@@ -225,7 +573,7 @@ pub fn render_pdf(sheets: Vec<SheetData>, format: PageFormat) -> Vec<u8> fails {
         fail .TooManyPages
     }
 
-    let total_ids: u64 = 5 + total_pages * 2
+    let total_ids: u64 = 5 + font_objects + total_pages * 2
     let offsets: Vec<u64> = Vec.filled(total_ids, 0u64)
     let out = std.bytes.Bytes.with_capacity(65536)
 
@@ -248,8 +596,12 @@ pub fn render_pdf(sheets: Vec<SheetData>, format: PageFormat) -> Vec<u8> fails {
     )
     end_obj(mut out)
 
+    if embedded {
+        write_font_objects(mut out, mut offsets, 5u32, font, font_bytes, table)
+    }
+
     let page_ids: Vec<u32> = Vec.with_capacity(total_pages)
-    let next_id: u32 = 5
+    let next_id: u32 = (5u64 + font_objects).to_u32()
     let sheet_index: u64 = 0
 
     while sheet_index < sheets.len() {
@@ -269,7 +621,16 @@ pub fn render_pdf(sheets: Vec<SheetData>, format: PageFormat) -> Vec<u8> fails {
             let start: u64 = page_index * layout.data_per_page
             let end_raw: u64 = start + layout.data_per_page
             let end: u64 = if end_raw < data_rows { end_raw } else { data_rows }
-            let content = render_page_content(sheet, layout, page_index, start, end, format)
+            let content = render_page_content(
+                sheet,
+                layout,
+                page_index,
+                start,
+                end,
+                format,
+                font,
+                font_bytes,
+            )
             let encoded = std.compress.deflate.deflate_zlib_level(content.view_of(), 1u8)
 
             begin_obj(mut out, mut offsets, page_id)
@@ -279,7 +640,11 @@ pub fn render_pdf(sheets: Vec<SheetData>, format: PageFormat) -> Vec<u8> fails {
             push_num(mut out, format.height)
             out.push_str("] /Contents ")
             out.push_u64(content_id.to_u64())
-            out.push_str(" 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> >>\n")
+            out.push_str(" 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R")
+            if embedded {
+                out.push_str(" /F3 5 0 R")
+            }
+            out.push_str(" >> >> >>\n")
             end_obj(mut out)
 
             begin_obj(mut out, mut offsets, content_id)
@@ -332,8 +697,17 @@ pub fn render_pdf(sheets: Vec<SheetData>, format: PageFormat) -> Vec<u8> fails {
     out.into_vec()
 }
 
-pub fn convert(data: [u8], page_size: [u8], orientation: [u8]) -> Vec<u8> fails { Error } {
+pub fn convert_with_font(
+    data: [u8],
+    page_size: [u8],
+    orientation: [u8],
+    font_bytes: [u8],
+) -> Vec<u8> fails { Error } {
     let format = page_format(page_size, orientation)?
     let sheets = parse_workbook(data)?
-    render_pdf(sheets, format)?
+    render_pdf(sheets, format, font_bytes)?
+}
+
+pub fn convert(data: [u8], page_size: [u8], orientation: [u8]) -> Vec<u8> fails { Error } {
+    convert_with_font(data, page_size, orientation, b"")?
 }

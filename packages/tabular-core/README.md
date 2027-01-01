@@ -8,7 +8,9 @@ WebAssembly.
 - JSON conversion streams through `std.json.Cursor`, preserving first-seen
   column order and compact nested objects or arrays.
 - XLSX writing emits minimal OOXML packages through Blood's `zip` package, with
-  typed cells (inline strings, numbers, booleans) and column widths.
+  typed cells (inline strings, numbers, booleans) and column widths. Widths
+  count display cells, so East Asian wide and fullwidth code points count two
+  and the default width is 12.
 - XLSX reading parses workbooks, relationships, shared strings, inline strings,
   numbers, booleans, and error cells through Blood's `zip` and `xml` packages.
   Merged cells propagate the top-left value to covered cells within the table.

@@ -8,7 +8,11 @@ Yohaku's image converter and Video to GIF tool.
   RGB555 lookup table. Later frames are cropped to the changed rectangle and
   unchanged pixels are marked transparent against the reconstructed canvas.
 - Static image encoding writes one quantized global-palette frame for the image
-  converter.
+  converter. Source alpha below 128 becomes the single transparent palette
+  entry, which reserves the last palette slot and keeps transparent pixels out
+  of the histogram; alpha at or above 128 stays opaque with its own RGB. An
+  opaque image writes no transparency flag and keeps the plain palette layout.
+  Animated frames treat every pixel as opaque.
 - Streaming decoding parses GIF87a/GIF89a streams, decodes LZW sub-blocks,
   applies disposal modes, transparency, local palettes, and interlacing, and
   yields composited RGBA frames.
