@@ -3,6 +3,7 @@ namespace xlsx_pdf_core;
 pub struct SheetLayout {
     widths: Vec<f32>
     x_offsets: Vec<f32>
+    x_labels: Vec<str>
     table_width: f32
     font_size: f32
     row_height: f32
@@ -118,16 +119,19 @@ pub fn layout_sheet(sheet: SheetData, format: PageFormat) -> SheetLayout {
     }
 
     let x_offsets: Vec<f32> = Vec.with_capacity(cols)
+    let x_labels: Vec<str> = Vec.with_capacity(cols)
     let x: f32 = MARGIN
 
     for width in widths {
         x_offsets.push(x)
+        x_labels.push(pdf_number(x))
         x += width
     }
 
     SheetLayout {
         widths,
         x_offsets,
+        x_labels,
         table_width: x - MARGIN,
         font_size,
         row_height,

@@ -60,3 +60,32 @@ test "maps excel error cells to readable labels" {
     assert cell_display("#NULL!", "e", shared) == "#Null"
     assert cell_display("#GETTING_DATA", "e", shared) == "#GettingData"
 }
+
+test "clips merge ranges to populated coordinates and rejects overlap" {
+    let merges: Vec<u16> = []
+    mark_merge(mut merges, "A0:B2", 3, 28)?
+    mark_merge(mut merges, "B2:A1", 3, 28)?
+    mark_merge(mut merges, "A1:Z2x", 3, 28)?
+    mark_merge(mut merges, "A1:XFE1048576", 3, 28)?
+    mark_merge(mut merges, "A4:B5", 3, 28)?
+    assert merges.len() == 0
+    mark_merge(mut merges, "aa2:XFD1048576", 3, 28)?
+    assert merges.len() == 84
+    assert merges[54] == 3u16
+    assert merges[55] == 1u16
+    assert merges[81] == 0u16
+    assert merges[82] == 1u16
+    assert merges[83] == 1u16
+    assert (try mark_merge(mut merges, "AB2:AB3", 3, 28)).err() is .Some(Error.InvalidWorkbook)
+}
+
+test "preserves the top left value of vertical and rectangular merges" {
+    let xml = b"<worksheet><sheetData><row><c r=\"A1\"><v>1</v></c><c r=\"B1\"><v>2</v></c><c r=\"C1\"><v>3</v></c></row><row><c r=\"A2\"><v>4</v></c><c r=\"C2\"><v>5</v></c><c r=\"D2\"><v>6</v></c></row></sheetData><mergeCells><mergeCell ref=\"A1:A2\"/><mergeCell ref=\"B1:C2\"/></mergeCells></worksheet>"
+    let sheet = parse_sheet(xml, "Sheet", [])? ?? fail Error.InvalidWorkbook
+    assert sheet.cell(0, 0) == "1"
+    assert sheet.cell(0, 1) == "2"
+    assert sheet.cell(0, 2) == ""
+    assert sheet.cell(1, 0) == ""
+    assert sheet.cell(1, 2) == ""
+    assert sheet.cell(1, 3) == "6"
+}

@@ -238,7 +238,7 @@ priv fn next_tab_stop(paragraph: Paragraph, pos: f32, default_step: f32) -> (f32
     let best_align: u8 = 0u8
     let found = false
     for tab in paragraph.tabs {
-        if tab.pos > pos + 0.05 && (!found || tab.pos < best_pos) {
+        if tab.align != 254u8 && tab.pos > pos + 0.05 && (!found || tab.pos < best_pos) {
             best_pos = tab.pos
             best_align = tab.align
             found = true
@@ -376,7 +376,7 @@ priv fn layout_paragraph_lines(
     let first = true
     let token_index: u64 = 0
     while token_index < tokens.len() {
-        let token = tokens[token_index].clone()
+        let token = tokens[token_index]
         token_index += 1u64
         let est_natural = if current.natural > 0.0 {
             current.natural
@@ -565,6 +565,10 @@ priv fn layout_paragraphs_height(doc: Doc, paragraphs: Vec<Paragraph>, width: f3
 }
 
 priv fn set_fill(mut content: std.bytes.Bytes, color: Color) {
+    if color.r == 0u8 && color.g == 0u8 && color.b == 0u8 {
+        content.push_str("0.0 0.0 0.0 rg\n")
+        return
+    }
     push_num(mut content, color.r.to_f32() / 255.0)
     content.push_byte(' ')
     push_num(mut content, color.g.to_f32() / 255.0)
@@ -618,8 +622,8 @@ priv fn type1_text_width(text: str, size: f32, face: u32) -> f32 {
 
 priv fn draw_text_run(
     mut content: std.bytes.Bytes,
-    doc: Doc,
     text: str,
+    target_width: f32,
     x: f32,
     baseline: f32,
     style: TextStyle,
@@ -627,7 +631,6 @@ priv fn draw_text_run(
     if text.len() == 0 {
         return
     }
-    let target_width = measure_text(doc, text, style.size, style.face)
     let scale: f32 = 100.0
     if style.face < BUILTIN_FACE_COUNT {
         let natural = type1_text_width(text, style.size, style.face)
@@ -768,17 +771,25 @@ priv fn Layout.content_right(layout: Layout) -> f32 {
     layout.column_left + layout.column_width
 }
 
+priv fn draw_bar_tabs(mut content: std.bytes.Bytes, tabs: Vec<TabStop>, origin: f32, top: f32, bottom: f32) {
+    for tab in tabs {
+        if tab.align == 254u8 {
+            content.push_str("q\n0 0 0 RG\n0.5 w\n")
+            move_to(mut content, origin + tab.pos, top)
+            line_to(mut content, origin + tab.pos, bottom)
+            content.push_str("S\nQ\n")
+        }
+    }
+}
+
 priv fn draw_line_segments(
     mut content: std.bytes.Bytes,
-    doc: Doc,
     line: Line,
     x: f32,
     baseline: f32,
-    page_height: f32,
     justify_extra: f32,
 ) {
-    let _ = page_height
-    let spaces = whitespace_count(line)
+    let spaces = if justify_extra > 0.0 { whitespace_count(line) } else { 0u64 }
     let space_extra = if spaces > 0u64 && justify_extra > 0.0 {
         justify_extra / spaces.to_f32()
     } else {
@@ -786,7 +797,7 @@ priv fn draw_line_segments(
     }
     let cursor = x
     for segment in line.segments {
-        draw_text_run(mut content, doc, segment.text, cursor, baseline, segment.style)
+        draw_text_run(mut content, segment.text, segment.width, cursor, baseline, segment.style)
         cursor += segment.width
         if space_extra > 0.0
             && segment.text.len() == 1u64
@@ -928,7 +939,7 @@ priv fn render_paragraph(
     let line_count = lines.len()
     let line_index: u64 = 0
     while line_index < line_count {
-        let line = lines[line_index].clone()
+        let line = lines[line_index]
         if line.page_break {
             layout.new_page()
             mut_first_line = true
@@ -1008,8 +1019,8 @@ priv fn render_paragraph(
                 if mut_first_line {
                     draw_text_run(
                         mut layout.content,
-                        doc,
                         label,
+                        measure_text(doc, label, paragraph.mark_size, paragraph.mark_face),
                         current_bullet_x,
                         baseline,
                         TextStyle {
@@ -1029,15 +1040,9 @@ priv fn render_paragraph(
             },
             .None => {},
         }
-        draw_line_segments(
-            mut layout.content,
-            doc,
-            line,
-            start_x,
-            baseline,
-            layout.page_height,
-            justify_extra,
-        )
+        let origin = layout.content_left()
+        draw_bar_tabs(mut layout.content, paragraph.tabs, origin, top, layout.y)
+        draw_line_segments(mut layout.content, line, start_x, baseline, justify_extra)
         mut_first_line = false
         line_index += 1u64
     }
@@ -1433,7 +1438,7 @@ priv fn render_cell_blocks(
                 let line_count = lines.len()
                 let line_index: u64 = 0
                 while line_index < line_count {
-                    let line = lines[line_index].clone()
+                    let line = lines[line_index]
                     if line.page_break {
                         line_index += 1u64
                         continue
@@ -1458,15 +1463,8 @@ priv fn render_cell_blocks(
                     } else {
                         0.0
                     }
-                    draw_line_segments(
-                        mut content,
-                        doc,
-                        line,
-                        line_x + alignment_offset,
-                        baseline,
-                        doc.page_height,
-                        justify_extra,
-                    )
+                    draw_bar_tabs(mut content, paragraph.tabs, x, line_top, cursor)
+                    draw_line_segments(mut content, line, line_x + alignment_offset, baseline, justify_extra)
                     line_index += 1u64
                 }
                 prev_after = paragraph.space_after
@@ -1903,7 +1901,7 @@ priv fn render_blocks_fixed(
                 let line_count = lines.len()
                 let line_index: u64 = 0
                 while line_index < line_count {
-                    let line = lines[line_index].clone()
+                    let line = lines[line_index]
                     if line.page_break {
                         line_index += 1u64
                         continue
@@ -1933,8 +1931,8 @@ priv fn render_blocks_fixed(
                             if mut_first {
                                 draw_text_run(
                                     mut content,
-                                    doc,
                                     label,
+                                    measure_text(doc, label, paragraph.mark_size, paragraph.mark_face),
                                     left,
                                     baseline,
                                     TextStyle {
@@ -1954,15 +1952,8 @@ priv fn render_blocks_fixed(
                         },
                         .None => {},
                     }
-                    draw_line_segments(
-                        mut content,
-                        doc,
-                        line,
-                        line_x + alignment_offset,
-                        baseline,
-                        doc.page_height,
-                        justify_extra,
-                    )
+                    draw_bar_tabs(mut content, paragraph.tabs, doc.margin_left, line_top, y)
+                    draw_line_segments(mut content, line, line_x + alignment_offset, baseline, justify_extra)
                     mut_first = false
                     line_index += 1u64
                 }
@@ -2347,7 +2338,7 @@ pub fn render(mut doc: Doc) -> Vec<u8> fails { Error } {
         let page_in_section: u64 = 0
         while page_in_section < layout.pages.len() {
             pages.push(PageData {
-                body: layout.pages[page_in_section].clone(),
+                body: std.mem.take(mut layout.pages[page_in_section]),
                 section: section_index,
                 notes: layout.note_pages[page_in_section].clone(),
             })
@@ -2360,12 +2351,10 @@ pub fn render(mut doc: Doc) -> Vec<u8> fails { Error } {
     let page_ids: Vec<u32> = Vec.with_capacity(page_count)
     let page_index: u64 = 0
     while page_index < page_count {
+        let content = std.mem.take(mut pages[page_index].body)
         let page = pages[page_index]
         let section = sections[page.section]
         apply_section(mut doc, section)
-        let body_content = page.body
-        let content = std.bytes.Bytes.with_capacity(body_content.len() + 2048u64)
-        content.push_bytes(body_content.view_of())
 
         if page.notes.len() > 0u64 {
             let area_width = doc.content_width()
@@ -2403,8 +2392,6 @@ pub fn render(mut doc: Doc) -> Vec<u8> fails { Error } {
 
         if section.headers.len() > 0u64 {
             let header_blocks = section.headers.clone()
-            let header_height = blocks_height(doc, header_blocks, doc.content_width())
-            let _ = header_height
             let header_y = doc.page_height - doc.header_distance
             render_blocks_fixed(
                 mut content,
@@ -2431,11 +2418,21 @@ pub fn render(mut doc: Doc) -> Vec<u8> fails { Error } {
             )
         }
 
-        let page_marker = marker_bytes(page_index + 1u64)
-        let total_marker = marker_bytes(page_count)
-        let with_page = replace_bytes(content.view_of(), std.bytes.of_str("{{PAGE}}").view_of(), page_marker.view_of())
-        let with_total = replace_bytes(with_page.view_of(), std.bytes.of_str("{{NUMPAGES}}").view_of(), total_marker.view_of())
-        let encoded = std.compress.deflate.deflate_zlib_level(with_total.view_of(), 1u8)
+        // Most pages contain no field placeholders. Compress those buffers directly.
+        let has_marker = for byte in content.view_of() {
+            if byte == '{' {
+                break true
+            }
+        } else { false }
+        let encoded = if has_marker {
+            let page_marker = marker_bytes(page_index + 1u64)
+            let total_marker = marker_bytes(page_count)
+            let with_page = replace_bytes(content.view_of(), std.bytes.of_str("{{PAGE}}").view_of(), page_marker.view_of())
+            let with_total = replace_bytes(with_page.view_of(), std.bytes.of_str("{{NUMPAGES}}").view_of(), total_marker.view_of())
+            std.compress.deflate.deflate_zlib_level(with_total.view_of(), 1u8)
+        } else {
+            std.compress.deflate.deflate_zlib_level(content.view_of(), 1u8)
+        }
 
         let page_id = next_id
         let content_id = next_id + 1u32

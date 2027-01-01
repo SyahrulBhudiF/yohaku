@@ -19,9 +19,24 @@ describe("Blood vectorizer", () => {
     const svg = await vectorizeRgba(pixels, 16, 12, "high")
 
     expect(svg).toContain('<svg width="16" height="12"')
+    expect(svg).toContain('viewBox="0 0 16 12"')
     expect(svg).toContain("<path ")
     expect(svg).toContain('fill="rgb(20,120,220)"')
     expect(svg.endsWith("</svg>")).toBe(true)
+  })
+
+  it("omits invisible layers without filling transparent holes", async () => {
+    const pixels = new Uint8ClampedArray(16 * 16 * 4).fill(255)
+
+    for (let y = 4; y < 12; y++) {
+      pixels.fill(0, (y * 16 + 4) * 4, (y * 16 + 12) * 4)
+    }
+
+    const svg = await vectorizeRgba(pixels, 16, 16, "high")
+
+    expect(svg.match(/<path /g)).toHaveLength(1)
+    expect(svg).toContain('opacity="1" fill-rule="evenodd"')
+    expect(svg.match(/M/g)).toHaveLength(2)
   })
 
   it("keeps separate colours for the line preset and preserves alpha", async () => {

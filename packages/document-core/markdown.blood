@@ -67,41 +67,20 @@ fn is_marker_line(escaped: [u8], at: u64) -> bool {
 }
 
 pub fn escape_markdown(mut out: Vec<u8>, value: [u8]) {
-    let escaped: Vec<u8> = Vec.with_capacity(value.len + 16u64)
-    let i: u64 = 0u64
-    while i < value.len {
-        let b: u8 = value[i]
-        if needs_markdown_escape(b) {
-            escaped.push(0x5cu8)
-        }
-        escaped.push(b)
-        i += 1u64
-    }
-
-    let bytes: [u8] = escaped.view_of()
     let at: u64 = 0u64
+    let start: u64 = 0u64
     let line_start: bool = true
-    while at < bytes.len {
-        let b: u8 = bytes[at]
-        if line_start {
-            let mut_pos: u64 = at
-            while mut_pos < bytes.len && is_space_or_tab(bytes[mut_pos]) {
-                out.push(bytes[mut_pos])
-                mut_pos += 1u64
-            }
-            if mut_pos < bytes.len && is_marker_line(bytes, mut_pos) {
-                out.push(0x5cu8)
-            }
-            line_start = false
-            at = mut_pos
-            continue
+    while at < value.len {
+        let b: u8 = value[at]
+        if needs_markdown_escape(b) || (line_start && is_marker_line(value, at)) {
+            out.push_bytes(value[start..at])
+            out.push(0x5cu8)
+            start = at
         }
-        out.push(b)
-        if b == 0x0au8 {
-            line_start = true
-        }
+        line_start = b == 0x0au8 || (line_start && is_space_or_tab(b))
         at += 1u64
     }
+    out.push_bytes(value[start..value.len])
 }
 
 fn ascii_lower(bytes: [u8]) -> Vec<u8> {
@@ -188,9 +167,6 @@ fn markdown_for_run(dom: Dom, run: u32, mut out: Vec<u8>) {
         return
     }
 
-    let escaped: Vec<u8> = Vec.with_capacity(mut_text.len() + 16u64)
-    escape_markdown(mut escaped, mut_text.view_of())
-
     let bold: bool = match rpr {
         .Some(node) => run_is_bold(dom, node),
         .None => false,
@@ -204,28 +180,32 @@ fn markdown_for_run(dom: Dom, run: u32, mut out: Vec<u8>) {
         .None => false,
     }
 
-    if code {
-        out.push(0x60u8)
-        out.push_bytes(escaped.view_of())
-        out.push(0x60u8)
+    let marker: str = if code {
+        "`"
     } else if bold && italics {
-        out.push_str("***")
-        out.push_bytes(escaped.view_of())
-        out.push_str("***")
+        "***"
     } else if bold {
-        out.push_str("**")
-        out.push_bytes(escaped.view_of())
-        out.push_str("**")
+        "**"
     } else if italics {
-        out.push(0x2au8)
-        out.push_bytes(escaped.view_of())
-        out.push(0x2au8)
+        "*"
     } else {
-        out.push_bytes(escaped.view_of())
+        ""
     }
+    out.push_str(marker)
+    escape_markdown(mut out, mut_text.view_of())
+    out.push_str(marker)
 }
 
 fn heading_level(dom: Dom, ppr: u32) -> u64 {
+    // Direct paragraph formatting overrides the style. Word uses zero-based
+    // levels; 9 means body text and Markdown has only six heading levels.
+    if child_named(dom, ppr, "outlineLvl") is .Some(outline) {
+        let value: [u8] = dom.attr(outline, "val") ?? ""
+        if value.len == 1u64 && value[0] >= 0x30u8 && value[0] <= 0x39u8 {
+            let level = (value[0] - 0x30u8).to_u64()
+            return if level < 6u64 { level + 1u64 } else { 0u64 }
+        }
+    }
     match child_named(dom, ppr, "pStyle") {
         .Some(node) => match dom.attr(node, "val") {
             .Some(value) => {

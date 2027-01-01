@@ -11,7 +11,7 @@ Yohaku is a browser-based toolkit for working with images, PDFs, documents, and 
 - **Documents:** convert Word documents and Excel worksheets to PDF.
 - **Media:** download public Instagram Reels and Facebook videos, extract their audio as MP3, or convert a local video/audio file to MP3.
 
-Local files are processed in your browser and are not uploaded or stored. A Cloudflare Worker streams public videos from Instagram, Facebook, and their media CDNs without saving them. Private or login-protected posts are not supported. CPU-intensive processing stays client-side to fit Workers runtime limits. Background removal targets uniform backgrounds and is not an AI subject-segmentation tool. Excel export focuses on table data; it does not preserve formulas, charts, or merged cells.
+Local files are processed in your browser and are not uploaded or stored. A Cloudflare Worker streams public videos from Instagram, Facebook, and their media CDNs without saving them. Private or login-protected posts are not supported. CPU-intensive processing stays client-side to fit Workers runtime limits. Background removal targets uniform backgrounds and is not an AI subject-segmentation tool. Excel export focuses on table data; it does not preserve formulas or charts, and merged cells render the top-left value across the combined columns.
 
 ### Batch processing
 

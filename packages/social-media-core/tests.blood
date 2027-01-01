@@ -26,6 +26,21 @@ test "parses a public facebook video page" {
     assert json.contains("facebookexternalhit/1.1")
 }
 
+test "decodes UTF-8 and paired Unicode escapes in embedded stream URLs" {
+    let page = "<script>{\"hd_src\": \"https://video.xx.fbcdn.net/café\\ud83d\\ude00.mp4\"}</script>"
+    let json = parse_page_json(page, "https://www.facebook.com/watch/?v=123456")
+
+    assert json.contains("https://video.xx.fbcdn.net/café😀.mp4")
+}
+
+test "skips invalid JSON escapes without losing the other stream" {
+    let page = "<script>{\"hd_src\":\"https://video.xx.fbcdn.net/\\uZZZZ.mp4\",\"sd_src\":\"https://video.xx.fbcdn.net/sd.mp4\"}</script>"
+    let json = parse_page_json(page, "https://www.facebook.com/watch/?v=123456")
+
+    assert !json.contains("https://video.xx.fbcdn.net/.mp4")
+    assert json.contains("https://video.xx.fbcdn.net/sd.mp4")
+}
+
 test "rejects facebook pages without a public stream" {
     let json = parse_page_json("<html>You must log in to continue.</html>", "https://www.facebook.com/watch/?v=123456")
 

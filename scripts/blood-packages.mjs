@@ -96,12 +96,21 @@ import init from "./${core.main}"
 
 export * from "./${core.main}"
 
-export default async function initNode(module_or_path) {
-  if (module_or_path === undefined) {
-    module_or_path = await readFile(new URL("./${core.wasm}", import.meta.url))
+export default async function initNode(input) {
+  let source = await (input && typeof input === "object" && "module_or_path" in input
+    ? input.module_or_path
+    : input)
+
+  if (source === undefined) source = new URL("./${core.wasm}", import.meta.url)
+  if (typeof source === "string" && /^file:/i.test(source)) source = new URL(source)
+  if (source instanceof URL && source.protocol === "file:") {
+    source = await readFile(source)
+  } else if (typeof Response === "function" && source instanceof Response) {
+    if (!source.ok) throw new Error("Failed to load WebAssembly: HTTP " + source.status)
+    source = await source.arrayBuffer()
   }
 
-  return init(module_or_path)
+  return init(source)
 }
 `
 
@@ -133,7 +142,7 @@ import init from "${name}"
 await init()
 \`\`\`
 
-\`init()\` loads the bundled WebAssembly module in browsers and Node.js. Import the named functions or classes from the package after initialization.${named}
+\`init()\` loads the bundled WebAssembly module in browsers and Node.js. In Node.js, you can also pass a local file URL, for example \`await init(import.meta.resolve("${name}/wasm"))\`. Call the named functions or create class instances after initialization.${named}
 The source lives in [${core.name}](${repository}/tree/main/packages/${core.name}).
 `
 }

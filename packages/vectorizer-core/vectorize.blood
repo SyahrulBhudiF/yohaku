@@ -115,8 +115,10 @@ fn preset_for(value: u32) -> Preset fails { Error } {
     }
 }
 
+@overflow(wrap)
 fn abs_diff(a: u8, b: u8) -> u32 {
-    if a >= b { (a - b).to_u32() } else { (b - a).to_u32() }
+    let delta = a.to_i32() - b.to_i32()
+    if delta < 0i32 { (-delta).to_u32() } else { delta.to_u32() }
 }
 
 fn rgb555(r: u8, g: u8, b: u8) -> u64 {
@@ -170,10 +172,12 @@ fn sample_palette(rgba: [u8], width: u64, height: u64, colors: u64) -> Vec<Color
     palette
 }
 
+@overflow(wrap)
 fn distance(a: Color, b: Color) -> u32 {
     abs_diff(a.r, b.r) + abs_diff(a.g, b.g) + abs_diff(a.b, b.b) + abs_diff(a.a, b.a)
 }
 
+@overflow(wrap)
 fn nearest(palette: Vec<Color>, pixel: Color) -> u8 {
     let best: u8 = 0u8
     let minimum: u32 = 1025u32
@@ -214,6 +218,8 @@ fn make_offsets(acc: Vec<Acc>, colors: u64) -> (Vec<u64>, Vec<u64>) {
     (offsets, cursor)
 }
 
+// Input limits bound every channel sum to 16,000,000 * 255 < 2^32.
+@overflow(wrap)
 fn quantize(
     rgba: [u8],
     width: u64,
@@ -287,6 +293,7 @@ fn quantize(
                 let item = hist[bin]
                 if item.n > 0u32 {
                     let ci: u8 = nearest(palette, bin_color(bin, first_alpha))
+                    lut[bin] = ci
                     let cur = acc[ci.to_u64()]
                     acc[ci.to_u64()] = Acc {
                         r: cur.r + item.r,
@@ -301,13 +308,6 @@ fn quantize(
             cycle += 1u64
         }
 
-        let bin2: u64 = 0u64
-        while bin2 < 32768u64 {
-            if hist[bin2].n > 0u32 {
-                lut[bin2] = nearest(palette, bin_color(bin2, first_alpha))
-            }
-            bin2 += 1u64
-        }
         let (offsets, cursor) = make_offsets(acc, colors)
         let y: u64 = 0u64
         let offset2: u64 = 0u64
@@ -572,6 +572,7 @@ fn midpoint(points: Vec<Point>, a: u64, b: u64) -> Point {
     Point { x: (pa.x + pb.x) / 2.0f32, y: (pa.y + pb.y) / 2.0f32 }
 }
 
+@overflow(wrap)
 fn internodes(points: Vec<Point>, rightangle: bool, mut nodes: Vec<Node>) {
     nodes.clear()
     let length: u64 = points.len()
@@ -618,6 +619,7 @@ fn internodes(points: Vec<Point>, rightangle: bool, mut nodes: Vec<Node>) {
     }
 }
 
+@overflow(wrap)
 fn fit_seq(
     nodes: Vec<Node>,
     ltres: f32,
@@ -742,6 +744,7 @@ fn fit_seq(
     fit_seq(nodes, ltres, qtres, splitpoint, seqend, mut out)
 }
 
+@overflow(wrap)
 fn trace_path(nodes: Vec<Node>, ltres: f32, qtres: f32, mut segments: Vec<Segment>) {
     segments.clear()
     let length: u64 = nodes.len()
@@ -776,11 +779,13 @@ fn trace_path(nodes: Vec<Node>, ltres: f32, qtres: f32, mut segments: Vec<Segmen
     }
 }
 
+@overflow(wrap)
 fn push_u64(mut out: Vec<u8>, value: u64) {
     if value >= 10u64 { push_u64(mut out, value / 10u64) }
     out.push(0x30u8 + (value % 10u64).to_u8())
 }
 
+@overflow(wrap)
 fn push_coord(mut out: Vec<u8>, value: f32) {
     let mut_scaled: i64 = (value * 10.0f32 + (if value >= 0.0f32 { 0.5f32 } else { -0.5f32 })).to_i64()
     if mut_scaled < 0i64 {
@@ -828,6 +833,7 @@ fn append_segments(mut d: Vec<u8>, segments: Vec<Segment>) {
     d.push(0x5au8)
 }
 
+@overflow(wrap)
 fn trace_node(
     sx: u64,
     sy: u64,
@@ -901,6 +907,8 @@ fn trace_node(
     }
 }
 
+// Each layer cell combines at most four distinct corner bits (0..15).
+@overflow(wrap)
 priv fn trace_color(
     order: [u32],
     start: u64,
@@ -957,7 +965,10 @@ priv fn trace_color(
         i += 1u64
     }
 
-    if clear_layer {
+    if clear_layer && (end - start) * 16u64 >= layer.len() {
+        // Dense layers are cheaper to reset contiguously than pixel by pixel.
+        std.slice.fill(mut layer.slice_mut(0u64, pw * ph), 0u8)
+    } else if clear_layer {
         i = start
         while i < end {
             let packed: u32 = order[i]
@@ -1027,13 +1038,17 @@ pub fn vectorize_image(rgba: [u8], width: u32, height: u32, preset_value: u32) -
     push_u64(mut svg, w)
     svg.push_str("\" height=\"")
     push_u64(mut svg, h)
+    svg.push_str("\" viewBox=\"0 0 ")
+    push_u64(mut svg, w)
+    svg.push(0x20u8)
+    push_u64(mut svg, h)
     svg.push_str("\" version=\"1.1\" xmlns=\"http://www.w3.org/2000/svg\">")
 
     let k: u64 = 0u64
     while k < palette.len() {
         let start = offsets[k]
         let end = offsets[k + 1u64]
-        if end > start {
+        if end > start && palette[k].a != 0u8 {
             let color = palette[k]
             trace_color(
                 order.view_of(), start, end,

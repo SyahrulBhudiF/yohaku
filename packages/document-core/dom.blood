@@ -189,9 +189,16 @@ pub fn Dom.attr_qualified(dom: Dom, index: u32, qualified: str) -> Option<str> {
 }
 
 pub fn Dom.child(dom: Dom, parent: u32, name: str) -> Option<u32> {
-    let i: u64 = 0
+    if parent.to_u64() >= dom.nodes.len() {
+        return .None
+    }
+    let base_depth = dom.depth(parent)
+    let i: u64 = parent.to_u64() + 1u64
     while i < dom.nodes.len() {
         let node = dom.nodes[i]
+        if node.depth <= base_depth {
+            break
+        }
         if node.parent == parent && node.name == name {
             return .Some(i.to_u32())
         }
@@ -202,9 +209,16 @@ pub fn Dom.child(dom: Dom, parent: u32, name: str) -> Option<u32> {
 
 pub fn Dom.children(dom: Dom, parent: u32, name: str) -> Vec<u32> {
     let out: Vec<u32> = []
-    let i: u64 = 0
+    if parent.to_u64() >= dom.nodes.len() {
+        return out
+    }
+    let base_depth = dom.depth(parent)
+    let i: u64 = parent.to_u64() + 1u64
     while i < dom.nodes.len() {
         let node = dom.nodes[i]
+        if node.depth <= base_depth {
+            break
+        }
         if node.parent == parent && node.name == name {
             out.push(i.to_u32())
         }
@@ -215,8 +229,12 @@ pub fn Dom.children(dom: Dom, parent: u32, name: str) -> Vec<u32> {
 
 pub fn Dom.all_children(dom: Dom, parent: u32) -> Vec<u32> {
     let out: Vec<u32> = []
-    let i: u64 = 0
-    while i < dom.nodes.len() {
+    if parent.to_u64() >= dom.nodes.len() {
+        return out
+    }
+    let base_depth = dom.depth(parent)
+    let i: u64 = parent.to_u64() + 1u64
+    while i < dom.nodes.len() && dom.nodes[i].depth > base_depth {
         if dom.nodes[i].parent == parent {
             out.push(i.to_u32())
         }

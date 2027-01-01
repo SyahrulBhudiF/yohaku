@@ -399,6 +399,63 @@ priv fn cell_display(
     }
 }
 
+priv fn merge_corner(value: str) -> Option<(u64, u64)> {
+    // Excel's largest coordinate is XFD1048576. Validate before doing arithmetic.
+    if value.len() < 2 || value.len() > 10 {
+        return .None
+    }
+    let bytes: [u8] = value
+    let i: u64 = 0
+    while i < bytes.len && ((bytes[i] >= 'A' && bytes[i] <= 'Z') || (bytes[i] >= 'a' && bytes[i] <= 'z')) {
+        i += 1
+    }
+    if i == 0 || i > 3 || i == bytes.len || bytes[i] == '0' {
+        return .None
+    }
+    while i < bytes.len {
+        if bytes[i] < '0' || bytes[i] > '9' {
+            return .None
+        }
+        i += 1
+    }
+    let (row, col) = parse_cell_ref(value)
+    if row >= 1048576 || col >= 16384 {
+        return .None
+    }
+    .Some((row, col))
+}
+
+priv fn mark_merge(mut merges: Vec<u16>, reference: str, rows: u64, cols: u64) fails { Error } {
+    let split = std.bytes.find(reference, 0u64, reference.len(), b":")
+    if split >= reference.len() {
+        return
+    }
+    let first = merge_corner(reference[0..split]) ?? return
+    let last = merge_corner(reference[split + 1..]) ?? return
+    if first.0 >= rows || first.1 >= cols || last.0 < first.0 || last.1 < first.1 {
+        return
+    }
+    // Table export stops at the last populated row and column, even for whole-sheet merges.
+    let end = if last.1 < cols { last.1 + 1 } else { cols }
+    if merges.len() == 0 {
+        merges = Vec.filled(rows * cols, 0u16)
+    }
+    let row = first.0
+    while row <= last.0 && row < rows {
+        let col = first.1
+        while col < end {
+            let index = row * cols + col
+            if merges[index] != 0u16 {
+                fail .InvalidWorkbook
+            }
+            merges[index] = 1u16
+            col += 1
+        }
+        row += 1
+    }
+    merges[first.0 * cols + first.1] = (end - first.1 + 1).to_u16()
+}
+
 priv fn parse_sheet(
     bytes: [u8],
     name: str,
@@ -408,6 +465,8 @@ priv fn parse_sheet(
     scanner.push(bytes)
     scanner.finish()
     let entries: Vec<CellEntry> = []
+    let merges: Vec<u16> = []
+    let data_done = false
     let current_row: u64 = 0
     let saw_row = false
     let cell_row: u64 = 0
@@ -439,7 +498,12 @@ priv fn parse_sheet(
                 let local = token.local(buf)
 
                 if kind is .StartTag || kind is .EmptyTag {
-                    if local.eq(b"row") {
+                    if data_done {
+                        if local.eq(b"mergeCell") && entries.len() > 0 {
+                            let reference = attr_str(token, buf, "ref") ?? ""
+                            mark_merge(mut merges, reference, max_row + 1, max_col + 1)?
+                        }
+                    } else if local.eq(b"row") {
                         if saw_row {
                             current_row += 1
                         }
@@ -476,7 +540,10 @@ priv fn parse_sheet(
                         in_t = true
                     }
                 } else if kind is .EndTag {
-                    if local.eq(b"v") {
+                    if local.eq(b"sheetData") {
+                        data_done = true
+                        has_cell = false
+                    } else if local.eq(b"v") {
                         in_v = false
                     } else if local.eq(b"t") {
                         in_t = false
@@ -523,8 +590,16 @@ priv fn parse_sheet(
     let widths: Vec<u16> = Vec.filled(cols, 0u16)
 
     for entry in entries {
+        let index = entry.row * cols + entry.col
+        let merge = if merges.len() == 0 { 0u16 } else { merges[index] }
+        if merge == 1u16 {
+            continue
+        }
         let span = arena.push(entry.text)
-        cells[entry.row * cols + entry.col] = span
+        cells[index] = span
+        if merge > 2u16 {
+            continue
+        }
         let width: u64 = std.text.char_count(entry.text)
         let capped: u16 = if width > 32 { 32u16 } else { width.to_u16() }
         if capped > widths[entry.col] {
@@ -577,6 +652,7 @@ priv fn parse_sheet(
         name: name.clone(),
         arena,
         cells,
+        merges,
         row_count: rows,
         cols,
         has_header,

@@ -188,8 +188,20 @@ pub fn decode_tiff(data: [u8], mut output: [u8]) -> u64 fails { Error } {
         fail .TooLarge
     }
 
-    let raw: Vec<u8> = Vec.with_capacity(expected)
     let strip_count: u64 = tags.strip_offsets.len()
+    // A single plain RGBA strip already has the caller's pixel layout.
+    if strip_count == 1u64 && tags.compression == 1u16 && tags.predictor == 1u16
+        && tags.photometric == 2u16 && bits == 8u64 && samples == 4u64 {
+        let offset: u64 = tags.strip_offsets[0]
+        let length: u64 = tags.strip_counts[0]
+        if offset > data.len || length > data.len - offset || length < rgba_needed {
+            fail .Truncated
+        }
+        let _ = std.slice.copy_bytes(mut output, data[offset..offset + rgba_needed])
+        return rgba_needed
+    }
+
+    let raw: Vec<u8> = Vec.with_capacity(expected)
     let si: u64 = 0u64
     while si < strip_count {
         let offset: u64 = tags.strip_offsets[si]

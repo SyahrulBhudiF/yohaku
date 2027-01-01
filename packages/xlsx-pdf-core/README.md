@@ -41,5 +41,7 @@ slice.
 - The first non-empty row is treated as a header and repeated on every page.
 - Standard Helvetica with WinAnsi encoding. Characters outside Windows-1252
   render as `?`; full Unicode needs an embedded font.
-- Merged cells, charts, images, conditional formatting, and number formats are
-  not reproduced. This is a clean table export, not a spreadsheet renderer.
+- Merged cell ranges render the top-left value across the combined columns;
+  merged borders, fills, alignment, and wrapping are not reproduced. Charts,
+  images, conditional formatting, and number formats are not reproduced. This
+  is a clean table export, not a spreadsheet renderer.

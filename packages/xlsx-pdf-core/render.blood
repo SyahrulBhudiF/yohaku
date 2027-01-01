@@ -54,12 +54,13 @@ priv fn push_pdf_string(mut out: std.bytes.Bytes, text: str) {
     out.push_byte(')')
 }
 
-priv fn truncate_for_width(text: str, width: f32, font_size: f32) -> str {
+priv fn push_fitted_string(mut content: std.bytes.Bytes, text: str, width: f32, font_size: f32) {
     let raw: f32 = (width - 4.0) / (font_size * 0.52)
     let max_chars: u64 = if raw < 1.0 { 1u64 } else { raw.to_u64() }
 
-    if std.text.char_count(text) <= max_chars {
-        return text.clone()
+    if text.len() <= max_chars || std.text.char_count(text) <= max_chars {
+        push_pdf_string(mut content, text)
+        return
     }
 
     let out: str = ""
@@ -75,13 +76,17 @@ priv fn truncate_for_width(text: str, width: f32, font_size: f32) -> str {
     }
 
     out.push("..")
-    out
+    push_pdf_string(mut content, out)
+}
+
+priv fn pdf_number(x: f32) -> str {
+    let s: str = ""
+    std.text.push_f32_shortest(mut s, x)
+    s
 }
 
 priv fn push_num(mut out: std.bytes.Bytes, x: f32) {
-    let s: str = ""
-    std.text.push_f32_shortest(mut s, x)
-    out.push_str(s)
+    out.push_str(pdf_number(x))
 }
 
 priv fn begin_obj(mut out: std.bytes.Bytes, mut offsets: Vec<u64>, id: u32) {
@@ -95,14 +100,33 @@ priv fn end_obj(mut out: std.bytes.Bytes) {
 }
 
 @overflow(wrap)
-priv fn push_text(mut content: std.bytes.Bytes, x: f32, y: f32, text: str) {
+priv fn push_text(mut content: std.bytes.Bytes, x: str, y: str, text: str, width: f32, size: f32) {
     content.push_str("1 0 0 1 ")
-    push_num(mut content, x)
+    content.push_str(x)
     content.push_byte(' ')
-    push_num(mut content, y)
+    content.push_str(y)
     content.push_str(" Tm\n")
-    push_pdf_string(mut content, text)
+    push_fitted_string(mut content, text, width, size)
     content.push_str(" Tj\n")
+}
+
+@overflow(wrap)
+priv fn push_row(mut content: std.bytes.Bytes, sheet: SheetData, layout: SheetLayout, row: u64, y: f32) {
+    let baseline = pdf_number(y)
+    let col: u64 = 0
+    while col < sheet.cols {
+        let text = sheet.cell(row, col)
+        if text.len() > 0 {
+            let index = row * sheet.cols + col
+            let width = layout.widths[col]
+            if sheet.merges.len() > 0 && sheet.merges[index] > 2u16 {
+                let last = col + sheet.merges[index].to_u64() - 2
+                width = layout.x_offsets[last] - layout.x_offsets[col] + layout.widths[last]
+            }
+            push_text(mut content, layout.x_labels[col], baseline, text, width, layout.font_size)
+        }
+        col += 1
+    }
 }
 
 @overflow(wrap)
@@ -151,26 +175,14 @@ priv fn render_page_content(
     } else {
         "${sheet.name} · continued"
     }
-    let title_cut = truncate_for_width(title, format.width - MARGIN * 2.0, 9.0)
-
-    push_text(mut content, MARGIN, title_y, title_cut)
+    push_text(mut content, pdf_number(MARGIN), pdf_number(title_y), title, format.width - MARGIN * 2.0, 9.0)
 
     if sheet.has_header {
         content.push_str("/F2 ")
         push_num(mut content, layout.font_size)
         content.push_str(" Tf\n")
 
-        let column: u64 = 0
-        while column < sheet.cols {
-            let text = sheet.cell(0, column)
-
-            if text.len > 0 {
-                let cut = truncate_for_width(text, layout.widths[column], layout.font_size)
-                push_text(mut content, layout.x_offsets[column], table_top, cut)
-            }
-
-            column += 1
-        }
+        push_row(mut content, sheet, layout, 0, table_top)
     }
 
     content.push_str("/F1 ")
@@ -186,18 +198,7 @@ priv fn render_page_content(
         } else {
             table_top - layout.row_height * offset_rows.to_f32()
         }
-        let column: u64 = 0
-
-        while column < sheet.cols {
-            let text = sheet.cell(sheet_row, column)
-
-            if text.len > 0 {
-                let cut = truncate_for_width(text, layout.widths[column], layout.font_size)
-                push_text(mut content, layout.x_offsets[column], y, cut)
-            }
-
-            column += 1
-        }
+        push_row(mut content, sheet, layout, sheet_row, y)
 
         row_index += 1
     }

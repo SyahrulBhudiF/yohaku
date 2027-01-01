@@ -25,6 +25,21 @@ test "escapes markdown control characters and leading list markers" {
     assert text(out.view_of()) == "a \\*b\\* \\_c\\_ \\[d\\]\n\\- item"
 }
 
+test "direct outline levels override styles and preserve body text" {
+    let xml = b"<w:body><w:p><w:pPr><w:pStyle w:val=\"Custom\"/><w:outlineLvl w:val=\"0\"/></w:pPr><w:r><w:t>Title</w:t></w:r></w:p><w:p><w:pPr><w:outlineLvl w:val=\"5\"/></w:pPr><w:r><w:t>Detail</w:t></w:r></w:p><w:p><w:pPr><w:pStyle w:val=\"Heading2\"/><w:outlineLvl w:val=\"9\"/></w:pPr><w:r><w:t>Body</w:t></w:r></w:p></w:body>"
+    let dom = Dom.parse(xml)?
+    let paragraphs = dom.children(dom.root(), "p")
+    assert text(markdown_for_paragraph(dom, paragraphs[0]).view_of()) == "# Title"
+    assert text(markdown_for_paragraph(dom, paragraphs[1]).view_of()) == "###### Detail"
+    assert text(markdown_for_paragraph(dom, paragraphs[2]).view_of()) == "Body"
+}
+
+test "escapes indented markers without splitting adjacent special characters" {
+    let out: Vec<u8> = Vec.new()
+    escape_markdown(mut out, b"  ## A**\n\t12. B|C\n  ")
+    assert text(out.view_of()) == "  \\## A\\*\\*\n\t\\12. B\\|C\n  "
+}
+
 test "rejects invalid docx archives" {
     assert (try extract_markdown(b"not a zip")).err() is .Some(Error.InvalidDocx)
 }

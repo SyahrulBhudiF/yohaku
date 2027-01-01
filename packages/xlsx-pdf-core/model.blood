@@ -37,6 +37,8 @@ pub struct SheetData {
     name: str
     arena: TextArena
     cells: Vec<Span>
+    // Only allocated for merged sheets: 0 = ordinary, 1 = covered, n+1 = anchor spanning n columns.
+    merges: Vec<u16>
     row_count: u64
     cols: u64
     has_header: bool

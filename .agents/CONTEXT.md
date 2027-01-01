@@ -49,10 +49,11 @@ Markdown, and downloads public Instagram or Facebook videos.
    pages with OCR in a worker; engine
    files load only when needed and the source PDF stays local. Excel to PDF uses the
    `xlsx-pdf-core` Blood/WASM package (`zip` + `xml`) that reads rows into a flat
-   span arena and writes compressed PDF tables. Word to PDF uses the
+   span arena and writes compressed PDF tables, rendering merged cell ranges
+   with the top-left value across the combined columns. Word to PDF uses the
    `word-pdf-core` Blood/WASM package to render DOCX sections with their own
    page setup and headers/footers, equal-width columns, styles, rich runs,
-   justified text, tab stops, lists, table styles, merged and nested tables,
+   justified text, tab stops (including bar tabs), lists, table styles, merged and nested tables,
    inline and anchored images with square wrap, text boxes, page-bottom
    footnotes, endnotes, and page numbers into PDF. PowerPoint to PDF uses the `pptx-pdf-core` Blood/WASM
    package to read the OOXML package and write one PDF page per slide, with flat

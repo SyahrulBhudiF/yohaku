@@ -7,7 +7,7 @@ It supports multiple document sections with their own page sizes, margins,
 headers, footers, columns, and page numbering, styles and headings, inline
 bold/italic/underline/colour/font, alignment, paragraph
 spacing with collapsed space between paragraphs, justified paragraphs,
-auto/exact/at-least line spacing, indents, custom left/center/right/decimal tab
+auto/exact/at-least line spacing, indents, bar tabs, custom left/center/right/decimal tab
 stops with default tab spacing, explicit and automatic page breaks, bullet and
 numbered lists with level indents and per-instance start/level overrides,
 table styles with borders and conditional fills, tables with cell fills,
@@ -49,7 +49,7 @@ Limitations:
   and borders; style typography, cell margins, and nested style inheritance are
   not applied.
 - Vertically merged cells stretch across their spanned rows; continuation cells
-  are skipped. Bar tabs are ignored.
+  are skipped.
 - Kerning, ligatures, RTL text, and complex script shaping are not applied.
   Characters outside WinAnsi render as `?`.
 

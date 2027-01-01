@@ -90,30 +90,47 @@ fn unfilter_predictor(mut data: Vec<u8>, params: Params) -> u64 fails { Error } 
             let src_base: u64 = src_row + 1u64
             let dst_base: u64 = y * row_bytes
             let x: u64 = 0u64
-            while x < row_bytes {
-                let raw: u8 = bytes[src_base + x]
-                let left: u8 = if x >= components { bytes[dst_base + x - components] } else { 0u8 }
-                let up: u8 = if y > 0u64 { bytes[dst_base - row_bytes + x] } else { 0u8 }
-                let up_left: u8 = if y > 0u64 && x >= components {
-                    bytes[dst_base - row_bytes + x - components]
-                } else {
-                    0u8
+            // The filter is constant for a row. Only Average and Paeth need both neighbours.
+            if filter == 0u8 || (filter == 2u8 && y == 0u64) {
+                while x < row_bytes {
+                    bytes[dst_base + x] = bytes[src_base + x]
+                    x += 1u64
                 }
-                let value: u8 = if filter == 0u8 {
-                    raw
-                } else if filter == 1u8 {
-                    raw + left
-                } else if filter == 2u8 {
-                    raw + up
-                } else if filter == 3u8 {
-                    raw + ((left.to_u16() + up.to_u16()) >> 1u16).to_u8()
-                } else if filter == 4u8 {
-                    raw + paeth(left, up, up_left)
-                } else {
-                    fail .UnsupportedPredictor
+            } else if filter == 1u8 || (filter == 4u8 && y == 0u64) {
+                while x < components {
+                    bytes[dst_base + x] = bytes[src_base + x]
+                    x += 1u64
                 }
-                bytes[dst_base + x] = value
-                x += 1u64
+                while x < row_bytes {
+                    bytes[dst_base + x] = bytes[src_base + x] + bytes[dst_base + x - components]
+                    x += 1u64
+                }
+            } else if filter == 2u8 {
+                while x < row_bytes {
+                    bytes[dst_base + x] = bytes[src_base + x] + bytes[dst_base - row_bytes + x]
+                    x += 1u64
+                }
+            } else if filter == 3u8 {
+                while x < row_bytes {
+                    let left: u8 = if x >= components { bytes[dst_base + x - components] } else { 0u8 }
+                    let up: u8 = if y > 0u64 { bytes[dst_base - row_bytes + x] } else { 0u8 }
+                    bytes[dst_base + x] = bytes[src_base + x] + ((left.to_u16() + up.to_u16()) >> 1u16).to_u8()
+                    x += 1u64
+                }
+            } else if filter == 4u8 {
+                // Paeth reduces to Sub on the first row and Up for the first pixel.
+                let prev = dst_base - row_bytes
+                while x < components {
+                    bytes[dst_base + x] = bytes[src_base + x] + bytes[prev + x]
+                    x += 1u64
+                }
+                while x < row_bytes {
+                    let left = bytes[dst_base + x - components]
+                    bytes[dst_base + x] = bytes[src_base + x] + paeth(left, bytes[prev + x], bytes[prev + x - components])
+                    x += 1u64
+                }
+            } else {
+                fail .UnsupportedPredictor
             }
             y += 1u64
         }

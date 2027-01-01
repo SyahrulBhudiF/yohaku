@@ -22,12 +22,12 @@ Node.js 26.15, tracing synthetic fixtures defined in
 
 | Preset   | Fixture                          | Median |
 | -------- | -------------------------------- | -----: |
-| High     | 1024 × 1024 gradient/noise photo |  89 ms |
-| Balanced | 1024 × 1024 gradient/noise photo |  54 ms |
-| Line     | 1024 × 1024 gradient/noise photo |  21 ms |
-| High     | 512 × 512 gradient/noise photo   |  31 ms |
-| High     | 512 × 512 transparent graphic    |  11 ms |
-| High     | 512 × 512 flat card              | 4.2 ms |
+| High     | 1024 × 1024 gradient/noise photo | 102 ms |
+| Balanced | 1024 × 1024 gradient/noise photo |  61 ms |
+| Line     | 1024 × 1024 gradient/noise photo |  27 ms |
+| High     | 512 × 512 gradient/noise photo   |  34 ms |
+| High     | 512 × 512 transparent graphic    |  10 ms |
+| High     | 512 × 512 flat card              | 4.9 ms |
 
 Build the browser package with `pnpm wasm:build`; run the tests with
 `pnpm wasm:test`. Building needs Blood 0.0.28, Clang 16+, and `wasm-ld`.

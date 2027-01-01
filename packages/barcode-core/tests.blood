@@ -39,6 +39,21 @@ test "round trips EAN-13 and UPC-A" {
     assert text_of(upc_result.text) == "036000291452"
 }
 
+test "reads an off-center vertical scanline with transparent spaces" {
+    let image = decode_png(generate_barcode(0u32, b"Vertical", false)?)
+    let height = image.w.to_u64()
+    let pixels = Vec.filled(height * 7u64 * 4u64, 0u8)
+    let row = (image.h.to_u64() / 2u64) * height
+    let y: u64 = 0u64
+    while y < height {
+        let shade = image.pixels[(row + y) * 4u64]
+        pixels[(y * 7u64 + 1u64) * 4u64 + 3u64] = 255u8 - shade
+        y += 1u64
+    }
+    let result = scan_barcode(pixels.view_of(), 7u32, image.w)?
+    assert text_of(result.text) == "Vertical"
+}
+
 test "rejects invalid values and blank images" {
     assert (try generate_barcode(1u32, b"4901234567890", true)).err()
         is .Some(Error.InvalidInput)

@@ -118,7 +118,7 @@ pub struct EmbeddedFont {
 @derive(Copy)
 pub struct TabStop {
     pub pos: f32
-    /// 0 = left, 1 = center, 2 = right, 3 = decimal
+    /// 0 = left, 1 = center, 2 = right, 3 = decimal, 254 = bar, 255 = clear
     pub align: u8
 }
 

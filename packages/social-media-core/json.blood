@@ -1,5 +1,36 @@
 namespace social_media_core;
 
+fn json_string_after(html: str, key: str, start: u64) -> Option<(u64, str)> {
+    let position = find_from_opt(html, key, start)?
+    let value = embedded_string(html, position + key.len())?
+    if value.starts_with("https://") {
+        .Some((position, value))
+    } else {
+        .None
+    }
+}
+
+// Isolate the quoted token from the surrounding HTML. Only slice at ASCII
+// delimiters, and let the JSON cursor decode UTF-8 and paired Unicode escapes.
+fn embedded_string(html: str, after_key: u64) -> Option<str> {
+    let colon = find_from_opt(html, ":", after_key)?
+    let bytes: [u8] = html
+    let start = colon + 1u64
+    while start < bytes.len() && (bytes[start] == ' ' || bytes[start] == '\t' || bytes[start] == '\n' || bytes[start] == '\r') {
+        start += 1u64
+    }
+    if start >= bytes.len() || bytes[start] != '"' { return .None }
+    let end = start + 1u64
+    while end < bytes.len() {
+        if bytes[end] == '"' {
+            return cursor_str(std.json.Cursor.new(html[start..end + 1u64]))
+        }
+        if bytes[end] == '\\' { end += 1u64 }
+        end += 1u64
+    }
+    .None
+}
+
 fn field_opt(c: std.json.Cursor, key: str) -> Option<std.json.Cursor> {
     let value = c.opt_field(key) catch {
         std.json.Bad { .. } => return .None,

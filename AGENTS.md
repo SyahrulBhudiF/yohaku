@@ -282,7 +282,7 @@ export class MyService extends Context.Service<
   and Courier New; embedded TrueType DOCX fonts are deobfuscated and embedded
   in full. Non-embedded fonts use standard PDF Type1 families scaled to the
   layout width. Charts, SmartArt, math, comments, embedded OLE objects,
-  unequal columns, bar tabs, complex VML shapes, wrap polygons, and complex
+  unequal columns, complex VML shapes, wrap polygons, and complex
   script shaping are not rendered; continuous section breaks start a new page,
   long footnotes do not split across pages, endnotes render after the body,
   and tracked changes render final-state insertions and skip deletions.
@@ -293,8 +293,9 @@ export class MyService extends Context.Service<
 - Rebuild with `pnpm wasm:build` and test with `pnpm wasm:test`; commit the
   generated package so the app build does not need Blood. CI runs the Blood
   package tests.
-- Excel→PDF is a table export: no formulas, charts, merged cells, or full
-  Unicode. Standard Helvetica uses WinAnsi encoding.
+- Excel→PDF is a table export: no formulas, charts, or full Unicode; merged
+  cell ranges render the top-left value across the combined columns. Standard
+  Helvetica uses WinAnsi encoding.
 - PowerPoint→PDF lives in `packages/pptx-pdf-core` (Blood `zip` + `xml` +
   `image`) and renders PPTX slides in a worker through
   `apps/web/src/libs/wasm/pptx-pdf-core/`. It covers slide size and order, backgrounds,

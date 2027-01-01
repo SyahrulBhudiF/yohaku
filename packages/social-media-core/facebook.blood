@@ -189,78 +189,7 @@ priv fn embed_url(input: str) -> Option<str> {
 }
 
 fn json_string(html: str, key: str) -> Option<(u64, str)> {
-    let key_position = find_opt(html, key)?
-    let after_key = html[key_position + key.len()..html.len()]
-    let colon = find_opt(after_key, ":")?
-    let after_colon = after_key[colon + 1u64..after_key.len()]
-    let quote = find_opt(after_colon, "\"")?
-    let content = after_colon[quote + 1u64..after_colon.len()]
-    let end = find_opt(content, "\"")?
-    let value = unescape_json(content[0u64..end])
-    if value.starts_with("https://") {
-        .Some((key_position, value))
-    } else {
-        .None
-    }
-}
-
-fn unescape_json(input: str) -> str {
-    let output: str = ""
-    let i: u64 = 0
-    while i < input.len() {
-        let byte = input.byte(i)
-        if byte != '\\' {
-            i += 1u64
-            let len = utf8_len(byte)
-            output.push(input[i - len..i])
-            continue
-        }
-        i += 1u64
-        if i >= input.len() {
-            break
-        }
-        let escaped = input.byte(i)
-        i += 1u64
-        if escaped == 'u' {
-            if i + 4u64 <= input.len() {
-                let hex = input[i..i + 4u64]
-                match parse_hex_u32(hex) {
-                    .Some(cp) => {
-                        if cp < 0xd800u32 || cp > 0xdfffu32 {
-                            output.push_char(std.text.Char(cp))
-                        }
-                    },
-                    .None => {},
-                }
-                i += 4u64
-            }
-        } else if escaped == 'n' {
-            output.push("\n")
-        } else if escaped == 'r' {
-            output.push("\r")
-        } else if escaped == 't' {
-            output.push("\t")
-        } else if escaped == 'b' {
-            output.push_char(std.text.Char(8u32))
-        } else if escaped == 'f' {
-            output.push_char(std.text.Char(12u32))
-        } else {
-            output.push_char(std.text.Char(escaped.to_u32()))
-        }
-    }
-    output
-}
-
-fn utf8_len(byte: u8) -> u64 {
-    if byte < 0x80u8 {
-        1
-    } else if byte >= 0xc0u8 && byte < 0xe0u8 {
-        2
-    } else if byte >= 0xe0u8 && byte < 0xf0u8 {
-        3
-    } else {
-        4
-    }
+    json_string_after(html, key, 0)
 }
 
 fn parse_hex_u32(value: str) -> Option<u32> {

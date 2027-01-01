@@ -6,31 +6,9 @@ priv fn instagram_error(message: str) -> str {
     std.bytes.to_str(out.view_of()) ?? ""
 }
 
-priv fn json_string_after(html: str, key: str, start: u64) -> Option<(u64, str)> {
-    let key_position = find_from_opt(html, key, start)?
-    let after_key = html[key_position + key.len()..html.len()]
-    let colon = find_opt(after_key, ":")?
-    let after_colon = after_key[colon + 1u64..after_key.len()].clone()
-    let quote = find_opt(after_colon, "\"")?
-    let content = after_colon[quote + 1u64..after_colon.len()]
-    let end = find_opt(content, "\"")?
-    let value = unescape_json(content[0u64..end])
-    if value.starts_with("https://") {
-        .Some((key_position, value))
-    } else {
-        .None
-    }
-}
-
 priv fn plain_json_string_after(html: str, key: str, start: u64) -> Option<str> {
     let key_position = find_from_opt(html, key, start)?
-    let after_key = html[key_position + key.len()..html.len()]
-    let colon = find_opt(after_key, ":")?
-    let after_colon = after_key[colon + 1u64..after_key.len()].clone()
-    let quote = find_opt(after_colon, "\"")?
-    let content = after_colon[quote + 1u64..after_colon.len()]
-    let end = find_opt(content, "\"")?
-    .Some(unescape_json(content[0u64..end]))
+    embedded_string(html, key_position + key.len())
 }
 
 priv fn json_number_after(html: str, key: str, start: u64) -> Option<u64> {

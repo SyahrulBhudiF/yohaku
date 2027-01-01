@@ -748,7 +748,7 @@ priv fn decode_line(bits: [u8]) -> Option<ScanResult> {
 }
 
 priv fn scan_line(
-    lum: Vec<u8>,
+    rgba: [u8],
     width: u64,
     height: u64,
     horizontal: bool,
@@ -760,12 +760,21 @@ priv fn scan_line(
     let min: u8 = 255u8
     let max: u8 = 0u8
     let i: u64 = 0u64
+    // Only composite the sampled pixels. A centered barcode needs one row.
+    let offset: u64 = if horizontal { index * width * 4u64 } else { index * 4u64 }
+    let stride: u64 = if horizontal { 4u64 } else { width * 4u64 }
     while i < length {
-        let value: u8 = if horizontal {
-            lum[index * width + i]
-        } else {
-            lum[i * width + index]
-        }
+        let r: u64 = rgba[offset].to_u64()
+        let g: u64 = rgba[offset + 1u64].to_u64()
+        let b: u64 = rgba[offset + 2u64].to_u64()
+        let alpha: u64 = rgba[offset + 3u64].to_u64()
+        let inv: u64 = 255u64 - alpha
+        let rr: u64 = (r * alpha + 255u64 * inv) / 255u64
+        let gg: u64 = (g * alpha + 255u64 * inv) / 255u64
+        let bb: u64 = (b * alpha + 255u64 * inv) / 255u64
+        let value: u8 = ((rr * 77u64 + gg * 150u64 + bb * 29u64) >> 8u64).to_u8()
+        line.push(value)
+        offset += stride
         if value < min {
             min = value
         }
@@ -780,12 +789,7 @@ priv fn scan_line(
     let threshold: u64 = (min.to_u64() + max.to_u64()) / 2u64
     i = 0u64
     while i < length {
-        let value: u8 = if horizontal {
-            lum[index * width + i]
-        } else {
-            lum[i * width + index]
-        }
-        line.push(if value.to_u64() < threshold { 1u8 } else { 0u8 })
+        line[i] = if line[i].to_u64() < threshold { 1u8 } else { 0u8 }
         i += 1u64
     }
     let forward = decode_line(line.view_of())
@@ -813,27 +817,11 @@ pub fn scan_barcode(rgba: [u8], width: u32, height: u32) -> ScanResult fails { E
     if rgba.len() < w * h * 4u64 {
         fail .InvalidInput
     }
-    let pixels: u64 = w * h
-    let lum: Vec<u8> = Vec.filled(pixels, 255u8)
-    let p: u64 = 0u64
-    while p < pixels {
-        let offset: u64 = p * 4u64
-        let r: u64 = rgba[offset].to_u64()
-        let g: u64 = rgba[offset + 1u64].to_u64()
-        let b: u64 = rgba[offset + 2u64].to_u64()
-        let alpha: u64 = rgba[offset + 3u64].to_u64()
-        let inv: u64 = 255u64 - alpha
-        let rr: u64 = (r * alpha + 255u64 * inv) / 255u64
-        let gg: u64 = (g * alpha + 255u64 * inv) / 255u64
-        let bb: u64 = (b * alpha + 255u64 * inv) / 255u64
-        lum[p] = ((rr * 77u64 + gg * 150u64 + bb * 29u64) >> 8u64).to_u8()
-        p += 1u64
-    }
     let max_len: u64 = if w >= h { w } else { h }
     let line: Vec<u8> = Vec.with_capacity(max_len)
     let center_y: u64 = h / 2u64
     let horizontal_step: u64 = if h >= 40u64 { h / 40u64 } else { 1u64 }
-    let first = scan_line(lum, w, h, true, center_y, mut line)
+    let first = scan_line(rgba, w, h, true, center_y, mut line)
     if first is .Some(value) {
         return value
     }
@@ -841,14 +829,14 @@ pub fn scan_barcode(rgba: [u8], width: u32, height: u32) -> ScanResult fails { E
     while d <= 20u64 {
         if center_y >= d * horizontal_step {
             let up: u64 = center_y - d * horizontal_step
-            let hit = scan_line(lum, w, h, true, up, mut line)
+            let hit = scan_line(rgba, w, h, true, up, mut line)
             if hit is .Some(value) {
                 return value
             }
         }
         let down: u64 = center_y + d * horizontal_step
         if down < h {
-            let hit = scan_line(lum, w, h, true, down, mut line)
+            let hit = scan_line(rgba, w, h, true, down, mut line)
             if hit is .Some(value) {
                 return value
             }
@@ -857,7 +845,7 @@ pub fn scan_barcode(rgba: [u8], width: u32, height: u32) -> ScanResult fails { E
     }
     let center_x: u64 = w / 2u64
     let vertical_step: u64 = if w >= 40u64 { w / 40u64 } else { 1u64 }
-    let first_vertical = scan_line(lum, w, h, false, center_x, mut line)
+    let first_vertical = scan_line(rgba, w, h, false, center_x, mut line)
     if first_vertical is .Some(value) {
         return value
     }
@@ -865,14 +853,14 @@ pub fn scan_barcode(rgba: [u8], width: u32, height: u32) -> ScanResult fails { E
     while d <= 20u64 {
         if center_x >= d * vertical_step {
             let left: u64 = center_x - d * vertical_step
-            let hit = scan_line(lum, w, h, false, left, mut line)
+            let hit = scan_line(rgba, w, h, false, left, mut line)
             if hit is .Some(value) {
                 return value
             }
         }
         let right: u64 = center_x + d * vertical_step
         if right < w {
-            let hit = scan_line(lum, w, h, false, right, mut line)
+            let hit = scan_line(rgba, w, h, false, right, mut line)
             if hit is .Some(value) {
                 return value
             }

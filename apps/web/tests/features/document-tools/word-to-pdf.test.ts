@@ -326,6 +326,24 @@ describe("word-pdf-core", () => {
     expect(findTextItem(items, "After").x).toBeCloseTo(72 + 72, 1)
   })
 
+  it("draws a bar on each line without treating it as a text stop", async () => {
+    const docx = makeRawDocx(
+      `<w:p><w:pPr><w:tabs><w:tab w:val="bar" w:pos="1440"/><w:tab w:val="left" w:pos="2880"/></w:tabs></w:pPr>` +
+        `<w:r><w:t>Left</w:t><w:tab/><w:t>Right</w:t><w:br/><w:t>Second</w:t></w:r></w:p>`,
+    )
+    const pdf = convert_docx_to_pdf(docx)
+    const bars = [
+      ...pdfDecompressedStreams(pdf)
+        .join("\n")
+        .matchAll(/144\.0 ([\d.]+) m\n144\.0 ([\d.]+) l\nS/g),
+    ]
+
+    expect(bars).toHaveLength(2)
+    expect(Number(bars[0]![1])).toBeGreaterThan(Number(bars[0]![2]))
+    expect(bars[0]![2]).toBe(bars[1]![1])
+    expect(findTextItem((await pdfTextItems(pdf))[0]!, "Right").x).toBeCloseTo(216, 1)
+  })
+
   it("renders vertical merges and images inside table cells", async () => {
     const image = readFileSync(new URL("../../support/fixtures/palette.png", import.meta.url))
     const drawing =

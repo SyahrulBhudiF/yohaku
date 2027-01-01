@@ -22,6 +22,16 @@ test "encodes and decodes baseline rgba tiff" {
     }
 }
 
+test "plain RGBA strips must fit the input and only write the pixel bytes" {
+    let encoded = encode_tiff(b"abcd", 1u32, 1u32)?
+    let bytes = encoded.view_of()
+    let out: [u8; 5] = [99u8; 5]
+    assert (try decode_tiff(bytes[0..bytes.len - 1u64], mut out)).err() is .Some(Error.Truncated)
+    let written = decode_tiff(bytes, mut out)?
+    assert written == 4u64
+    assert std.bytes.eq(out, b"abcdc")
+}
+
 test "decodes packbits runs" {
     let data = b"\x02\x01\x02\x03\xfe\x09\x80"
     let out: Vec<u8> = Vec.new()

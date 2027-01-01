@@ -342,11 +342,12 @@ fn merge_tab_stops(base: Vec<TabStop>, direct: Vec<TabStop>) -> Vec<TabStop> {
                 }
             }
             out = filtered
-        } else if tab.align != 254u8 {
+        } else {
             let replaced = false
             let i: u64 = 0
             while i < out.len() {
-                if std.f32.abs(out[i].pos - tab.pos) < 0.05 {
+                if (out[i].align == 254u8) == (tab.align == 254u8)
+                    && std.f32.abs(out[i].pos - tab.pos) < 0.05 {
                     out[i] = tab
                     replaced = true
                     break
