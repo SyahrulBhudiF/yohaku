@@ -18,7 +18,7 @@ const option = (name, fallback) => {
   return index >= 0 && index + 1 < args.length ? args[index + 1] : fallback
 }
 
-const baselineRef = option("--ref", process.env.WASM_BASELINE_REF ?? "3b11e7e")
+const baselineRef = option("--ref", process.env.WASM_BASELINE_REF ?? "f5e28f0")
 const baselineDir = option("--baseline-dir")
 const iterations = Number(option("--iterations", process.env.FUZZ_ITERATIONS ?? "80"))
 const seed = Number(option("--seed", process.env.FUZZ_SEED ?? "1599947316"))
@@ -89,11 +89,24 @@ const prepareBaseline = () => {
   const root = mkdtempSync(join(tmpdir(), "yohaku-wasm-parity-"))
 
   for (const relative of baselineFiles) {
-    const source = `src/libs/wasm/${relative}`
     const target = join(root, relative)
-    const bytes = execFileSync("git", ["-C", repoRoot, "show", `${baselineRef}:${source}`], {
-      maxBuffer: 128 * 1024 * 1024,
-    })
+    const sources = [`apps/web/src/libs/wasm/${relative}`, `src/libs/wasm/${relative}`]
+    let bytes
+    let found = false
+
+    for (const source of sources) {
+      try {
+        bytes = execFileSync("git", ["-C", repoRoot, "show", `${baselineRef}:${source}`], {
+          maxBuffer: 128 * 1024 * 1024,
+        })
+        found = true
+        break
+      } catch {}
+    }
+
+    if (!found) {
+      throw new Error(`Could not find ${relative} in ${baselineRef}.`)
+    }
 
     mkdirSync(dirname(target), { recursive: true })
     writeFileSync(target, bytes)
